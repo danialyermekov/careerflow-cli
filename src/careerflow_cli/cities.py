@@ -1,0 +1,263 @@
+"""`careerflow cities`: Kazakhstan city and remote-bucket breakdown with work format, salary, and top skills."""
+import argparse
+import csv
+import io
+import json
+import sys
+from collections import Counter
+from typing import Any
+
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
+from careerflow_cli.api import MAX_VACANCIES_LIMIT, CareerFlowClient, city_label, source_name
+from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
+from careerflow_cli.config import UserConfig
+from careerflow_cli.fit import normalize_skill
+from careerflow_cli.i18n import tr_cli
+from careerflow_cli.me import compute_salary_medians
+from careerflow_cli.professions import local_profession, resolve_profession
+
+DEFAULT_CITIES_LIMIT = 200
+DEFAULT_CITIES_TOP = 15
+
+_BUCKET_LABELS: dict[str, dict[str, str]] = {
+    'en': {
+        '__kz_other__': 'KZ (other)',
+        '__worldwide__': 'Worldwide',
+        '__kz_listed__': 'KZ listed (remote)',
+        '__remote__': 'Remote',
+    },
+    'ru': {
+        '__kz_other__': 'КЗ (другие)',
+        '__worldwide__': 'Мир (удалённо)',
+        '__kz_listed__': 'КЗ в списке (удал.)',
+        '__remote__': 'Удалённо',
+    },
+    'kk': {
+        '__kz_other__': 'ҚЗ (басқа)',
+        '__worldwide__': 'Әлем (қашықтан)',
+        '__kz_listed__': 'ҚЗ тізімде (қаш.)',
+        '__remote__': 'Қашықтан',
+    },
+}
+
+
+def _bucket_key(item: dict[str, Any]) -> str:
+    raw_city = str(item.get('location_city') or '').strip().lower()
+    if raw_city:
+        return raw_city
+    raw_elig = str(item.get('eligibility') or '').strip().lower()
+    if raw_elig == 'worldwide' or (item.get('is_remote') and item.get('worldwide')):
+        return '__worldwide__'
+    if raw_elig == 'kz_listed':
+        return '__kz_listed__'
+    if item.get('location_country') == 'KZ' or raw_elig == 'kz':
+        return '__kz_other__'
+    return '__remote__'
+
+
+def _bucket_label(key: str, lang: str) -> str:
+    specials = _BUCKET_LABELS.get(lang, _BUCKET_LABELS['en'])
+    if key in specials:
+        return specials[key]
+    return city_label(key, lang) or key.capitalize()
+
+
+def compute_city_breakdown(
+    items: list[dict[str, Any]],
+    *,
+    lang: str = 'en',
+    top: int = DEFAULT_CITIES_TOP,
+) -> list[dict[str, Any]]:
+    """Aggregate postings by city / remote bucket with work-format counts, medians, and top skills."""
+    total = len(items)
+    if total == 0:
+        return []
+
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        buckets.setdefault(_bucket_key(item), []).append(item)
+
+    rows: list[dict[str, Any]] = []
+    for key, group in buckets.items():
+        office = 0
+        hybrid = 0
+        remote = 0
+        skill_counts: Counter[str] = Counter()
+        skill_display: dict[str, str] = {}
+        with_salary = 0
+
+        for item in group:
+            raw_fmt = str(item.get('work_format') or '').strip().lower()
+            if raw_fmt == 'office':
+                office += 1
+            elif raw_fmt == 'hybrid':
+                hybrid += 1
+            elif raw_fmt == 'remote' or item.get('is_remote'):
+                remote += 1
+
+            if item.get('salary_min') or item.get('salary_max'):
+                with_salary += 1
+
+            seen_in_item: set[str] = set()
+            for raw_skill in item.get('skills') or []:
+                norm = normalize_skill(str(raw_skill))
+                if not norm or norm in seen_in_item:
+                    continue
+                seen_in_item.add(norm)
+                skill_counts[norm] += 1
+                if norm not in skill_display:
+                    skill_display[norm] = skill_label(str(raw_skill))
+
+        top_skills = [
+            skill_display[norm]
+            for norm, _cnt in sorted(skill_counts.items(), key=lambda kv: (-kv[1], skill_display[kv[0]]))[:3]
+        ]
+        rows.append({
+            'key': key,
+            'location': _bucket_label(key, lang),
+            'open': len(group),
+            'share_pct': round(len(group) / total * 100.0, 1),
+            'office': office,
+            'hybrid': hybrid,
+            'remote': remote,
+            'with_salary': with_salary,
+            'medians': compute_salary_medians(group),
+            'top_skills': top_skills,
+        })
+
+    rows.sort(key=lambda r: (-r['open'], r['location']))
+    return rows[: max(1, top)]
+
+
+def _format_medians(medians: list[dict[str, Any]]) -> str:
+    if not medians:
+        return '—'
+    return ' · '.join(f"{fmt_money(m['median'], m['currency'])} (n={m['count']})" for m in medians[:2])
+
+
+async def run_cities(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    lang: str,
+) -> int:
+    """Compare Kazakhstan cities and remote buckets by open count, work format, salary, and top skills."""
+    _ = cfg
+    cli = tr_cli(lang)
+    limit = int(getattr(args, 'limit', DEFAULT_CITIES_LIMIT) or DEFAULT_CITIES_LIMIT)
+    if limit < 1 or limit > MAX_VACANCIES_LIMIT:
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
+        )
+        return 2
+    top = int(getattr(args, 'top', DEFAULT_CITIES_TOP) or DEFAULT_CITIES_TOP)
+    if top < 1 or top > 30:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['cities_top_range']}")
+        return 2
+
+    profession = resolve_profession(args.profession) if getattr(args, 'profession', None) else None
+    level = getattr(args, 'level', None)
+    source = getattr(args, 'source', None)
+
+    data = await client.market_vacancies_all(
+        profession=profession,
+        level=level,
+        source=source,
+        limit=limit,
+        fresh=False,
+    )
+    items = list(data.get('items') or [])
+    total_open = int(data.get('total') or len(items))
+    rows = compute_city_breakdown(items, lang=lang, top=top)
+
+    payload: dict[str, Any] = {
+        'profession': profession,
+        'level': level,
+        'source': source,
+        'scanned': len(items),
+        'total_open': total_open,
+        'locations': rows,
+    }
+
+    if getattr(args, 'as_json', False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if getattr(args, 'as_csv', False):
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(['location', 'open', 'share_pct', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills'])
+        for r in rows:
+            writer.writerow([
+                r['location'],
+                r['open'],
+                r['share_pct'],
+                r['office'],
+                r['hybrid'],
+                r['remote'],
+                r['with_salary'],
+                _format_medians(r['medians']),
+                ', '.join(r['top_skills']),
+            ])
+        sys.stdout.write(buf.getvalue())
+        return 0
+
+    if getattr(args, 'as_md', False):
+        lines = [
+            f"| # | {cli['cities_col_location']} | Open | Share | O / H / R | {cli['cities_col_salary']} | Top skills |",
+            '| ---: | --- | ---: | ---: | ---: | --- | --- |',
+        ]
+        for idx, r in enumerate(rows, start=1):
+            lines.append(
+                f"| {idx} | {r['location']} | {r['open']} | {r['share_pct']}% "
+                f"| {r['office']} / {r['hybrid']} / {r['remote']} | {_format_medians(r['medians'])} "
+                f"| {', '.join(r['top_skills']) or '—'} |"
+            )
+        sys.stdout.write('\n'.join(lines) + '\n')
+        return 0
+
+    if not rows:
+        console.print(f"[{TEXT_MUTED}]{cli['cities_empty']}[/]")
+        return 0
+
+    scope_parts: list[str] = []
+    if profession:
+        scope_parts.append(local_profession(profession, lang))
+    if level:
+        scope_parts.append(level)
+    if source:
+        scope_parts.append(source_name(source))
+    scope = ' · '.join(scope_parts)
+    title = f"{cli['cities_title']} · {scope}" if scope else cli['cities_title']
+    title += f' ({fmt_count(len(items))}/{fmt_count(total_open)})'
+
+    tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column('#', justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['cities_col_location'], style='bold #FAFAFA')
+    tbl.add_column('Open', justify='right')
+    tbl.add_column('Share', justify='right', style=TEXT_MUTED)
+    tbl.add_column('O / H / R', justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['cities_col_salary'])
+    tbl.add_column('Top skills', max_width=28, style=TEXT_MUTED)
+
+    for idx, r in enumerate(rows, start=1):
+        sal_str = _format_medians(r['medians'])
+        sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
+        tbl.add_row(
+            str(idx),
+            r['location'],
+            fmt_count(r['open']),
+            f"{r['share_pct']}%",
+            f"{r['office']} / {r['hybrid']} / {r['remote']}",
+            sal_cell,
+            ', '.join(r['top_skills']) or '—',
+        )
+
+    console.print(tbl)
+    console.print(f"[{TEXT_MUTED}]{cli['cities_footnote']}[/]")
+    return 0
