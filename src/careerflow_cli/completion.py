@@ -17,6 +17,7 @@ SUBCOMMANDS = (
     'digest',
     'me',
     'vacancies',
+    'last',
     'open',
     'search',
     'new',
@@ -65,8 +66,9 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
         '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
         '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
     ),
+    'last': ('--urls', '--csv', '--md', '--json'),
     'open': ('--print-url',),
-    'search': ('save', 'list', 'rm'),
+    'search': ('save', 'list', 'run', 'show', 'rm'),
     'new': ('--urls', '--csv', '--md', '--json', '-o', '--output', '--append', '--watch', '--notify'),
     'match': ('--from-profile', '--save', '--json'),
     'learn': (),
@@ -94,6 +96,8 @@ SEARCH_SAVE_FLAGS = (
     '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
     '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied', '--limit',
 )
+
+SEARCH_RUN_FLAGS = ('--urls', '--csv', '--md', '--json', '-o', '--output', '--append')
 
 FLAG_VALUES: dict[str, tuple[str, ...]] = {
     '--lang': LANGS,
@@ -138,6 +142,7 @@ Register-ArgumentCompleter -Native -CommandName careerflow -ScriptBlock {{
     $globalFlags = {_ps_array(GLOBAL_FLAGS)}
     $profAliases = {_ps_array(PROFESSION_ALIASES)}
     $searchSaveFlags = {_ps_array(SEARCH_SAVE_FLAGS)}
+    $searchRunFlags = {_ps_array(SEARCH_RUN_FLAGS)}
     $subFlags = @{{
 {sub_entries}
     }}
@@ -184,6 +189,8 @@ Register-ArgumentCompleter -Native -CommandName careerflow -ScriptBlock {{
         $candidates = if ($wordToComplete -like '-*') {{ $globalFlags }} else {{ $subcommands + $globalFlags }}
     }} elseif ($cmd -eq 'search' -and ($elements -contains 'save')) {{
         $candidates = $searchSaveFlags
+    }} elseif ($cmd -eq 'search' -and (($elements -contains 'run') -or ($elements -contains 'show'))) {{
+        $candidates = if ($wordToComplete -like '-*') {{ $searchRunFlags }} else {{ $savedNames + $searchRunFlags }}
     }} elseif ($cmd -eq 'search' -and ($elements -contains 'rm')) {{
         $candidates = $savedNames
     }} elseif ($cmd -eq 'new' -and -not ($wordToComplete -like '-*')) {{
@@ -254,6 +261,9 @@ _careerflow_complete() {{
         for ((i = 2; i < COMP_CWORD; i++)); do
             if [[ "${{COMP_WORDS[i]}}" == "save" ]]; then
                 opts="{' '.join(SEARCH_SAVE_FLAGS)}"
+                break
+            elif [[ "${{COMP_WORDS[i]}}" == "run" || "${{COMP_WORDS[i]}}" == "show" ]]; then
+                opts="$(_careerflow_saved_searches) {' '.join(SEARCH_RUN_FLAGS)}"
                 break
             elif [[ "${{COMP_WORDS[i]}}" == "rm" ]]; then
                 opts="$(_careerflow_saved_searches)"
@@ -332,6 +342,10 @@ _careerflow() {{
         for ((i = 3; i < CURRENT; i++)); do
             if [[ "${{words[i]}}" == "save" ]]; then
                 opts=({' '.join(SEARCH_SAVE_FLAGS)})
+                break
+            elif [[ "${{words[i]}}" == "run" || "${{words[i]}}" == "show" ]]; then
+                saved=(${{(f)"$(_careerflow_saved_searches)"}})
+                opts=("${{saved[@]}}" {' '.join(SEARCH_RUN_FLAGS)})
                 break
             elif [[ "${{words[i]}}" == "rm" ]]; then
                 saved=(${{(f)"$(_careerflow_saved_searches)"}})

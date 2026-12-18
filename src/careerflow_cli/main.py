@@ -262,17 +262,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_vac.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
     p_vac.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
 
-    p_open = sub.add_parser('open', help='open the N-th vacancy from the last listing in your browser')
-    p_open.add_argument('index', type=int, help='1-based vacancy number from the last listing')
-    p_open.add_argument('--print-url', action='store_true', help='print the URL instead of opening a browser')
+    p_last = sub.add_parser('last', help='replay the last cached vacancy listing offline (zero API calls)')
+    p_last.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
+    p_last.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_last.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_last.add_argument('--json', action='store_true', dest='as_json')
 
-    p_search = sub.add_parser('search', help='manage saved vacancy searches (save, list, rm)')
+    p_open = sub.add_parser('open', help='open one or more vacancies from the last listing in your browser (e.g. 2, 1 3, 1-4)')
+    p_open.add_argument('targets', nargs='+', metavar='N_OR_RANGE', help='1-based vacancy numbers or ranges (e.g. 2, 1 3, 1-4; max 10)')
+    p_open.add_argument('--print-url', action='store_true', help='print the URL(s) instead of opening a browser')
+
+    p_search = sub.add_parser('search', help='manage saved vacancy searches (save, list, run, rm)')
     search_sub = p_search.add_subparsers(dest='search_action')
     p_search_save = search_sub.add_parser('save', help='save a named vacancy search')
     p_search_save.add_argument('name', help='search name (e.g. da-kz, go-hh)')
     _add_vacancy_filter_args(p_search_save)
     p_search_list = search_sub.add_parser('list', help='list saved vacancy searches')
     p_search_list.add_argument('--json', action='store_true', dest='as_json')
+    p_search_run = search_sub.add_parser(
+        'run',
+        aliases=['show'],
+        help='run a saved search and show all current matches without marking as seen',
+    )
+    p_search_run.add_argument('name', help='saved search name to run')
+    p_search_run.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
+    p_search_run.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_search_run.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_search_run.add_argument('--json', action='store_true', dest='as_json')
+    p_search_run.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
+    p_search_run.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
     p_search_rm = search_sub.add_parser('rm', help='remove a saved search and its seen history')
     p_search_rm.add_argument('name', help='saved search name to remove')
 
@@ -756,10 +774,15 @@ def _print_vacancies_table(
     fits: list[VacancyFit] | None = None,
     applied_map: dict[str, str] | None = None,
     start_index: int = 1,
+    title: str | None = None,
 ) -> None:
     cli = tr_cli(lang)
     has_eligibility = any(bool(format_vacancy_eligibility(i, lang)) for i in items)
-    tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
+    tbl = Table(
+        title=title or f'Open vacancies ({fmt_count(total)} total)',
+        border_style='#27272A',
+        header_style='bold #A1A1AA',
+    )
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
     tbl.add_column('Title', max_width=36 if fits is not None else 42)
     tbl.add_column('Company', max_width=18 if fits is not None else 22)
@@ -819,6 +842,73 @@ def _print_vacancies_table(
             console.print(f"[{GREEN}]{cli['vac_all_skills_covered']}[/]")
     if items:
         console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")
+
+
+MAX_OPEN_AT_ONCE = 10
+
+
+def _parse_open_indices(
+    raw_targets: list[str],
+    total: int,
+    *,
+    lang: str,
+    max_open: int = MAX_OPEN_AT_ONCE,
+) -> list[int]:
+    """Parse 1-based vacancy numbers and inclusive ranges (e.g. ['1', '3-5', '2,4'])."""
+    cli = tr_cli(lang)
+    seen: set[int] = set()
+    indices: list[int] = []
+    tokens = [part.strip() for raw in raw_targets for part in raw.split(',') if part.strip()]
+    if not tokens:
+        raise ValueError(cli['open_invalid_target'].format(token=''))
+    for token in tokens:
+        if '-' in token and not token.startswith('-'):
+            parts = token.split('-', 1)
+            if not (parts[0].isdigit() and parts[1].isdigit()):
+                raise ValueError(cli['open_invalid_target'].format(token=token))
+            start, end = int(parts[0]), int(parts[1])
+            if start < 1 or end < start:
+                raise ValueError(cli['open_invalid_target'].format(token=token))
+            expanded = list(range(start, end + 1))
+        elif token.isdigit():
+            expanded = [int(token)]
+        else:
+            raise ValueError(cli['open_invalid_target'].format(token=token))
+        for idx in expanded:
+            if idx < 1 or idx > total:
+                raise ValueError(cli['open_out_of_range'].format(index=idx, total=total))
+            if idx not in seen:
+                seen.add(idx)
+                indices.append(idx)
+                if len(indices) > max_open:
+                    raise ValueError(cli['open_too_many'].format(count=len(indices), max_open=max_open))
+    return indices
+
+
+def _run_last_command(args: argparse.Namespace, console: Console, lang: str) -> int:
+    cli = tr_cli(lang)
+    cached = load_last_vacancies()
+    if not cached:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['open_empty_cache']}")
+        return 2
+    if args.as_json:
+        print(json.dumps({'total': len(cached), 'items': cached}, ensure_ascii=False, indent=2))
+        return 0
+    if args.as_csv:
+        _print_vacancies_csv(cached)
+        return 0
+    if args.as_md:
+        sys.stdout.write(format_vacancies_markdown(cached, lang=lang))
+        return 0
+    _print_vacancies_table(
+        console,
+        cached,
+        len(cached),
+        show_urls=bool(args.urls),
+        lang=lang,
+        title=cli['last_title'].format(count=len(cached)),
+    )
+    return 0
 
 
 async def _run_subcommand(
@@ -1038,27 +1128,27 @@ async def _run_subcommand(
         if not cached:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['open_empty_cache']}")
             return 2
-        if args.index < 1 or args.index > len(cached):
-            console.print(
-                f"[bold #EF4444]{cli['error']}:[/] "
-                + cli['open_out_of_range'].format(index=args.index, total=len(cached))
-            )
-            return 2
-        chosen = cached[args.index - 1]
-        url = str(chosen.get('url') or '').strip()
-        if not url:
-            console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['open_no_url'].format(index=args.index))
-            return 2
+        indices = _parse_open_indices(list(args.targets), len(cached), lang=lang)
+        selected: list[tuple[int, dict[str, Any], str]] = []
+        for idx in indices:
+            chosen = cached[idx - 1]
+            url = str(chosen.get('url') or '').strip()
+            if not url:
+                console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['open_no_url'].format(index=idx))
+                return 2
+            selected.append((idx, chosen, url))
         if args.print_url:
-            print(url)
+            for _, _, url in selected:
+                print(url)
             return 0
-        with contextlib.suppress(webbrowser.Error, OSError):
-            webbrowser.open(url)
-        console.print(
-            f"[bold #16A34A]{cli['open_opened']}[/] [bold #FAFAFA]#{args.index}[/] "
-            f"{chosen.get('title') or ''} · {chosen.get('company') or '—'}\n"
-            f'  [underline #A1A1AA link={url}]{url}[/]'
-        )
+        for idx, chosen, url in selected:
+            with contextlib.suppress(webbrowser.Error, OSError):
+                webbrowser.open(url)
+            console.print(
+                f"[bold #16A34A]{cli['open_opened']}[/] [bold #FAFAFA]#{idx}[/] "
+                f"{chosen.get('title') or ''} · {chosen.get('company') or '—'}\n"
+                f'  [underline #A1A1AA link={url}]{url}[/]'
+            )
         return 0
 
     if args.command == 'search':
@@ -1105,6 +1195,83 @@ async def _run_subcommand(
             console.print(
                 f"[bold #16A34A]{cli['search_saved']}[/] [bold #FAFAFA]{args.name}[/] · "
                 f'{_format_search_filters(saved, lang)}'
+            )
+            return 0
+        if action in {'run', 'show'}:
+            if args.append and not args.output:
+                console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['export_append_needs_output']}")
+                return 2
+            all_searches = load_searches()
+            if args.name not in all_searches:
+                console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['search_not_found'].format(name=args.name))
+                return 2
+            spec = all_searches[args.name]
+            if spec.get('hide_applied') and not client.is_authenticated:
+                console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_hide_applied_needs_login']}")
+                return 2
+            output_path = Path(args.output) if args.output else None
+            export_fmt = (
+                infer_export_format(output_path, explicit=_resolve_explicit_export_fmt(args))
+                if output_path is not None
+                else None
+            )
+            applied_map = await _load_applied_map(client)
+            items, total, fits = await _fetch_for_search_spec(
+                client,
+                cfg,
+                spec,
+                fresh=False,
+                applied_map=applied_map,
+            )
+            save_last_vacancies(items)
+            if output_path is not None:
+                added, skipped, total_rows = export_vacancies_to_file(
+                    output_path,
+                    items,
+                    fits=fits,
+                    fmt=export_fmt,
+                    append=bool(args.append),
+                    applied_map=applied_map,
+                    lang=lang,
+                )
+                _print_export_summary(
+                    console,
+                    output_path,
+                    added=added,
+                    skipped=skipped,
+                    total=total_rows,
+                    append=bool(args.append),
+                    lang=lang,
+                )
+                return 0
+            if args.as_json:
+                payload: dict[str, Any] = {'name': args.name, 'total': total, 'items': items}
+                if fits is not None:
+                    payload['items'] = [
+                        {**item, 'fit': {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)}}
+                        for item, fit in zip(items, fits, strict=True)
+                    ]
+                    payload['top_missing'] = [{'skill': name, 'count': cnt} for name, cnt in top_missing_skills(fits)]
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+                return 0
+            if args.as_csv:
+                _print_vacancies_csv(items, fits=fits, applied_map=applied_map)
+                return 0
+            if args.as_md:
+                sys.stdout.write(format_vacancies_markdown(items, fits=fits, applied_map=applied_map, lang=lang))
+                return 0
+            console.print(
+                f"[bold #FAFAFA]{cli['search_run_header'].format(name=args.name)}[/] · "
+                f"[{TEXT_MUTED}]{_format_search_filters(spec, lang)}[/]"
+            )
+            _print_vacancies_table(
+                console,
+                items,
+                total,
+                show_urls=bool(args.urls),
+                lang=lang,
+                fits=fits,
+                applied_map=applied_map,
             )
             return 0
         if action == 'rm':
@@ -1321,7 +1488,7 @@ async def _run_subcommand(
     return 0
 
 
-_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'learn', 'search', 'completion'})
+_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'last', 'learn', 'search', 'completion'})
 
 
 class _SpinnerTracker:
@@ -1351,7 +1518,9 @@ class _SpinnerTracker:
 def _should_use_spinner(args: argparse.Namespace) -> bool:
     if not sys.stderr.isatty():
         return False
-    if args.command in _NO_SPINNER_COMMANDS:
+    if args.command == 'search' and getattr(args, 'search_action', None) in {'run', 'show'}:
+        pass
+    elif args.command in _NO_SPINNER_COMMANDS:
         return False
     return not (
         getattr(args, 'as_json', False)
@@ -1422,6 +1591,9 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     if args.command == 'completion':
         sys.stdout.write(generate_completion(args.shell))
         return 0
+
+    if args.command == 'last':
+        return _run_last_command(args, Console(no_color=no_color), lang)
 
     if args.command == 'mcp':
         return run_mcp_stdio(api_url=api_url)
