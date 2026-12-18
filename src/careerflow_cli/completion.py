@@ -41,6 +41,9 @@ SUBCOMMANDS = (
     'mcp',
     'doctor',
     'roi',
+    'commands',
+    'cmds',
+    'help',
 )
 
 GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--no-splash', '--no-color', '--help')
@@ -90,6 +93,9 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'mcp': (),
     'doctor': ('--json',),
     'roi': ('--skills', '--place', '--city', '--format', '--eligibility', '--level', '--limit', '--top', '--csv', '--md', '--json'),
+    'commands': ('--all', '--json'),
+    'cmds': ('--all', '--json'),
+    'help': ('--all', '--json'),
 }
 
 SEARCH_SAVE_FLAGS = (
