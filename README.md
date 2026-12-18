@@ -128,7 +128,9 @@ careerflow applications
 careerflow applications update <id> --status interview --note "HR call"
 careerflow apply "https://hh.kz/vacancy/..."
 careerflow history
-careerflow roadmap --done sql
+careerflow roadmap                      # your plan in order: next step, its free course, hours, vacancies it opens
+careerflow roadmap --done sql           # mark a step; shows how many vacancies you can apply to now
+careerflow roadmap --pace 5 --remind    # 5 h a week with a date per step, Monday reminder in Telegram
 careerflow telegram link                # reminders from @careerflow_live_bot
 careerflow logout
 ```

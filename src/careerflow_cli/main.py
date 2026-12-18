@@ -140,11 +140,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_hist.add_argument('--limit', type=int, default=12)
     p_hist.add_argument('--json', action='store_true', dest='as_json')
 
-    p_road = sub.add_parser('roadmap', help='view your saved learning roadmap and mark steps done/undone')
+    p_road = sub.add_parser('roadmap', help='your learning plan in order: next step, hours, vacancies each step opens; mark steps done')
     p_road.add_argument('session_id', nargs='?', default=None, help='session ID or prefix (defaults to latest)')
     p_road.add_argument('--done', action='append', default=None, metavar='SKILL', help='mark a roadmap skill completed (repeatable)')
     p_road.add_argument('--undone', action='append', default=None, metavar='SKILL', help='unmark a completed skill (repeatable)')
     p_road.add_argument('--profession', default=None, help='view or switch to another profession roadmap')
+    p_road.add_argument('--pace', type=int, choices=(0, 3, 5, 10), default=None, metavar='HOURS',
+                        help='hours of study a week (3, 5 or 10) to date each step; 0 clears it')
+    p_road.add_argument('--remind', action=argparse.BooleanOptionalAction, default=None,
+                        help='Monday Telegram reminder of the next step (needs `careerflow telegram link`)')
     p_road.add_argument('--json', action='store_true', dest='as_json')
 
     p_courses = sub.add_parser('courses', help='look up catalog courses for a skill')

@@ -3,10 +3,12 @@ import argparse
 import asyncio
 import contextlib
 import json
+import math
 import os
 import platform
 import time
 import webbrowser
+from datetime import date, timedelta
 from typing import Any
 
 from rich.console import Console
@@ -445,17 +447,39 @@ async def run_roadmap(
             done_skills.remove(key)
             changed = True
 
-    if changed or (args.profession and progress.get('selectedProfession') != profession):
-        saved = await client.save_roadmap_progress(
-            session_id,
-            {
-                'doneSkills': done_skills,
-                'categoryOrder': list(progress.get('categoryOrder') or list(roadmap.keys())),
-                'skillOrders': dict(progress.get('skillOrders') or {}),
-                'selectedProfession': profession,
-            },
-        )
+    pace = getattr(args, 'pace', None)
+    remind = getattr(args, 'remind', None)
+    payload: dict[str, Any] = {
+        'doneSkills': done_skills,
+        'categoryOrder': list(progress.get('categoryOrder') or list(roadmap.keys())),
+        'skillOrders': dict(progress.get('skillOrders') or {}),
+        'selectedProfession': profession,
+    }
+    # Plan settings go out only when asked to change: the server keeps the stored ones otherwise.
+    if pace is not None:
+        payload['weeklyHours'] = pace or None
+    if remind is not None:
+        payload['remindWeekly'] = remind
+    if changed or pace is not None or remind is not None or (args.profession and progress.get('selectedProfession') != profession):
+        saved = await client.save_roadmap_progress(session_id, payload)
         progress = saved.get('progress') or progress
+
+    skills = [str(s) for s in ((results.get('_formData') or {}).get('skills') or [])]
+    path: dict[str, Any] | None = None
+    with contextlib.suppress(ApiError):
+        path = await client.learning_path(str(profession), skills, lang=lang)
+    if path is not None and path.get('profession') != profession:
+        path = None
+    impact: dict[str, Any] | None = None
+    if changed and done_skills:
+        with contextlib.suppress(ApiError):
+            impact = await client.progress_impact(str(profession), skills, done_skills)
+
+    steps = order_steps(roadmap, (path or {}).get('steps') or [], list(progress.get('priority') or []))
+    done_set = set(done_skills)
+    open_steps = [step for step in steps if step['key'] not in done_set]
+    weekly = progress.get('weeklyHours') if isinstance(progress.get('weeklyHours'), int) else None
+    dates = step_dates(open_steps, weekly)
 
     if args.as_json:
         print(json.dumps({
@@ -463,14 +487,16 @@ async def run_roadmap(
             'profession': profession,
             'done_skills': done_skills,
             'roadmap': roadmap,
+            'path': path,
+            'order': [step['key'] for step in steps],
+            'weekly_hours': weekly,
+            'remind_weekly': bool(progress.get('remindWeekly')),
+            'impact': impact,
         }, ensure_ascii=False, indent=2))
         return 0
 
-    done_set = set(done_skills)
-    total_steps = sum(len(entries or {}) for entries in roadmap.values())
-    done_count = sum(
-        1 for cat, entries in roadmap.items() for sk in (entries or {}) if f'{cat}::{sk}' in done_set
-    )
+    total_steps = len(steps)
+    done_count = total_steps - len(open_steps)
     lines: list[str] = [
         (
             f'[bold #FAFAFA]{local_profession(str(profession), lang)}[/]  ·  '
@@ -478,24 +504,101 @@ async def run_roadmap(
             f'[{TEXT_MUTED}](session {session_id[:8]})[/]'
         )
     ]
-    for category, entries in roadmap.items():
-        if not entries:
-            continue
-        lines.append(f'\n[bold #A1A1AA]{category.replace("_", " ").upper()}[/]')
-        for skill, info in entries.items():
-            key = f'{category}::{skill}'
-            mark = f'[bold {GREEN}][x][/]' if key in done_set else f'[{TEXT_MUTED}][ ][/]'
-            courses = (info or {}).get('courses') or [] if isinstance(info, dict) else []
-            course_str = ''
-            if courses:
-                first = courses[0]
-                title = str(first.get('title') or '')[:46]
-                url = str(first.get('course_url') or '')
-                course_str = f'  [{TEXT_MUTED}]→[/] [underline #A1A1AA link={url}]{title}[/]' if url else f'  → {title}'
-            lines.append(f'  {mark} {skill_label(skill)}{course_str}')
-    lines.append(f'\n[{TEXT_MUTED}]Toggle steps: careerflow roadmap --done <skill> | --undone <skill>[/]')
-    console.print(Panel('\n'.join(lines), title='Learning roadmap', border_style='#27272A'))
+    if path and path.get('steps'):
+        hours = sum(int(step['path'].get('hours') or 0) for step in open_steps if step['path'])
+        after = path['steps'][-1].get('ready_after')
+        lines.append(
+            f'[{TEXT_MUTED}]You could apply to[/] {path.get("ready_before", 0)} [{TEXT_MUTED}]of[/] {path.get("total", 0)} '
+            f'[{TEXT_MUTED}]vacancies now, to[/] {after} [{TEXT_MUTED}]after the whole plan · ≈ {hours} h of study left[/]'
+        )
+    elif path is None:
+        lines.append(f'[{TEXT_MUTED}]The order could not be counted right now, so steps follow the skill groups.[/]')
+    if impact and impact.get('ready_vacancies_after') is not None:
+        before, after = impact.get('ready_vacancies_before'), impact['ready_vacancies_after']
+        lines.append(f'[bold {GREEN}]With what you marked: {after} vacancies you could apply to, instead of {before}.[/]')
+    if weekly and dates:
+        lines.append(f'[{TEXT_MUTED}]At {weekly} h a week the plan ends around[/] {fmt_short_day(dates[open_steps[-1]["key"]], lang)}')
+
+    def meta(step: dict[str, Any]) -> str:
+        parts = []
+        info = step['path'] or {}
+        if info.get('gain'):
+            parts.append(f'+{info["gain"]} vacancies')
+        elif info.get('share'):
+            parts.append(f'asked in {round(info["share"] * 100)}%')
+        if info.get('unlocks'):
+            parts.append(f'the only missing skill in {info["unlocks"]}')
+        if info.get('hours'):
+            parts.append(f'≈ {info["hours"]} h')
+        if step['key'] in dates:
+            parts.append(f'by {fmt_short_day(dates[step["key"]], lang)}')
+        return f'  [{TEXT_MUTED}]{" · ".join(parts)}[/]' if parts else ''
+
+    if open_steps:
+        first = open_steps[0]
+        lines.append(f'\n[bold {GREEN}]NEXT STEP · 1 of {len(open_steps)}[/]')
+        lines.append(f'  [bold #FAFAFA]{skill_label(first["skill"])}[/]{meta(first)}')
+        course = main_course(first['info'])
+        if course:
+            title = str(course.get('title') or '')[:60]
+            url = str(course.get('course_url') or '')
+            platform_name = str(course.get('platform') or '')
+            link = f'[underline #A1A1AA link={url}]{title}[/]' if url else title
+            lines.append(f'  [{TEXT_MUTED}]→[/] {link} [{TEXT_MUTED}]{platform_name}[/]')
+        else:
+            lines.append(f'  [{TEXT_MUTED}]No free course yet: search the official documentation or free videos.[/]')
+        if len(open_steps) > 1:
+            lines.append('\n[bold #A1A1AA]THEN[/]')
+            for number, step in enumerate(open_steps[1:], start=2):
+                lines.append(f'  [{TEXT_MUTED}]{number:>2}.[/] {skill_label(step["skill"])}{meta(step)}')
+    elif total_steps:
+        lines.append(f'\n[bold {GREEN}]Every step is marked.[/] [{TEXT_MUTED}]See the vacancies: careerflow vacancies[/]')
+    learned = [step for step in steps if step['key'] in done_set]
+    if learned:
+        lines.append('\n[bold #A1A1AA]LEARNED[/]  ' + ', '.join(f'[{GREEN}]✓[/] {skill_label(step["skill"])}' for step in learned))
+    reminder = 'on' if progress.get('remindWeekly') else 'off'
+    lines.append(f'\n[{TEXT_MUTED}]Pace: {f"{weekly} h a week" if weekly else "not set"} · Monday Telegram reminder: {reminder}[/]')
+    lines.append(f'[{TEXT_MUTED}]careerflow roadmap --done <skill> | --undone <skill> | --pace 3|5|10|0 | --remind / --no-remind[/]')
+    console.print(Panel('\n'.join(lines), title='Learning plan', border_style='#27272A'))
+    if remind:
+        console.print(f'[{TEXT_MUTED}]The reminder needs a linked chat: careerflow telegram link[/]')
     return 0
+
+
+def order_steps(roadmap: dict[str, Any], path_steps: list[dict[str, Any]], priority: list[str]) -> list[dict[str, Any]]:
+    """The roadmap's steps in the order the site shows them: skills asked first, then the learning path's order,
+    then the rest in roadmap order."""
+    def key_of(name: str) -> str:
+        return ''.join(ch for ch in str(name).lower() if ch not in ' ._-')
+    first = {key_of(skill): index for index, skill in enumerate(priority)}
+    position = {key_of(step.get('skill', '')): index for index, step in enumerate(path_steps)}
+    by_skill = {key_of(step.get('skill', '')): step for step in path_steps}
+    steps = []
+    for category, entries in roadmap.items():
+        for skill, info in (entries or {}).items():
+            steps.append({'key': f'{category}::{skill}', 'skill': str(skill), 'info': info if isinstance(info, dict) else {},
+                          'path': by_skill.get(key_of(skill)), 'index': len(steps)})
+    infinity = float('inf')
+    steps.sort(key=lambda step: (first.get(key_of(step['skill']), infinity), position.get(key_of(step['skill']), infinity), step['index']))
+    return steps
+
+
+def step_dates(open_steps: list[dict[str, Any]], weekly_hours: int | None, today: date | None = None) -> dict[str, str]:
+    """The day each open step should be done by at `weekly_hours` a week; empty when any step's hours are unknown."""
+    if not weekly_hours or not open_steps or any(not (step['path'] or {}).get('hours') for step in open_steps):
+        return {}
+    start = today or date.today()
+    hours = 0
+    dates = {}
+    for step in open_steps:
+        hours += int(step['path']['hours'])
+        dates[step['key']] = (start + timedelta(days=math.ceil(hours / weekly_hours * 7))).isoformat()
+    return dates
+
+
+def main_course(info: dict[str, Any]) -> dict[str, Any] | None:
+    """The first course that is not paid: the site leaves paid courses out of the plan."""
+    return next((course for course in info.get('courses') or [] if course.get('price_type') != 'paid' and course.get('title')), None)
 
 
 async def run_courses(
