@@ -4,6 +4,15 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
+- Russia's IT market: `--country KZ|RU` (and a saved default in config) across market, vacancy, salary, skill, company and city commands, a TUI country switch (`g`), a `country` parameter on every MCP tool, Russian cities, salaries in RUB and the `ru`/`worldwide`/`ru_listed` eligibility values.
+- MCP server: application tracking and an optional seen-vacancies store; `salary_period`, queries over several professions, and `updated`/percentiles in comparisons.
+- Installable Agent Skill for the CareerFlow MCP server and CLI, plus a reproducible Web Search vs CareerFlow MCP benchmark report.
+- Several professions at once in `vacancies`, saved searches, `me`, `roi`, `companies` and `cities`.
+- `careerflow last` replays the last listing; open postings by several numbers or a range; run a saved search with `search run`.
+- New commands: `careerflow roi` (marginal impact of a skill), `careerflow cities` (city and work-format breakdown), `careerflow doctor` (self-diagnostics), `careerflow commands` (live command and flag catalog), `careerflow apps stats` and `apps export`.
+- `--min-salary`, `-x/--exclude` and `--eligibility` filters across vacancies, saved searches, `me` and MCP; active skills in `whoami` and incremental skill flags in `config`.
 - Distribution templates prepared under `packaging/homebrew/` (Homebrew tap formula) and `packaging/winget/` (WinGet v1.6.0 manifest), plus prominent `uvx --from careerflow-cli careerflow` quick-try in `README.md`.
 - Read-only stdio MCP server (`careerflow mcp`) via optional extra `careerflow-cli[mcp]` for Claude Desktop, Cursor, and other MCP clients (6 tools: `market_overview`, `search_vacancies`, `top_skills`, `salary_stats`, `compare_professions`, `match_skills_to_vacancies`; strict title/company/url-only projection for `hh` postings).
 - New `careerflow me` command: weekly personal market snapshot without login (matching count now vs 7 days ago via `published_after`, top missing skills, top 5 new postings by fit, and median monthly salary per currency, with `--json` and `--md`).
@@ -51,7 +60,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 - Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
 
-[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.3.0...v0.4.0
