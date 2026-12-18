@@ -123,7 +123,15 @@ def mock_client(recorded: list[tuple[str, str, dict[str, str]]] | None = None) -
         if path == '/market/salaries':
             return httpx.Response(200, json=SALARIES_DATA)
         if path == '/market/vacancies':
-            return httpx.Response(200, json=VACANCIES_DATA)
+            items = list(VACANCIES_DATA['items'])
+            if request.url.params.get('has_salary') == 'true':
+                items = [i for i in items if i.get('salary_min') or i.get('salary_max')]
+            if request.url.params.get('source'):
+                items = [i for i in items if i.get('source') == request.url.params['source']]
+            if request.url.params.get('q'):
+                needle = request.url.params['q'].lower()
+                items = [i for i in items if needle in f"{i.get('title', '')} {' '.join(i.get('skills') or [])}".lower()]
+            return httpx.Response(200, json={'total': len(items), 'offset': 0, 'items': items})
         if path == '/recommend':
             return httpx.Response(200, json=RECOMMEND_DATA)
         return httpx.Response(404)

@@ -42,8 +42,9 @@ TEXT: dict[str, dict[str, object]] = {
             'apps_detail': 'APPLICATION INSPECTOR',
         },
         'sort_date': 'Sort: Date', 'sort_salary': 'Sort: Salary', 'sort_match': 'Sort: Match',
+        'source_all': 'Source: All (s)', 'source_btn': 'Source: {src} (s)',
         'prof_placeholder': 'Filter professions... (Esc to leave)',
-        'vac_placeholder': 'Filter loaded postings... (Esc to leave)',
+        'vac_placeholder': 'Search vacancies via server... (Enter / Esc)',
         'match_placeholder': 'Your skills, comma-separated... (Esc to leave)',
         'open_now': 'Open now', 'in_kz': 'In KZ', 'median_salary': 'Median / mo', 'professions': 'Professions',
         'open_juniors': 'Open to juniors', 'open_juniors_plus': 'Juniors + 1-3 yrs',
@@ -91,6 +92,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  o                 Open selected posting / profession / course URL\n'
             '  v                 Open vacancies for selected role (Match/Market/Juniors)\n'
             '  p                 Filter vacancies by profession (on Vacancies)\n'
+            '  s                 Cycle vacancy source filter (on Vacancies)\n'
             '  a                 Add selected vacancy to Applications (on Vacancies)\n'
             '  d / D             Mark next plan step done / undo (on Match, signed in)\n'
             '  u                 Sign in to CareerFlow account (or open Apps)\n'
@@ -192,6 +194,13 @@ TEXT: dict[str, dict[str, object]] = {
             'err_rate_limit': 'Rate limit reached. Try again in a minute.',
             'err_auth': 'Authentication required or token expired. Run `careerflow login`.',
             'err_cancelled': 'Cancelled.',
+            # vacancies / open
+            'vac_open_hint': 'Open in browser: careerflow open <N>',
+            'open_empty_cache': 'No cached vacancies yet. Run `careerflow vacancies` first.',
+            'open_out_of_range': 'Vacancy #{index} is out of range (last listing had {total}).',
+            'open_no_url': 'Vacancy #{index} has no URL.',
+            'open_opened': 'Opened',
+            'vac_limit_range': '--limit must be between 1 and {max_limit}.',
         },
     },
     'ru': {
@@ -234,8 +243,9 @@ TEXT: dict[str, dict[str, object]] = {
             'apps_detail': 'КАРТОЧКА ОТКЛИКА',
         },
         'sort_date': 'Сорт.: Дата', 'sort_salary': 'Сорт.: Зарплата', 'sort_match': 'Сорт.: Навыки',
+        'source_all': 'Источник: Все (s)', 'source_btn': 'Источник: {src} (s)',
         'prof_placeholder': 'Фильтр профессий... (Esc — назад)',
-        'vac_placeholder': 'Поиск по загруженным... (Esc — назад)',
+        'vac_placeholder': 'Поиск по вакансиям на сервере... (Enter / Esc)',
         'match_placeholder': 'Ваши навыки через запятую... (Esc — назад)',
         'open_now': 'Открыто', 'in_kz': 'В КЗ', 'median_salary': 'Медиана / мес', 'professions': 'Профессий',
         'open_juniors': 'Для джуниоров', 'open_juniors_plus': 'Джуны + 1-3 г.',
@@ -283,6 +293,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  o                 Открыть ссылку на вакансию / профессию / курс\n'
             '  v                 Вакансии по выбранной профессии (Подбор/Рынок/Джуниоры)\n'
             '  p                 Выбрать профессию для фильтра (на вкладке Вакансии)\n'
+            '  s                 Переключить источник вакансий (на вкладке Вакансии)\n'
             '  a                 Добавить выбранную вакансию в отклики (Вакансии)\n'
             '  d / D             Отметить следующий шаг плана / отменить (Подбор, после входа)\n'
             '  u                 Войти в аккаунт CareerFlow (или открыть Отклики)\n'
@@ -384,6 +395,13 @@ TEXT: dict[str, dict[str, object]] = {
             'err_rate_limit': 'Слишком много запросов. Повтори через минуту.',
             'err_auth': 'Требуется вход или токен истёк. Запусти `careerflow login`.',
             'err_cancelled': 'Отменено.',
+            # vacancies / open
+            'vac_open_hint': 'Открыть в браузере: careerflow open <N>',
+            'open_empty_cache': 'Список вакансий ещё не сохранён. Сначала запусти `careerflow vacancies`.',
+            'open_out_of_range': 'Вакансия #{index} вне диапазона (в последнем списке было {total}).',
+            'open_no_url': 'У вакансии #{index} нет ссылки.',
+            'open_opened': 'Открыто',
+            'vac_limit_range': 'Значение --limit должно быть от 1 до {max_limit}.',
         },
     },
     'kk': {
@@ -426,8 +444,9 @@ TEXT: dict[str, dict[str, object]] = {
             'apps_detail': 'ӨТІНІМ КАРТОЧКАСЫ',
         },
         'sort_date': 'Сұр.: Күні', 'sort_salary': 'Сұр.: Жалақы', 'sort_match': 'Сұр.: Дағды',
+        'source_all': 'Дереккөз: Барлығы (s)', 'source_btn': 'Дереккөз: {src} (s)',
         'prof_placeholder': 'Мамандық іздеу... (Esc — артқа)',
-        'vac_placeholder': 'Жүктелгеннен іздеу... (Esc — артқа)',
+        'vac_placeholder': 'Серверден бос орын іздеу... (Enter / Esc)',
         'match_placeholder': 'Дағдыларыңызды үтірмен жазыңыз... (Esc — артқа)',
         'open_now': 'Ашық', 'in_kz': 'ҚЗ-да', 'median_salary': 'Медиана / ай', 'professions': 'Мамандық',
         'open_juniors': 'Джуниорларға', 'open_juniors_plus': 'Джун + 1-3 ж.',
@@ -475,6 +494,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  o                 Бос орын / мамандық / курс сілтемесін ашу\n'
             '  v                 Таңдалған мамандықтың бос орындары (Іріктеу/Нарық)\n'
             '  p                 Мамандық бойынша сүзу (Бос орындар)\n'
+            '  s                 Дереккөз сүзгісін ауыстыру (Бос орындар)\n'
             '  a                 Бос орынды өтінімдерге қосу (Бос орындар)\n'
             '  d / D             Келесі қадамды белгілеу / қайтару (Іріктеу, кірген соң)\n'
             '  u                 CareerFlow аккаунтына кіру (немесе Өтінімдер)\n'
@@ -576,6 +596,13 @@ TEXT: dict[str, dict[str, object]] = {
             'err_rate_limit': 'Сұраулар тым көп. Бір минуттан кейін қайталаңыз.',
             'err_auth': 'Кіру қажет немесе токен мерзімі бітті. `careerflow login` іске қосыңыз.',
             'err_cancelled': 'Тоқтатылды.',
+            # vacancies / open
+            'vac_open_hint': 'Браузерде ашу: careerflow open <N>',
+            'open_empty_cache': 'Сақталған бос орындар тізімі жоқ. Алдымен `careerflow vacancies` іске қосыңыз.',
+            'open_out_of_range': '#{index} бос орны ауқымнан тыс (соңғы тізімде {total} болды).',
+            'open_no_url': '#{index} бос орнында сілтеме жоқ.',
+            'open_opened': 'Ашылды',
+            'vac_limit_range': '--limit мәні 1 мен {max_limit} аралығында болуы керек.',
         },
     },
 }

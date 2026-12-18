@@ -26,6 +26,10 @@ SOURCE_NAMES = {
     'himalayas': 'Himalayas',
     'remoteok': 'Remote OK',
 }
+VACANCY_SOURCES = ('hh', 'freehire', 'himalayas', 'remoteok')
+MAX_VACANCIES_PAGE = 50
+MAX_VACANCIES_LIMIT = 200
+MAX_QUERY_LEN = 100
 
 
 def source_name(source: str | None) -> str:
@@ -251,15 +255,67 @@ class CareerFlowClient:
         profession: str | None = None,
         place: str | None = None,
         level: str | None = None,
+        q: str | None = None,
+        has_salary: bool | None = None,
+        source: str | None = None,
         offset: int = 0,
         limit: int = 20,
         fresh: bool = False,
     ) -> dict[str, Any]:
+        clean_q = q.strip()[:MAX_QUERY_LEN] if q and q.strip() else None
+        clean_src = source.strip().lower() if source and source.strip() else None
         return await self._get(
             '/market/vacancies',
-            {'profession': profession, 'place': place, 'level': level, 'offset': offset, 'limit': limit},
+            {
+                'profession': profession,
+                'place': place,
+                'level': level,
+                'q': clean_q,
+                'has_salary': 'true' if has_salary else None,
+                'source': clean_src,
+                'offset': offset,
+                'limit': max(1, min(limit, MAX_VACANCIES_PAGE)),
+            },
             fresh=fresh,
         )
+
+    async def market_vacancies_all(
+        self,
+        *,
+        profession: str | None = None,
+        place: str | None = None,
+        level: str | None = None,
+        q: str | None = None,
+        has_salary: bool | None = None,
+        source: str | None = None,
+        limit: int = 20,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        """Fetch up to MAX_VACANCIES_LIMIT (200) vacancies using 50-item server pages."""
+        target = max(1, min(limit, MAX_VACANCIES_LIMIT))
+        items: list[dict[str, Any]] = []
+        offset = 0
+        total = 0
+        while len(items) < target:
+            page_size = min(MAX_VACANCIES_PAGE, target - len(items))
+            data = await self.market_vacancies(
+                profession=profession,
+                place=place,
+                level=level,
+                q=q,
+                has_salary=has_salary,
+                source=source,
+                offset=offset,
+                limit=page_size,
+                fresh=fresh,
+            )
+            total = int(data.get('total', total))
+            page_items = list(data.get('items') or [])
+            items.extend(page_items)
+            if len(page_items) < page_size or len(items) >= total:
+                break
+            offset += len(page_items)
+        return {'total': total, 'offset': 0, 'items': items[:target]}
 
     async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]
