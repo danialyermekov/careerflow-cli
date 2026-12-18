@@ -19,8 +19,9 @@ from rich.text import Text
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.auth_store import clear_token, save_token
 from careerflow_cli.charts import AMBER, GREEN, RED, TEXT_MUTED, skill_label
-from careerflow_cli.config import UserConfig
+from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.i18n import (
+    country_market_label,
     fmt_app_status,
     fmt_course_price,
     fmt_short_day,
@@ -191,17 +192,21 @@ async def run_whoami(
     lang: str = 'en',
     *,
     cfg: UserConfig | None = None,
+    country: str | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or (cfg.country if cfg else None))
     if not client.is_authenticated:
         if args.as_json:
             print(json.dumps({
                 'authenticated': False,
+                'country': eff_country.upper(),
                 'skills': list(cfg.skills) if cfg else [],
                 'skills_source': 'config' if (cfg and cfg.skills) else None,
             }, indent=2))
             return 1
         console.print(f"[{TEXT_MUTED}]{cli['whoami_not_signed_in']}[/] {cli['whoami_run_login']}")
+        console.print(f"  {cli['whoami_market']}:   {country_market_label(eff_country, lang)}")
         if cfg and cfg.skills:
             skills_str = ', '.join(skill_label(s) for s in cfg.skills)
             console.print(f"  {cli['whoami_skills']}:   {skills_str} [{TEXT_MUTED}]({cli['whoami_skills_config']})[/]")
@@ -227,6 +232,7 @@ async def run_whoami(
 
     payload = {
         'authenticated': True,
+        'country': eff_country.upper(),
         'account': acct,
         'telegram': tg,
         'skills': active_skills,
@@ -245,6 +251,7 @@ async def run_whoami(
         f"[bold #FAFAFA]{acct.get('display_name') or cli['default_user']}[/]  "
         f"[{TEXT_MUTED}]({str(acct.get('id', ''))[:8]})[/]\n"
         f"  {cli['whoami_api']}:      {client.base_url}\n"
+        f"  {cli['whoami_market']}:   {country_market_label(eff_country, lang)}\n"
         f"  {cli['whoami_telegram']}: {tg_text}\n"
         f"  {cli['whoami_skills']}:   {skills_text}"
     )

@@ -13,10 +13,12 @@ import secrets
 import time
 from collections.abc import Callable, Sequence
 from typing import Any, Self
+from urllib.parse import urlparse
 
 import httpx
 
 from careerflow_cli import __version__
+from careerflow_cli.config import normalize_country
 
 DEFAULT_API_URL = 'https://careerflow.live'
 DEFAULT_CACHE_TTL = 300.0
@@ -31,12 +33,20 @@ SOURCE_NAMES = {
 VACANCY_SOURCES = ('hh', 'freehire', 'himalayas', 'remoteok')
 VACANCY_LEVELS = ('junior', 'junior-1-3', 'middle', 'senior', 'lead')
 WORK_FORMATS = ('office', 'hybrid', 'remote')
-ELIGIBILITY_VALUES = ('kz', 'worldwide', 'kz_listed')
+ELIGIBILITY_VALUES = ('kz', 'worldwide', 'kz_listed', 'ru', 'ru_listed')
 KZ_CITIES = (
     'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
     'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
     'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan',
 )
+RU_CITIES = (
+    'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan',
+    'nizhny-novgorod', 'chelyabinsk', 'samara', 'omsk', 'rostov-on-don',
+    'ufa', 'krasnoyarsk', 'voronezh', 'perm', 'volgograd', 'krasnodar',
+    'saratov', 'tyumen', 'tomsk', 'innopolis', 'kaliningrad', 'izhevsk',
+    'irkutsk', 'vladivostok', 'khabarovsk',
+)
+ALL_KNOWN_CITIES = (*KZ_CITIES, *RU_CITIES)
 _CITY_ALIASES: dict[str, str] = {
     'astana': 'astana', 'астана': 'astana', 'nur-sultan': 'astana', 'нур-султан': 'astana',
     'almaty': 'almaty', 'алматы': 'almaty', 'alma-ata': 'almaty', 'алма-ата': 'almaty',
@@ -57,6 +67,35 @@ _CITY_ALIASES: dict[str, str] = {
     'taldykorgan': 'taldykorgan', 'талдыкорган': 'taldykorgan', 'талдықорған': 'taldykorgan',
     'turkestan': 'turkestan', 'туркестан': 'turkestan', 'түркістан': 'turkestan',
     'zhezkazgan': 'zhezkazgan', 'жезказган': 'zhezkazgan', 'жезқазған': 'zhezkazgan',
+    # Russia
+    'moscow': 'moscow', 'москва': 'moscow', 'мск': 'moscow', 'мәскеу': 'moscow',
+    'saint-petersburg': 'saint-petersburg', 'saint petersburg': 'saint-petersburg', 'st petersburg': 'saint-petersburg',
+    'spb': 'saint-petersburg', 'спб': 'saint-petersburg', 'питер': 'saint-petersburg',
+    'санкт-петербург': 'saint-petersburg', 'санкт петербург': 'saint-petersburg',
+    'novosibirsk': 'novosibirsk', 'новосибирск': 'novosibirsk', 'нск': 'novosibirsk',
+    'yekaterinburg': 'yekaterinburg', 'ekaterinburg': 'yekaterinburg', 'екатеринбург': 'yekaterinburg', 'екб': 'yekaterinburg',
+    'kazan': 'kazan', 'казань': 'kazan', 'қазан': 'kazan',
+    'nizhny-novgorod': 'nizhny-novgorod', 'nizhny novgorod': 'nizhny-novgorod', 'нижний новгород': 'nizhny-novgorod', 'нн': 'nizhny-novgorod',
+    'chelyabinsk': 'chelyabinsk', 'челябинск': 'chelyabinsk',
+    'samara': 'samara', 'самара': 'samara',
+    'omsk': 'omsk', 'омск': 'omsk', 'омбы': 'omsk',
+    'rostov-on-don': 'rostov-on-don', 'rostov on don': 'rostov-on-don', 'rostov': 'rostov-on-don',
+    'ростов-на-дону': 'rostov-on-don', 'ростов на дону': 'rostov-on-don', 'ростов': 'rostov-on-don',
+    'ufa': 'ufa', 'уфа': 'ufa',
+    'krasnoyarsk': 'krasnoyarsk', 'красноярск': 'krasnoyarsk',
+    'voronezh': 'voronezh', 'воронеж': 'voronezh',
+    'perm': 'perm', 'пермь': 'perm',
+    'volgograd': 'volgograd', 'волгоград': 'volgograd',
+    'krasnodar': 'krasnodar', 'краснодар': 'krasnodar',
+    'saratov': 'saratov', 'саратов': 'saratov',
+    'tyumen': 'tyumen', 'тюмень': 'tyumen',
+    'tomsk': 'tomsk', 'томск': 'tomsk',
+    'innopolis': 'innopolis', 'иннополис': 'innopolis',
+    'kaliningrad': 'kaliningrad', 'калининград': 'kaliningrad',
+    'izhevsk': 'izhevsk', 'ижевск': 'izhevsk',
+    'irkutsk': 'irkutsk', 'иркутск': 'irkutsk',
+    'vladivostok': 'vladivostok', 'владивосток': 'vladivostok',
+    'khabarovsk': 'khabarovsk', 'хабаровск': 'khabarovsk',
 }
 CITY_LABELS: dict[str, dict[str, str]] = {
     'en': {
@@ -66,6 +105,15 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'taraz': 'Taraz', 'petropavl': 'Petropavl', 'kokshetau': 'Kokshetau',
         'kyzylorda': 'Kyzylorda', 'taldykorgan': 'Taldykorgan', 'turkestan': 'Turkestan',
         'zhezkazgan': 'Zhezkazgan',
+        'moscow': 'Moscow', 'saint-petersburg': 'Saint Petersburg', 'novosibirsk': 'Novosibirsk',
+        'yekaterinburg': 'Yekaterinburg', 'kazan': 'Kazan', 'nizhny-novgorod': 'Nizhny Novgorod',
+        'chelyabinsk': 'Chelyabinsk', 'samara': 'Samara', 'omsk': 'Omsk',
+        'rostov-on-don': 'Rostov-on-Don', 'ufa': 'Ufa', 'krasnoyarsk': 'Krasnoyarsk',
+        'voronezh': 'Voronezh', 'perm': 'Perm', 'volgograd': 'Volgograd',
+        'krasnodar': 'Krasnodar', 'saratov': 'Saratov', 'tyumen': 'Tyumen',
+        'tomsk': 'Tomsk', 'innopolis': 'Innopolis', 'kaliningrad': 'Kaliningrad',
+        'izhevsk': 'Izhevsk', 'irkutsk': 'Irkutsk', 'vladivostok': 'Vladivostok',
+        'khabarovsk': 'Khabarovsk',
     },
     'ru': {
         'astana': 'Астана', 'almaty': 'Алматы', 'shymkent': 'Шымкент', 'karaganda': 'Караганда',
@@ -74,6 +122,15 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'taraz': 'Тараз', 'petropavl': 'Петропавловск', 'kokshetau': 'Кокшетау',
         'kyzylorda': 'Кызылорда', 'taldykorgan': 'Талдыкорган', 'turkestan': 'Туркестан',
         'zhezkazgan': 'Жезказган',
+        'moscow': 'Москва', 'saint-petersburg': 'Санкт-Петербург', 'novosibirsk': 'Новосибирск',
+        'yekaterinburg': 'Екатеринбург', 'kazan': 'Казань', 'nizhny-novgorod': 'Нижний Новгород',
+        'chelyabinsk': 'Челябинск', 'samara': 'Самара', 'omsk': 'Омск',
+        'rostov-on-don': 'Ростов-на-Дону', 'ufa': 'Уфа', 'krasnoyarsk': 'Красноярск',
+        'voronezh': 'Воронеж', 'perm': 'Пермь', 'volgograd': 'Волгоград',
+        'krasnodar': 'Краснодар', 'saratov': 'Саратов', 'tyumen': 'Тюмень',
+        'tomsk': 'Томск', 'innopolis': 'Иннополис', 'kaliningrad': 'Калининград',
+        'izhevsk': 'Ижевск', 'irkutsk': 'Иркутск', 'vladivostok': 'Владивосток',
+        'khabarovsk': 'Хабаровск',
     },
     'kk': {
         'astana': 'Астана', 'almaty': 'Алматы', 'shymkent': 'Шымкент', 'karaganda': 'Қарағанды',
@@ -82,11 +139,44 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'taraz': 'Тараз', 'petropavl': 'Петропавл', 'kokshetau': 'Көкшетау',
         'kyzylorda': 'Қызылорда', 'taldykorgan': 'Талдықорған', 'turkestan': 'Түркістан',
         'zhezkazgan': 'Жезқазған',
+        'moscow': 'Мәскеу', 'saint-petersburg': 'Санкт-Петербург', 'novosibirsk': 'Новосибирск',
+        'yekaterinburg': 'Екатеринбург', 'kazan': 'Қазан', 'nizhny-novgorod': 'Төменгі Новгород',
+        'chelyabinsk': 'Челябинск', 'samara': 'Самара', 'omsk': 'Омбы',
+        'rostov-on-don': 'Дондағы Ростов', 'ufa': 'Уфа', 'krasnoyarsk': 'Красноярск',
+        'voronezh': 'Воронеж', 'perm': 'Пермь', 'volgograd': 'Волгоград',
+        'krasnodar': 'Краснодар', 'saratov': 'Саратов', 'tyumen': 'Түмен',
+        'tomsk': 'Томск', 'innopolis': 'Иннополис', 'kaliningrad': 'Калининград',
+        'izhevsk': 'Ижевск', 'irkutsk': 'Иркутск', 'vladivostok': 'Владивосток',
+        'khabarovsk': 'Хабаровск',
     },
 }
 MAX_VACANCIES_PAGE = 50
 MAX_VACANCIES_LIMIT = 200
 MAX_QUERY_LEN = 100
+
+
+def api_country_param(country: str | None) -> str | None:
+    """Return 'RU' only when country is Russia; omit (None) for KZ to stay compatible with older prod."""
+    if not country:
+        return None
+    norm = normalize_country(country)
+    return 'RU' if norm == 'ru' else None
+
+
+def eligibility_values_for(country: str | None = None) -> tuple[str, ...]:
+    norm = normalize_country(country)
+    return ('ru', 'worldwide', 'ru_listed') if norm == 'ru' else ('kz', 'worldwide', 'kz_listed')
+
+
+def validate_eligibility_for_country(eligibility: str | None, country: str | None = None) -> str | None:
+    if eligibility is None or not str(eligibility).strip():
+        return None
+    clean = str(eligibility).strip().lower()
+    allowed = eligibility_values_for(country)
+    if clean not in allowed:
+        norm_c = normalize_country(country).upper()
+        raise ValueError(f'Eligibility "{eligibility}" is not valid for market {norm_c}. Use: {", ".join(allowed)}.')
+    return clean
 
 
 def normalize_city(raw: str | None) -> str | None:
@@ -101,13 +191,24 @@ def city_label(slug: str | None, lang: str = 'en') -> str:
         return ''
     key = slug.strip().lower()
     labels = CITY_LABELS.get(lang, CITY_LABELS['en'])
-    return labels.get(key, key.capitalize())
+    return labels.get(key, slug.strip())
 
 
-def source_name(source: str | None) -> str:
+def source_name(source: str | None, *, url: str | None = None, country: str | None = None) -> str:
     if not source:
         return ''
-    return SOURCE_NAMES.get(source.lower(), source)
+    low = source.strip().lower()
+    if low == 'hh':
+        if url:
+            host = (urlparse(str(url)).hostname or '').lower().removeprefix('www.')
+            if host.endswith('hh.ru'):
+                return 'hh.ru'
+            if host.endswith('hh.kz'):
+                return 'hh.kz'
+        if country and str(country).strip().lower() == 'ru':
+            return 'hh.ru'
+        return 'hh.kz'
+    return SOURCE_NAMES.get(low, source)
 
 
 class ApiError(RuntimeError):
@@ -313,16 +414,33 @@ class CareerFlowClient:
         days: int = 30,
         place: str | None = None,
         level: str | None = None,
+        country: str | None = None,
         fresh: bool = False,
     ) -> dict[str, Any]:
         return await self._get(
             '/market/history',
-            {'profession': profession, 'days': days, 'place': place, 'level': level},
+            {
+                'profession': profession,
+                'days': days,
+                'place': place,
+                'level': level,
+                'country': api_country_param(country),
+            },
             fresh=fresh,
         )
 
-    async def market_juniors(self, *, experience: str | None = None, fresh: bool = False) -> dict[str, Any]:
-        return await self._get('/market/juniors', {'experience': experience}, fresh=fresh)
+    async def market_juniors(
+        self,
+        *,
+        experience: str | None = None,
+        country: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/juniors',
+            {'experience': experience, 'country': api_country_param(country)},
+            fresh=fresh,
+        )
 
     async def market_salaries(
         self,
@@ -330,11 +448,17 @@ class CareerFlowClient:
         *,
         place: str | None = None,
         level: str | None = None,
+        country: str | None = None,
         fresh: bool = False,
     ) -> dict[str, Any]:
         return await self._get(
             '/market/salaries',
-            {'profession': profession, 'place': place, 'level': level},
+            {
+                'profession': profession,
+                'place': place,
+                'level': level,
+                'country': api_country_param(country),
+            },
             fresh=fresh,
         )
 
@@ -345,11 +469,18 @@ class CareerFlowClient:
         days: int = 30,
         skills: str | None = None,
         limit: int = 10,
+        country: str | None = None,
         fresh: bool = False,
     ) -> dict[str, Any]:
         return await self._get(
             '/market/skills/history',
-            {'profession': profession, 'days': days, 'skills': skills, 'limit': limit},
+            {
+                'profession': profession,
+                'days': days,
+                'skills': skills,
+                'limit': limit,
+                'country': api_country_param(country),
+            },
             fresh=fresh,
         )
 
@@ -366,6 +497,7 @@ class CareerFlowClient:
         q: str | None = None,
         has_salary: bool | None = None,
         source: str | None = None,
+        country: str | None = None,
         offset: int = 0,
         limit: int = 20,
         fresh: bool = False,
@@ -388,6 +520,7 @@ class CareerFlowClient:
                 'q': clean_q,
                 'has_salary': 'true' if has_salary else None,
                 'source': clean_src,
+                'country': api_country_param(country),
                 'offset': offset,
                 'limit': max(1, min(limit, MAX_VACANCIES_PAGE)),
             },
@@ -407,11 +540,13 @@ class CareerFlowClient:
         q: str | None = None,
         has_salary: bool | None = None,
         source: str | None = None,
+        country: str | None = None,
         limit: int = 20,
         fresh: bool = False,
     ) -> dict[str, Any]:
         target = max(1, min(limit, MAX_VACANCIES_LIMIT))
         items: list[dict[str, Any]] = []
+        cities: list[dict[str, Any]] = []
         offset = 0
         total = 0
         while len(items) < target:
@@ -427,17 +562,23 @@ class CareerFlowClient:
                 q=q,
                 has_salary=has_salary,
                 source=source,
+                country=country,
                 offset=offset,
                 limit=page_size,
                 fresh=fresh,
             )
             total = int(data.get('total', total))
+            if not cities and isinstance(data.get('cities'), list):
+                cities = list(data['cities'])
             page_items = list(data.get('items') or [])
             items.extend(page_items)
             if len(page_items) < page_size or len(items) >= total:
                 break
             offset += len(page_items)
-        return {'total': total, 'offset': 0, 'items': items[:target]}
+        out: dict[str, Any] = {'total': total, 'offset': 0, 'items': items[:target]}
+        if cities:
+            out['cities'] = cities
+        return out
 
     async def market_vacancies_all(
         self,
@@ -452,6 +593,7 @@ class CareerFlowClient:
         q: str | None = None,
         has_salary: bool | None = None,
         source: str | None = None,
+        country: str | None = None,
         limit: int = 20,
         fresh: bool = False,
     ) -> dict[str, Any]:
@@ -476,6 +618,7 @@ class CareerFlowClient:
                 q=q,
                 has_salary=has_salary,
                 source=source,
+                country=country,
                 limit=target,
                 fresh=fresh,
             )
@@ -493,6 +636,7 @@ class CareerFlowClient:
                     q=q,
                     has_salary=has_salary,
                     source=source,
+                    country=country,
                     limit=target,
                     fresh=fresh,
                 )

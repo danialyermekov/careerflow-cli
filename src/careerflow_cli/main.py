@@ -38,6 +38,7 @@ from careerflow_cli.api import (
     city_label,
     normalize_city,
     source_name,
+    validate_eligibility_for_country,
 )
 from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.apps_analytics import run_applications_export, run_applications_stats
@@ -56,7 +57,14 @@ from careerflow_cli.charts import (
 from careerflow_cli.cities import DEFAULT_CITIES_LIMIT, DEFAULT_CITIES_TOP, run_cities
 from careerflow_cli.commands_help import run_commands_help
 from careerflow_cli.completion import SHELLS, generate_completion
-from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
+from careerflow_cli.config import (
+    LANGS,
+    UserConfig,
+    config_path,
+    load_config,
+    normalize_country,
+    save_config,
+)
 from careerflow_cli.doctor import run_doctor
 from careerflow_cli.export import (
     applied_status_for,
@@ -89,7 +97,16 @@ from careerflow_cli.fit import (
     resolve_user_skills,
     top_missing_skills,
 )
-from careerflow_cli.i18n import fmt_app_status, fmt_short_day, format_api_error, tr_cli
+from careerflow_cli.i18n import (
+    country_in_label,
+    country_market_label,
+    country_name,
+    country_short,
+    fmt_app_status,
+    fmt_short_day,
+    format_api_error,
+    tr_cli,
+)
 from careerflow_cli.mcp_server import run_mcp_stdio
 from careerflow_cli.me import DEFAULT_ME_DAYS, DEFAULT_ME_LIMIT, DEFAULT_ME_MISSING_MAX, run_me
 from careerflow_cli.notify import send_notification
@@ -147,7 +164,25 @@ from careerflow_cli.updater import (
 from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
 
 
+def _country_arg(raw: str) -> str:
+    try:
+        return normalize_country(raw)
+    except ValueError as err:
+        raise argparse.ArgumentTypeError(str(err)) from err
+
+
+def _add_country_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        '--country',
+        type=_country_arg,
+        default=argparse.SUPPRESS,
+        metavar='kz|ru',
+        help='target market: kz | ru (case-insensitive, default from config)',
+    )
+
+
 def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
+    _add_country_arg(parser)
     parser.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
     parser.add_argument(
         '--profession',
@@ -157,14 +192,14 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
         metavar='ROLE',
         help='profession name(s) or alias(es), e.g. ds ml or ds,ml (repeatable)',
     )
-    parser.add_argument('--place', default=None, help='kz (or country) | remote')
-    parser.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, shymkent)')
+    parser.add_argument('--place', default=None, help='country (local) | remote')
+    parser.add_argument('--city', default=None, help='filter by city slug or name (e.g. astana, almaty, moscow, kazan)')
     parser.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
-    parser.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
+    parser.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
     parser.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
     parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
-    parser.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (e.g. 500k, 1.2m, $3k, 2500eur)')
+    parser.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (KZT for kz, RUB for ru; supports ₽, руб, $, €)')
     parser.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude (e.g. "senior, lead, 1c")')
     parser.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
     parser.add_argument('--fit', action='store_true', help='sort vacancies by skill match (shorthand for --sort fit)')
@@ -178,36 +213,42 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='careerflow',
-        description='Terminal dashboard and CLI for Kazakhstan IT vacancies (careerflow.live).',
+        description='Terminal dashboard and CLI for IT vacancies in Kazakhstan and Russia (careerflow.live).',
     )
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--api-url', default=None, help=f'API base URL (default: {DEFAULT_API_URL})')
     parser.add_argument('--lang', choices=LANGS, default=None, help='UI/recommendation language (en, ru, kk)')
+    parser.add_argument('--country', type=_country_arg, default=None, metavar='kz|ru', help='target market: kz | ru (default: kz)')
     parser.add_argument('--no-splash', action='store_true', help='skip the full-screen pixel CF logo splash')
     parser.add_argument('--no-color', action='store_true', help='disable ANSI colors (also honours NO_COLOR)')
     sub = parser.add_subparsers(dest='command')
 
     p_market = sub.add_parser('market', help='print market snapshot, trend chart and top skills')
     p_market.add_argument('profession', nargs='?', default=None, help='profession name or alias (e.g. "Data Analyst", "da")')
-    p_market.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    _add_country_arg(p_market)
+    p_market.add_argument('--place', default=None, help='filter by place: country | remote')
     p_market.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_market.add_argument('--days', type=int, default=30)
     p_market.add_argument('--json', action='store_true', dest='as_json')
 
-    p_juniors = sub.add_parser('juniors', help='print entry-level IT market summary for Kazakhstan')
-    p_juniors.add_argument('--experience', choices=('1-3',), default=None, help='include 1-3 years postings on hh.kz')
+    p_juniors = sub.add_parser('juniors', help='print entry-level IT market summary')
+    _add_country_arg(p_juniors)
+    p_juniors.add_argument('--experience', choices=('1-3',), default=None, help='include 1-3 years postings on hh')
     p_juniors.add_argument('--json', action='store_true', dest='as_json')
 
     p_profs = sub.add_parser('professions', help='list all 20 tracked IT professions with live counts and aliases')
+    _add_country_arg(p_profs)
     p_profs.add_argument('--json', action='store_true', dest='as_json')
 
     p_prof = sub.add_parser('profession', help='detailed summary for one IT profession')
     p_prof.add_argument('name', help='profession name, slug, or alias (e.g. "Data Analyst", "da", "аналитик данных")')
+    _add_country_arg(p_prof)
     p_prof.add_argument('--json', action='store_true', dest='as_json')
 
     p_compare = sub.add_parser('compare', help='compare IT professions side by side (open, new/7d, juniors, salary, top skills)')
     p_compare.add_argument('professions', nargs='+', help='two or more profession names or aliases, e.g. da ds de')
-    p_compare.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    _add_country_arg(p_compare)
+    p_compare.add_argument('--place', default=None, help='filter by place: country | remote')
     p_compare.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
     p_compare.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_compare.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
@@ -215,7 +256,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_skills = sub.add_parser('skills', help='top skills in demand with vacancy share bars or trend sparklines')
     p_skills.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
-    p_skills.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    _add_country_arg(p_skills)
+    p_skills.add_argument('--place', default=None, help='filter by place: country | remote')
     p_skills.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_skills.add_argument('--trend', action='store_true', help='show daily skill demand sparklines and change (pp) from /market/skills/history')
     p_skills.add_argument('--days', type=int, default=30, help='history window in days for --trend (7-90)')
@@ -227,7 +269,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
     p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
-    p_salaries.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    _add_country_arg(p_salaries)
+    p_salaries.add_argument('--place', default=None, help='filter by place: country | remote')
     p_salaries.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
     p_salaries.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_salaries.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
@@ -235,10 +278,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_comp = sub.add_parser('companies', help='rank hiring companies from open vacancies with top skills and salary count')
     p_comp.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
-    p_comp.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
-    p_comp.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty)')
+    _add_country_arg(p_comp)
+    p_comp.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_comp.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, moscow)')
     p_comp.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
-    p_comp.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
+    p_comp.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
     p_comp.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_comp.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_comp.add_argument('--limit', type=int, default=100, help=f'number of postings to sample (1-{MAX_VACANCIES_LIMIT})')
@@ -248,11 +292,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp.add_argument('--json', action='store_true', dest='as_json')
 
     p_digest = sub.add_parser('digest', help='one-screen morning summary: market today, saved searches, stale applications')
+    _add_country_arg(p_digest)
     p_digest.add_argument('--stale-days', type=int, default=7, metavar='N', help='flag applied items waiting >= N days without reply (default 7)')
     p_digest.add_argument('--mark-seen', action='store_true', help='mark current saved-search vacancies as seen (read-only by default)')
     p_digest.add_argument('--json', action='store_true', dest='as_json')
 
     p_me = sub.add_parser('me', help='your weekly personal market snapshot without login (matching count, gaps, top 5 new, median salary)')
+    _add_country_arg(p_me)
     p_me.add_argument('--skills', default=None, help='comma-separated skills (defaults to signed-in profile or config.toml)')
     p_me.add_argument(
         '--profession',
@@ -262,12 +308,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='ROLE',
         help='optional profession name(s) or alias(es), e.g. ds ml',
     )
-    p_me.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
-    p_me.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
+    p_me.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_me.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, moscow)')
     p_me.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
-    p_me.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
+    p_me.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
     p_me.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
-    p_me.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (e.g. 500k, $3k)')
+    p_me.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (KZT for kz, RUB for ru; supports ₽, руб, $, €)')
     p_me.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude')
     p_me.add_argument('--days', type=int, default=DEFAULT_ME_DAYS, help=f'window in days for new postings (1-30, default {DEFAULT_ME_DAYS})')
     p_me.add_argument('--missing-max', type=int, default=DEFAULT_ME_MISSING_MAX, metavar='N', help=f'max missing skills to count as matching (default {DEFAULT_ME_MISSING_MAX})')
@@ -410,7 +456,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_cfg = sub.add_parser('config', help='view or update local CLI defaults (~/.config/careerflow/config.toml)')
     p_cfg.add_argument('--lang', choices=LANGS, default=None, dest='cfg_lang')
-    p_cfg.add_argument('--place', default=None, dest='cfg_place', help='default place: kz | remote | all')
+    p_cfg.add_argument('--country', type=_country_arg, default=None, dest='cfg_country', metavar='kz|ru', help='default market: kz | ru')
+    p_cfg.add_argument('--place', default=None, dest='cfg_place', help='default place: country | remote | all')
     p_cfg.add_argument('--skills', default=None, dest='cfg_skills', help='replace comma-separated default skills')
     p_cfg.add_argument('--add-skills', default=None, dest='cfg_add_skills', help='append skills without overwriting existing ones')
     p_cfg.add_argument('--rm-skills', default=None, dest='cfg_rm_skills', help='remove specified skills from local config')
@@ -430,15 +477,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser('mcp', help='run read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients')
 
     p_doc = sub.add_parser('doctor', help='check CLI version, API reachability, auth status, config, and MCP extra')
+    _add_country_arg(p_doc)
     p_doc.add_argument('--json', action='store_true', dest='as_json')
 
     p_roi = sub.add_parser('roi', help='rank missing skills by how many additional live vacancies each skill unlocks')
     p_roi.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
+    _add_country_arg(p_roi)
     p_roi.add_argument('--skills', default=None, help='comma-separated skills (defaults to signed-in profile or config.toml)')
-    p_roi.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
-    p_roi.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
+    p_roi.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_roi.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, moscow)')
     p_roi.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
-    p_roi.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
+    p_roi.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
     p_roi.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
     p_roi.add_argument('--limit', type=int, default=DEFAULT_ROI_LIMIT, help=f'max postings to scan (1-{MAX_VACANCIES_LIMIT})')
     p_roi.add_argument('--top', type=int, default=DEFAULT_ROI_TOP, help='number of skills to show (1-30)')
@@ -446,8 +495,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_roi.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_roi.add_argument('--json', action='store_true', dest='as_json')
 
-    p_cities = sub.add_parser('cities', help='compare Kazakhstan cities and remote buckets (open count, office/hybrid/remote, salary, top skills)')
+    p_cities = sub.add_parser('cities', help='compare cities and remote buckets (open count, office/hybrid/remote, salary, top skills)')
     p_cities.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
+    _add_country_arg(p_cities)
     p_cities.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
     p_cities.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_cities.add_argument('--limit', type=int, default=DEFAULT_CITIES_LIMIT, help=f'max postings to sample (1-{MAX_VACANCIES_LIMIT})')
@@ -508,12 +558,13 @@ def _apply_post_filters_and_sort(
     eligibility: str | None = None,
     min_salary: str | None = None,
     exclude: str | None = None,
+    country: str = 'kz',
 ) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
     items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
     if eligibility:
         items = filter_by_eligibility(items, eligibility)
     if min_salary:
-        items = filter_min_salary(items, parse_min_salary(min_salary))
+        items = filter_min_salary(items, parse_min_salary(min_salary, default_country=country))
     if exclude:
         items = filter_exclude(items, parse_exclude_terms(exclude))
     if hide_applied and applied_map:
@@ -545,12 +596,15 @@ def _fit_style(fit: VacancyFit) -> str:
 
 def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
     parts: list[str] = []
+    spec_country = normalize_country(spec.get('country') or 'kz')
+    if spec_country != 'kz':
+        parts.append(country_short(spec_country, lang))
     if spec.get('profession'):
         parts.append(format_professions(spec['profession'], lang))
     if spec.get('query'):
         parts.append(f'q="{spec["query"]}"')
     if spec.get('place'):
-        parts.append('KZ' if spec['place'] == 'country' else str(spec['place']))
+        parts.append(country_short(spec_country, lang) if spec['place'] == 'country' else str(spec['place']))
     if spec.get('city'):
         parts.append(city_label(str(spec['city']), lang))
     if spec.get('work_format'):
@@ -560,7 +614,7 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
     if spec.get('level'):
         parts.append(str(spec['level']))
     if spec.get('source'):
-        parts.append(source_name(str(spec['source'])))
+        parts.append(source_name(str(spec['source']), country=spec_country))
     if spec.get('salary_only'):
         parts.append('salary')
     if spec.get('min_salary'):
@@ -590,6 +644,7 @@ async def _fetch_for_search_spec(
     fresh: bool = True,
     applied_map: dict[str, str] | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
+    spec_country = normalize_country(spec.get('country') or 'kz')
     pub_after = since_to_published_after(str(spec['since'])) if spec.get('since') else None
     data = await client.market_vacancies_all(
         profession=spec.get('profession'),
@@ -602,6 +657,7 @@ async def _fetch_for_search_spec(
         q=spec.get('query'),
         has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
         source=spec.get('source'),
+        country=spec_country,
         limit=int(spec.get('limit') or 50),
         fresh=fresh,
     )
@@ -620,6 +676,7 @@ async def _fetch_for_search_spec(
         eligibility=spec.get('eligibility'),
         min_salary=spec.get('min_salary'),
         exclude=spec.get('exclude'),
+        country=spec_country,
     )
     return items, total_count, fits
 
@@ -879,7 +936,7 @@ def _print_vacancies_table(
                 missing_str += f' +{len(fit.missing) - 4}'
             row.append(Text(fit.label, style=_fit_style(fit)))
             row.append(missing_str or '—')
-        row.append(source_name(item.get('source')))
+        row.append(source_name(item.get('source'), url=url, country=item.get('location_country')))
         if show_urls:
             row.append(url)
         tbl.add_row(*row)
@@ -968,6 +1025,7 @@ async def _run_subcommand(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str,
+    country: str = 'kz',
 ) -> int:
     if args.command == 'learn':
         base = client.base_url
@@ -984,6 +1042,9 @@ async def _run_subcommand(
             changed = True
         if args.cfg_lang:
             cfg.lang = args.cfg_lang
+            changed = True
+        if args.cfg_country:
+            cfg.country = normalize_country(args.cfg_country)
             changed = True
         if args.cfg_place is not None:
             cfg.default_place = '' if args.cfg_place.lower() == 'all' else (normalize_place(args.cfg_place) or '')
@@ -1025,6 +1086,7 @@ async def _run_subcommand(
             print(json.dumps({
                 'path': str(saved_path),
                 'lang': cfg.lang,
+                'country': cfg.country,
                 'default_place': cfg.default_place or 'all',
                 'api_url': cfg.api_url or DEFAULT_API_URL,
                 'skills': cfg.skills,
@@ -1035,40 +1097,41 @@ async def _run_subcommand(
         else:
             console.print(f'Config file: {saved_path}')
         console.print(f'  lang          = {cfg.lang}')
+        console.print(f'  country       = {cfg.country}')
         console.print(f'  default_place = {cfg.default_place or "(all)"}')
         console.print(f'  api_url       = {cfg.api_url or DEFAULT_API_URL}')
         console.print(f'  skills        = {", ".join(cfg.skills) or "(none)"}')
         return 0
 
     if args.command == 'compare':
-        return await run_compare(args, console, client, cfg, lang)
+        return await run_compare(args, console, client, cfg, lang, country=country)
 
     if args.command == 'skills':
-        return await run_skills(args, console, client, cfg, lang)
+        return await run_skills(args, console, client, cfg, lang, country=country)
 
     if args.command == 'salaries':
-        return await run_salaries(args, console, client, lang, cfg=cfg)
+        return await run_salaries(args, console, client, lang, cfg=cfg, country=country)
 
     if args.command == 'companies':
-        return await run_companies(args, console, client, cfg, lang)
+        return await run_companies(args, console, client, cfg, lang, country=country)
 
     if args.command == 'digest':
-        return await run_digest(args, console, client, cfg, lang)
+        return await run_digest(args, console, client, cfg, lang, country=country)
 
     if args.command == 'me':
-        return await run_me(args, console, client, cfg, lang)
+        return await run_me(args, console, client, cfg, lang, country=country)
 
     if args.command == 'doctor':
-        return await run_doctor(as_json=bool(args.as_json), console=console, client=client, cfg=cfg, lang=lang)
+        return await run_doctor(as_json=bool(args.as_json), console=console, client=client, cfg=cfg, lang=lang, country=country)
 
     if args.command == 'roi':
-        return await run_roi(args, console, client, cfg, lang)
+        return await run_roi(args, console, client, cfg, lang, country=country)
 
     if args.command == 'cities':
-        return await run_cities(args, console, client, cfg, lang)
+        return await run_cities(args, console, client, cfg, lang, country=country)
 
     if args.command == 'professions':
-        history = await client.market_history(days=30)
+        history = await client.market_history(days=30, country=country)
         by_name = {row['profession']: row for row in (history.get('professions') or [])}
         rows = []
         for name in PROFESSIONS:
@@ -1085,7 +1148,15 @@ async def _run_subcommand(
         if args.as_json:
             print(json.dumps(rows, ensure_ascii=False, indent=2))
             return 0
-        tbl = Table(title='Tracked IT professions (Kazakhstan + remote)', border_style='#27272A', header_style='bold #A1A1AA')
+        cli = tr_cli(lang)
+        if all(r['open'] == 0 for r in rows) and country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
+            return 0
+        tbl = Table(
+            title=f'Tracked IT professions ({country_name(country, "en")} + remote)',
+            border_style='#27272A',
+            header_style='bold #A1A1AA',
+        )
         tbl.add_column('Profession')
         tbl.add_column('Open', justify='right')
         tbl.add_column('Δ', justify='right')
@@ -1098,24 +1169,28 @@ async def _run_subcommand(
 
     if args.command == 'profession':
         canonical = resolve_profession(args.name)
-        history = await client.market_history(profession=canonical, days=30)
-        salary = await client.market_salaries(canonical)
-        juniors = await client.market_juniors()
+        history = await client.market_history(profession=canonical, days=30, country=country)
+        salary = await client.market_salaries(canonical, country=country)
+        juniors = await client.market_juniors(country=country)
         j_row = next((p for p in (juniors.get('professions') or []) if p.get('profession') == canonical), None)
         url = f'{client.base_url}/professions/{profession_slug(canonical)}'
         if args.as_json:
-            print(json.dumps({'profession': canonical, 'url': url, 'market': history, 'salary': salary, 'juniors': j_row}, ensure_ascii=False, indent=2))
+            print(json.dumps({'country': country.upper(), 'profession': canonical, 'url': url, 'market': history, 'salary': salary, 'juniors': j_row}, ensure_ascii=False, indent=2))
             return 0
         snap = history.get('snapshot') or {}
         upd = fmt_short_day(history.get('updated'), lang)
         cli = tr_cli(lang)
+        c_lbl = country_short(country, lang)
         console.print(
             f"[bold #FAFAFA]{local_profession(canonical, lang)}[/]  ·  "
             f"[bold #16A34A]{fmt_count(snap.get('open', 0))}[/] open "
-            f"(KZ: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
+            f"({c_lbl}: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
             + (f' · {upd}' if upd else '')
         )
-        src_line = format_sources_breakdown(snap.get('sources'))
+        if int(snap.get('open', 0)) == 0 and country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
+            return 0
+        src_line = format_sources_breakdown(snap.get('sources'), country=country)
         if src_line:
             console.print(f"[{TEXT_MUTED}]{cli['prof_sources']}: {src_line}[/]")
         if j_row:
@@ -1139,19 +1214,27 @@ async def _run_subcommand(
     if args.command == 'market':
         profession = resolve_profession(args.profession) if args.profession else None
         place = normalize_place(args.place) if args.place else (cfg.default_place or None)
-        data = await client.market_history(profession=profession, days=args.days, place=place, level=args.level)
-        salary = await client.market_salaries(profession) if profession else None
+        data = await client.market_history(profession=profession, days=args.days, place=place, level=args.level, country=country)
+        salary = await client.market_salaries(profession, country=country) if profession else None
         if args.as_json:
             payload: dict[str, Any] = {**data, **({'salary': salary} if salary is not None else {})}
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
         snap = data.get('snapshot') or {}
-        title = local_profession(profession, lang) if profession else 'Kazakhstan IT job market'
+        cli = tr_cli(lang)
+        c_lbl = country_short(country, lang)
+        title = (
+            f'{local_profession(profession, lang)} ({c_lbl})' if (profession and country != 'kz')
+            else (local_profession(profession, lang) if profession else f'IT job market {country_in_label(country, "en")}')
+        )
         header = (
             f"[bold #FAFAFA]{title}[/]  ·  "
             f"[bold #16A34A]{fmt_count(snap.get('open', 0))}[/] open "
-            f"(KZ: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
+            f"({c_lbl}: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
         )
+        if int(snap.get('open', 0)) == 0 and not (data.get('series') or []) and country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
+            return 0
         console.print(Panel(pixel_line_chart(data.get('series') or [], width=46, height=6), title=header, border_style='#3F3F46'))
         if salary and salary.get('groups'):
             g = salary['groups'][0]
@@ -1175,16 +1258,22 @@ async def _run_subcommand(
         return 0
 
     if args.command == 'juniors':
-        data = await client.market_juniors(experience=args.experience)
+        data = await client.market_juniors(experience=args.experience, country=country)
         if args.as_json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return 0
+        cli = tr_cli(lang)
+        if int(data.get('open', 0)) == 0 and country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
+            return 0
         exp = data.get('experience') or {}
+        c_lbl = country_short(country, lang)
+        hh_lbl = source_name('hh', country=country)
         console.print(
-            f"[bold #FAFAFA]IT vacancies for juniors (KZ)[/]  ·  "
+            f"[bold #FAFAFA]IT vacancies for juniors ({c_lbl})[/]  ·  "
             f"[bold #16A34A]{fmt_count(data.get('junior', 0))}[/] of {fmt_count(data.get('open', 0))} open "
-            f"(KZ: {fmt_count(data.get('in_country', 0))}, remote: {fmt_count(data.get('remote', 0))}, "
-            f"1-3 yrs on hh.kz: {fmt_count(exp.get('one_to_three', 0))})"
+            f"({c_lbl}: {fmt_count(data.get('in_country', 0))}, remote: {fmt_count(data.get('remote', 0))}, "
+            f"1-3 yrs on {hh_lbl}: {fmt_count(exp.get('one_to_three', 0))})"
         )
         profs = (data.get('professions') or [])[:10]
         if profs:
@@ -1257,17 +1346,19 @@ async def _run_subcommand(
             if args.since:
                 parse_since(args.since)
             if args.min_salary:
-                parse_min_salary(args.min_salary)
+                parse_min_salary(args.min_salary, default_country=country)
+            eligibility = validate_eligibility_for_country(args.eligibility, country)
             professions = resolve_professions(args.profession)
             profession = profession_value(professions)
             place = normalize_place(args.place) if args.place else None
             sort_mode = args.sort or ('fit' if args.fit else None)
             spec = {
+                'country': country,
                 'profession': profession,
                 'place': place,
                 'city': normalize_city(args.city),
                 'work_format': args.work_format,
-                'eligibility': args.eligibility,
+                'eligibility': eligibility,
                 'level': args.level,
                 'query': args.query.strip()[:100] if args.query and args.query.strip() else None,
                 'source': args.source,
@@ -1411,7 +1502,8 @@ async def _run_subcommand(
         if args.since:
             parse_since(args.since)
         if args.min_salary:
-            parse_min_salary(args.min_salary)
+            parse_min_salary(args.min_salary, default_country=country)
+        eligibility = validate_eligibility_for_country(args.eligibility, country)
         if args.hide_applied and not client.is_authenticated:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_hide_applied_needs_login']}")
             return 2
@@ -1442,11 +1534,12 @@ async def _run_subcommand(
             level=args.level,
             city=normalize_city(args.city),
             work_format=args.work_format,
-            eligibility=args.eligibility,
+            eligibility=eligibility,
             published_after=pub_after,
             q=args.query,
             has_salary=True if (args.salary_only or args.min_salary) else None,
             source=args.source,
+            country=country,
             limit=args.limit,
             fresh=False,
         )
@@ -1460,9 +1553,10 @@ async def _run_subcommand(
             missing_max=args.missing_max,
             hide_applied=bool(args.hide_applied),
             applied_map=applied_map,
-            eligibility=args.eligibility,
+            eligibility=eligibility,
             min_salary=args.min_salary,
             exclude=args.exclude,
+            country=country,
         )
         save_last_vacancies(items)
 
@@ -1488,7 +1582,7 @@ async def _run_subcommand(
             return 0
 
         if args.as_json:
-            payload: dict[str, Any] = {'total': total, 'items': items}
+            payload: dict[str, Any] = {'country': country.upper(), 'total': total, 'items': items}
             if fits is not None:
                 payload['skills_used'] = user_skills
                 payload['items'] = [
@@ -1503,6 +1597,9 @@ async def _run_subcommand(
             return 0
         if args.as_md:
             sys.stdout.write(format_vacancies_markdown(items, fits=fits, applied_map=applied_map, lang=lang))
+            return 0
+        if not items and total == 0 and country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
             return 0
         _print_vacancies_table(
             console,
@@ -1522,7 +1619,7 @@ async def _run_subcommand(
         return await run_logout(console, client)
 
     if args.command == 'whoami':
-        return await run_whoami(args, console, client, lang, cfg=cfg)
+        return await run_whoami(args, console, client, lang, cfg=cfg, country=country)
 
     if args.command in {'applications', 'apps'}:
         action = getattr(args, 'apps_action', None)
@@ -1632,6 +1729,8 @@ def _build_relaunch_argv(args: argparse.Namespace) -> list[str]:
         relaunch.extend(['--api-url', args.api_url])
     if args.lang:
         relaunch.extend(['--lang', args.lang])
+    if getattr(args, 'country', None):
+        relaunch.extend(['--country', str(args.country)])
     if args.no_splash:
         relaunch.append('--no-splash')
     if args.no_color:
@@ -1644,6 +1743,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     args = parser.parse_args(argv)
     cfg = load_config()
     lang = args.lang or cfg.lang
+    country = normalize_country(getattr(args, 'country', None) or cfg.country)
     api_url = args.api_url or cfg.api_url or None
     no_color = bool(args.no_color or os.environ.get('NO_COLOR'))
 
@@ -1673,6 +1773,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             token=token,
             show_splash=not args.no_splash,
             lang=lang,
+            country=country,
             config=cfg,
             skip_update_check=skip_tui_update_check,
         )
@@ -1735,10 +1836,10 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         )
         try:
             if client is not None:
-                rc = await _run_subcommand(args, console, client, cfg, lang)
+                rc = await _run_subcommand(args, console, client, cfg, lang, country=country)
             else:
                 async with CareerFlowClient(base_url=api_url, token=token, on_busy=spinner_hook) as managed:
-                    rc = await _run_subcommand(args, console, managed, cfg, lang)
+                    rc = await _run_subcommand(args, console, managed, cfg, lang, country=country)
         except BaseException:
             if update_task is not None:
                 update_task.cancel()

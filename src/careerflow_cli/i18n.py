@@ -8,10 +8,10 @@ TEXT: dict[str, dict[str, object]] = {
         'keys': {
             'market': 'Market', 'juniors': 'Juniors', 'vacancies': 'Vacancies', 'match': 'Match', 'applications': 'Apps',
             'open': 'Open URL', 'track': 'Track', 'done': 'Mark done', 'exp': '1-3 yrs', 'telegram': 'Telegram', 'search': 'Search',
-            'lang': 'Lang', 'help': 'Help', 'refresh': 'Refresh', 'quit': 'Quit',
+            'lang': 'Lang', 'country': 'Market', 'help': 'Help', 'refresh': 'Refresh', 'quit': 'Quit',
         },
         'all_professions': 'All professions',
-        'all_places': 'All places', 'kz': 'KZ', 'remote': 'Remote', 'junior': 'Junior',
+        'all_places': 'All places', 'kz': 'KZ', 'ru': 'RU', 'remote': 'Remote', 'junior': 'Junior',
         'juniors_only': 'Juniors only', 'plus_1_3': 'Plus 1-3 yrs',
         'salary_only': 'With salary', 'load_more': 'Load more', 'clear_prof': 'Role: All (p)',
         'picker_title': 'FILTER VACANCIES BY PROFESSION',
@@ -66,9 +66,11 @@ TEXT: dict[str, dict[str, object]] = {
         'prof_placeholder': 'Filter professions... (Esc to leave)',
         'vac_placeholder': 'Search vacancies via server... (Enter / Esc)',
         'match_placeholder': 'Your skills, comma-separated... (Esc to leave)',
-        'open_now': 'Open now', 'in_kz': 'In KZ', 'median_salary': 'Median / mo', 'professions': 'Professions',
+        'open_now': 'Open now', 'in_kz': 'In KZ', 'in_ru': 'In RU', 'median_salary': 'Median / mo', 'professions': 'Professions',
         'open_juniors': 'Open to juniors', 'open_juniors_plus': 'Juniors + 1-3 yrs',
-        'one_to_three': '1-3 yrs on hh.kz', 'select_role': 'select a role',
+        'one_to_three': '1-3 yrs on hh', 'select_role': 'select a role',
+        'market_switched': 'Market: {market}',
+        'no_market_data': 'No market data for {market} yet.',
         'updated': 'upd {day}', 'open_btn': 'Open original posting (o)', 'track_btn': 'Add to applications (a)', 'telegram_btn': 'Open Telegram bot (t)',
         'apps_signed_out': 'Sign in with `careerflow login` in your terminal to track applications here.',
         'apps_empty': 'No tracked applications yet. Press `a` on any vacancy or run `careerflow apply <url>`.',
@@ -119,6 +121,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  d / D             Mark next plan step done / undo (on Match, signed in)\n'
             '  u                 Sign in to CareerFlow account (or open Apps)\n'
             '  e / t             1-3 yrs toggle / Telegram digest (on Juniors)\n'
+            '  g                 Switch market country (KZ / RU)\n'
             '  l / r / ? / q     Language / Refresh / Help / Quit\n\n'
             'CLI commands:\n'
             '  careerflow digest | compare | skills | salaries | companies\n'
@@ -137,6 +140,7 @@ TEXT: dict[str, dict[str, object]] = {
             'whoami_api': 'API',
             'whoami_telegram': 'Telegram',
             'whoami_linked': 'linked',
+            'whoami_market': 'Market',
             'whoami_skills': 'Skills',
             'whoami_skills_account': 'from account',
             'whoami_skills_config': 'from config.toml',
@@ -397,7 +401,9 @@ TEXT: dict[str, dict[str, object]] = {
             # digest
             'digest_title': 'CareerFlow daily digest',
             'digest_market_head': 'Market today',
-            'digest_market_line': '{open} open (KZ: {kz}, remote: {remote})',
+            'digest_market_line': '{open} open ({country}: {local}, remote: {remote})',
+            'market_no_data': 'No market data for {market} yet. Check back after the next collection run.',
+            'doctor_market': 'Market',
             'digest_market_new': '+{count} new on {day}',
             'digest_searches_head': 'Saved searches',
             'digest_searches_empty': 'No saved searches yet. Save one with `careerflow search save <name> --profession da --place kz`.',
@@ -420,10 +426,10 @@ TEXT: dict[str, dict[str, object]] = {
         'keys': {
             'market': 'Рынок', 'juniors': 'Джуниоры', 'vacancies': 'Вакансии', 'match': 'Подбор', 'applications': 'Отклики',
             'open': 'Открыть', 'track': 'В отклики', 'done': 'Готово', 'exp': '1-3 года', 'telegram': 'Telegram', 'search': 'Поиск',
-            'lang': 'Язык', 'help': 'Справка', 'refresh': 'Обновить', 'quit': 'Выход',
+            'lang': 'Язык', 'country': 'Рынок', 'help': 'Справка', 'refresh': 'Обновить', 'quit': 'Выход',
         },
         'all_professions': 'Все профессии',
-        'all_places': 'Все места', 'kz': 'КЗ', 'remote': 'Удалённо', 'junior': 'Джуниор',
+        'all_places': 'Все места', 'kz': 'КЗ', 'ru': 'РФ', 'remote': 'Удалённо', 'junior': 'Джуниор',
         'juniors_only': 'Только джуниоры', 'plus_1_3': 'Плюс 1-3 года',
         'salary_only': 'С зарплатой', 'load_more': 'Ещё', 'clear_prof': 'Профессия: Все (p)',
         'picker_title': 'ФИЛЬТР ВАКАНСИЙ ПО ПРОФЕССИИ',
@@ -478,9 +484,11 @@ TEXT: dict[str, dict[str, object]] = {
         'prof_placeholder': 'Фильтр профессий... (Esc — назад)',
         'vac_placeholder': 'Поиск по вакансиям на сервере... (Enter / Esc)',
         'match_placeholder': 'Ваши навыки через запятую... (Esc — назад)',
-        'open_now': 'Открыто', 'in_kz': 'В КЗ', 'median_salary': 'Медиана / мес', 'professions': 'Профессий',
+        'open_now': 'Открыто', 'in_kz': 'В КЗ', 'in_ru': 'В РФ', 'median_salary': 'Медиана / мес', 'professions': 'Профессий',
         'open_juniors': 'Для джуниоров', 'open_juniors_plus': 'Джуны + 1-3 г.',
         'one_to_three': '1-3 года на hh', 'select_role': 'выберите роль',
+        'market_switched': 'Рынок: {market}',
+        'no_market_data': 'Данных по рынку ({market}) пока нет.',
         'updated': 'обн. {day}', 'open_btn': 'Открыть вакансию (o)', 'track_btn': 'Добавить в отклики (a)', 'telegram_btn': 'Открыть бота в Telegram (t)',
         'apps_signed_out': 'Войдите командой `careerflow login`, чтобы видеть и вести отклики здесь.',
         'apps_empty': 'Откликов пока нет. Нажмите `a` на вакансии или запустите `careerflow apply <ссылка>`.',
@@ -531,6 +539,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  d / D             Отметить следующий шаг плана / отменить (Подбор, после входа)\n'
             '  u                 Войти в аккаунт CareerFlow (или открыть Отклики)\n'
             '  e / t             Опыт 1-3 года / Telegram-дайджест (Джуниоры)\n'
+            '  g                 Переключить рынок (КЗ / РФ)\n'
             '  l / r / ? / q     Язык / Обновить / Справка / Выход\n\n'
             'Команды CLI:\n'
             '  careerflow digest | compare | skills | salaries | companies\n'
@@ -549,6 +558,7 @@ TEXT: dict[str, dict[str, object]] = {
             'whoami_api': 'API',
             'whoami_telegram': 'Telegram',
             'whoami_linked': 'привязан',
+            'whoami_market': 'Рынок',
             'whoami_skills': 'Навыки',
             'whoami_skills_account': 'из аккаунта',
             'whoami_skills_config': 'из config.toml',
@@ -809,7 +819,9 @@ TEXT: dict[str, dict[str, object]] = {
             # digest
             'digest_title': 'Ежедневная сводка CareerFlow',
             'digest_market_head': 'Рынок сегодня',
-            'digest_market_line': '{open} открыто (КЗ: {kz}, удалённо: {remote})',
+            'digest_market_line': '{open} открыто ({country}: {local}, удалённо: {remote})',
+            'market_no_data': 'Данных по рынку ({market}) пока нет. Загляни после следующего сбора вакансий.',
+            'doctor_market': 'Рынок',
             'digest_market_new': '+{count} новых за {day}',
             'digest_searches_head': 'Сохранённые поиски',
             'digest_searches_empty': 'Сохранённых поисков пока нет. Сохрани первый: `careerflow search save <name> --profession da --place kz`.',
@@ -832,10 +844,10 @@ TEXT: dict[str, dict[str, object]] = {
         'keys': {
             'market': 'Нарық', 'juniors': 'Джуниор', 'vacancies': 'Орындар', 'match': 'Іріктеу', 'applications': 'Өтінім',
             'open': 'Ашу', 'track': 'Тіркеу', 'done': 'Орындалды', 'exp': '1-3 жыл', 'telegram': 'Telegram', 'search': 'Іздеу',
-            'lang': 'Тіл', 'help': 'Анықтама', 'refresh': 'Жаңарту', 'quit': 'Шығу',
+            'lang': 'Тіл', 'country': 'Нарық', 'help': 'Анықтама', 'refresh': 'Жаңарту', 'quit': 'Шығу',
         },
         'all_professions': 'Барлық мамандықтар',
-        'all_places': 'Барлығы', 'kz': 'ҚЗ', 'remote': 'Қашықтан', 'junior': 'Джуниор',
+        'all_places': 'Барлығы', 'kz': 'ҚЗ', 'ru': 'РФ', 'remote': 'Қашықтан', 'junior': 'Джуниор',
         'juniors_only': 'Тек джуниорлар', 'plus_1_3': 'Плюс 1-3 жыл',
         'salary_only': 'Жалақымен', 'load_more': 'Тағы', 'clear_prof': 'Мамандық: Барлығы (p)',
         'picker_title': 'БОС ОРЫНДАРДЫ МАМАНДЫҚ БОЙЫНША СҮЗУ',
@@ -890,9 +902,11 @@ TEXT: dict[str, dict[str, object]] = {
         'prof_placeholder': 'Мамандық іздеу... (Esc — артқа)',
         'vac_placeholder': 'Серверден бос орын іздеу... (Enter / Esc)',
         'match_placeholder': 'Дағдыларыңызды үтірмен жазыңыз... (Esc — артқа)',
-        'open_now': 'Ашық', 'in_kz': 'ҚЗ-да', 'median_salary': 'Медиана / ай', 'professions': 'Мамандық',
+        'open_now': 'Ашық', 'in_kz': 'ҚЗ-да', 'in_ru': 'РФ-да', 'median_salary': 'Медиана / ай', 'professions': 'Мамандық',
         'open_juniors': 'Джуниорларға', 'open_juniors_plus': 'Джун + 1-3 ж.',
         'one_to_three': 'hh-те 1-3 жыл', 'select_role': 'рөлді таңдаңыз',
+        'market_switched': 'Нарық: {market}',
+        'no_market_data': '{market} нарығы бойынша деректер әзірге жоқ.',
         'updated': 'жаң. {day}', 'open_btn': 'Бос орынды ашу (o)', 'track_btn': 'Өтінімдерге қосу (a)', 'telegram_btn': 'Telegram ботты ашу (t)',
         'apps_signed_out': 'Өтінімдерді көру үшін терминалда `careerflow login` арқылы кіріңіз.',
         'apps_empty': 'Өтінімдер әзірге жоқ. Бос орында `a` басыңыз немесе `careerflow apply <сілтеме>` іске қосыңыз.',
@@ -943,6 +957,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  d / D             Келесі қадамды белгілеу / қайтару (Іріктеу, кірген соң)\n'
             '  u                 CareerFlow аккаунтына кіру (немесе Өтінімдер)\n'
             '  e / t             1-3 жыл тәжірибе / Telegram дайджесті (Джуниорлар)\n'
+            '  g                 Нарықты ауыстыру (ҚЗ / РФ)\n'
             '  l / r / ? / q     Тіл / Жаңарту / Анықтама / Шығу\n\n'
             'CLI командалары:\n'
             '  careerflow digest | compare | skills | salaries | companies\n'
@@ -961,6 +976,7 @@ TEXT: dict[str, dict[str, object]] = {
             'whoami_api': 'API',
             'whoami_telegram': 'Telegram',
             'whoami_linked': 'байланған',
+            'whoami_market': 'Нарық',
             'whoami_skills': 'Дағдылар',
             'whoami_skills_account': 'аккаунттан',
             'whoami_skills_config': 'config.toml ішінен',
@@ -1221,7 +1237,9 @@ TEXT: dict[str, dict[str, object]] = {
             # digest
             'digest_title': 'CareerFlow күнделікті шолуы',
             'digest_market_head': 'Нарық бүгін',
-            'digest_market_line': '{open} ашық (ҚЗ: {kz}, қашықтан: {remote})',
+            'digest_market_line': '{open} ашық ({country}: {local}, қашықтан: {remote})',
+            'market_no_data': '{market} нарығы бойынша деректер әлі жоқ. Келесі жинаудан кейін тексеріңіз.',
+            'doctor_market': 'Нарық',
             'digest_market_new': '{day} күні +{count} жаңа',
             'digest_searches_head': 'Сақталған іздеулер',
             'digest_searches_empty': 'Сақталған іздеулер әзірге жоқ. Мысалы: `careerflow search save <name> --profession da --place kz`.',
@@ -1311,3 +1329,47 @@ def fmt_short_day(iso_day: str | None, lang: str = 'en') -> str:
     months = tr(lang)['months']
     assert isinstance(months, tuple)
     return f'{parsed.day} {months[parsed.month - 1]}'
+
+
+_COUNTRY_LABELS: dict[str, dict[str, dict[str, str]]] = {
+    'en': {
+        'kz': {'short': 'KZ', 'name': 'Kazakhstan', 'in': 'in Kazakhstan', 'in_short': 'In KZ', 'market': 'Kazakhstan (KZ)'},
+        'ru': {'short': 'RU', 'name': 'Russia', 'in': 'in Russia', 'in_short': 'In RU', 'market': 'Russia (RU)'},
+    },
+    'ru': {
+        'kz': {'short': 'КЗ', 'name': 'Казахстан', 'in': 'в Казахстане', 'in_short': 'В КЗ', 'market': 'Казахстан (KZ)'},
+        'ru': {'short': 'РФ', 'name': 'Россия', 'in': 'в России', 'in_short': 'В РФ', 'market': 'Россия (RU)'},
+    },
+    'kk': {
+        'kz': {'short': 'ҚЗ', 'name': 'Қазақстан', 'in': 'Қазақстанда', 'in_short': 'ҚЗ-да', 'market': 'Қазақстан (KZ)'},
+        'ru': {'short': 'РФ', 'name': 'Ресей', 'in': 'Ресейде', 'in_short': 'РФ-да', 'market': 'Ресей (RU)'},
+    },
+}
+
+
+def _country_entry(country: str | None, lang: str = 'en') -> dict[str, str]:
+    code = str(country or 'kz').strip().lower()
+    if code not in {'kz', 'ru'}:
+        code = 'kz'
+    by_lang = _COUNTRY_LABELS.get(lang, _COUNTRY_LABELS['en'])
+    return by_lang[code]
+
+
+def country_short(country: str | None, lang: str = 'en') -> str:
+    return _country_entry(country, lang)['short']
+
+
+def country_name(country: str | None, lang: str = 'en') -> str:
+    return _country_entry(country, lang)['name']
+
+
+def country_in_label(country: str | None, lang: str = 'en') -> str:
+    return _country_entry(country, lang)['in']
+
+
+def country_in_short(country: str | None, lang: str = 'en') -> str:
+    return _country_entry(country, lang)['in_short']
+
+
+def country_market_label(country: str | None, lang: str = 'en') -> str:
+    return _country_entry(country, lang)['market']

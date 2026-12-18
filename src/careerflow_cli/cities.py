@@ -13,9 +13,9 @@ from rich.text import Text
 
 from careerflow_cli.api import MAX_VACANCIES_LIMIT, CareerFlowClient, city_label, source_name
 from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
-from careerflow_cli.config import UserConfig
+from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.fit import normalize_skill
-from careerflow_cli.i18n import tr_cli
+from careerflow_cli.i18n import country_market_label, country_short, tr_cli
 from careerflow_cli.me import compute_salary_medians
 from careerflow_cli.professions import format_professions, profession_value, resolve_professions
 
@@ -25,20 +25,26 @@ DEFAULT_CITIES_TOP = 15
 _BUCKET_LABELS: dict[str, dict[str, str]] = {
     'en': {
         '__kz_other__': 'KZ (other)',
+        '__ru_other__': 'Russia (other)',
         '__worldwide__': 'Worldwide',
         '__kz_listed__': 'KZ listed (remote)',
+        '__ru_listed__': 'Russia listed (remote)',
         '__remote__': 'Remote',
     },
     'ru': {
         '__kz_other__': 'КЗ (другие)',
+        '__ru_other__': 'Россия (другие)',
         '__worldwide__': 'Мир (удалённо)',
         '__kz_listed__': 'КЗ в списке (удал.)',
+        '__ru_listed__': 'Россия в списке (удал.)',
         '__remote__': 'Удалённо',
     },
     'kk': {
         '__kz_other__': 'ҚЗ (басқа)',
+        '__ru_other__': 'Ресей (басқа)',
         '__worldwide__': 'Әлем (қашықтан)',
         '__kz_listed__': 'ҚЗ тізімде (қаш.)',
+        '__ru_listed__': 'Ресей тізімде (қаш.)',
         '__remote__': 'Қашықтан',
     },
 }
@@ -53,7 +59,12 @@ def _bucket_key(item: dict[str, Any]) -> str:
         return '__worldwide__'
     if raw_elig == 'kz_listed':
         return '__kz_listed__'
-    if item.get('location_country') == 'KZ' or raw_elig == 'kz':
+    if raw_elig == 'ru_listed':
+        return '__ru_listed__'
+    loc_country = str(item.get('location_country') or '').strip().upper()
+    if loc_country == 'RU' or raw_elig == 'ru':
+        return '__ru_other__'
+    if loc_country == 'KZ' or raw_elig == 'kz':
         return '__kz_other__'
     return '__remote__'
 
@@ -144,10 +155,12 @@ async def run_cities(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str,
+    *,
+    country: str | None = None,
 ) -> int:
-    """Compare Kazakhstan cities and remote buckets by open count, work format, salary, and top skills."""
-    _ = cfg
+    """Compare cities and remote buckets by open count, work format, salary, and top skills."""
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     limit = int(getattr(args, 'limit', DEFAULT_CITIES_LIMIT) or DEFAULT_CITIES_LIMIT)
     if limit < 1 or limit > MAX_VACANCIES_LIMIT:
         console.print(
@@ -169,6 +182,7 @@ async def run_cities(
         profession=profession,
         level=level,
         source=source,
+        country=eff_country,
         limit=limit,
         fresh=False,
     )
@@ -177,6 +191,7 @@ async def run_cities(
     rows = compute_city_breakdown(items, lang=lang, top=top)
 
     payload: dict[str, Any] = {
+        'country': eff_country.upper(),
         'profession': profession,
         'level': level,
         'source': source,
@@ -223,16 +238,21 @@ async def run_cities(
         return 0
 
     if not rows:
-        console.print(f"[{TEXT_MUTED}]{cli['cities_empty']}[/]")
+        if eff_country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        else:
+            console.print(f"[{TEXT_MUTED}]{cli['cities_empty']}[/]")
         return 0
 
     scope_parts: list[str] = []
+    if eff_country != 'kz':
+        scope_parts.append(country_short(eff_country, lang))
     if profession:
         scope_parts.append(format_professions(profession, lang))
     if level:
         scope_parts.append(level)
     if source:
-        scope_parts.append(source_name(source))
+        scope_parts.append(source_name(source, country=eff_country))
     scope = ' · '.join(scope_parts)
     title = f"{cli['cities_title']} · {scope}" if scope else cli['cities_title']
     title += f' ({fmt_count(len(items))}/{fmt_count(total_open)})'

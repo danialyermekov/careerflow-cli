@@ -13,8 +13,8 @@ from rich.text import Text
 from careerflow_cli import __version__
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.charts import AMBER, GREEN, RED, TEXT_MUTED, fmt_count
-from careerflow_cli.config import UserConfig, config_path
-from careerflow_cli.i18n import format_api_error, tr_cli
+from careerflow_cli.config import UserConfig, config_path, normalize_country
+from careerflow_cli.i18n import country_market_label, format_api_error, tr_cli
 from careerflow_cli.searches import load_searches
 from careerflow_cli.updater import InstallMethod, detect_install_method
 from careerflow_cli.vacancies_store import load_last_vacancies
@@ -31,11 +31,13 @@ async def run_doctor(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str = 'en',
+    country: str | None = None,
     method: InstallMethod | None = None,
     mcp_available: bool | None = None,
 ) -> int:
     """Inspect local setup and live API health without exposing secrets or email."""
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or cfg.country)
     resolved_method = method or detect_install_method()
     has_mcp = _mcp_installed() if mcp_available is None else mcp_available
     cfg_file = config_path()
@@ -51,14 +53,14 @@ async def run_doctor(
 
     t0 = time.monotonic()
     try:
-        hist = await client.market_history(days=7, fresh=True)
+        hist = await client.market_history(days=7, country=eff_country, fresh=True)
         api_latency_ms = round((time.monotonic() - t0) * 1000)
         api_ok = True
         market_updated = str(hist.get('updated') or '') or None
         snap = hist.get('snapshot') or {}
         if isinstance(snap.get('open'), (int, float)):
             market_open = int(snap['open'])
-        vac = await client.market_vacancies(limit=1, fresh=True)
+        vac = await client.market_vacancies(country=eff_country, limit=1, fresh=True)
         sample = (vac.get('items') or [None])[0]
         if isinstance(sample, dict):
             api_features = {
@@ -127,6 +129,7 @@ async def run_doctor(
             'path': str(cfg_file),
             'exists': cfg_file.is_file(),
             'lang': lang,
+            'country': eff_country.upper(),
             'default_place': cfg.default_place or 'all',
             'saved_skills_count': len(cfg.skills),
             'saved_searches_count': searches_count,
@@ -161,6 +164,11 @@ async def run_doctor(
         cli['doctor_mcp_installed'] if has_mcp else cli['doctor_mcp_missing'],
     )
 
+    _row(
+        'ok',
+        cli['doctor_market'],
+        country_market_label(eff_country, lang),
+    )
     if api_ok:
         feat_names = [k for k, v in api_features.items() if v]
         feat_str = f" · fields: {', '.join(feat_names)}" if feat_names else ''

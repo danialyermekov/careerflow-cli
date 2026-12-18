@@ -31,7 +31,10 @@ def fmt_count(value: float) -> str:
 
 
 def fmt_money(amount: float, currency: str) -> str:
-    return f'{fmt_count(amount)} {currency}'
+    cur = currency.strip().upper()
+    if cur == 'RUB':
+        return f'{fmt_count(amount)} ₽'
+    return f'{fmt_count(amount)} {cur or currency}'
 
 
 def fmt_signed(value: int) -> tuple[str, str]:

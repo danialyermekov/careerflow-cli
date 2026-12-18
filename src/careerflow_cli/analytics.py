@@ -15,7 +15,13 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from careerflow_cli.api import MAX_VACANCIES_LIMIT, ApiError, CareerFlowClient, source_name
+from careerflow_cli.api import (
+    MAX_VACANCIES_LIMIT,
+    ApiError,
+    CareerFlowClient,
+    source_name,
+    validate_eligibility_for_country,
+)
 from careerflow_cli.charts import (
     AMBER,
     GREEN,
@@ -26,7 +32,7 @@ from careerflow_cli.charts import (
     pixel_bars,
     skill_label,
 )
-from careerflow_cli.config import UserConfig
+from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.export import (
     filter_by_eligibility,
     filter_exclude,
@@ -39,7 +45,13 @@ from careerflow_cli.export import (
     since_to_published_after,
 )
 from careerflow_cli.fit import apply_fit_and_filter, normalize_skill, resolve_user_skills
-from careerflow_cli.i18n import fmt_short_day, tr_cli
+from careerflow_cli.i18n import (
+    country_market_label,
+    country_short,
+    fmt_short_day,
+    tr,
+    tr_cli,
+)
 from careerflow_cli.professions import (
     format_professions,
     local_profession,
@@ -74,7 +86,7 @@ def _write_md(headers: list[str], rows: list[list[Any]], *, aligns: list[str] | 
     sys.stdout.write('\n'.join(lines) + '\n')
 
 
-def format_sources_breakdown(sources: dict[str, Any] | None) -> str:
+def format_sources_breakdown(sources: dict[str, Any] | None, *, country: str | None = None) -> str:
     """Format a `snapshot.sources` dict as `hh.kz 45 · freehire.me 30` sorted by count desc."""
     if not isinstance(sources, dict):
         return ''
@@ -82,7 +94,7 @@ def format_sources_breakdown(sources: dict[str, Any] | None) -> str:
         ((str(k), int(v)) for k, v in sources.items() if isinstance(v, (int, float)) and int(v) > 0),
         key=lambda kv: (-kv[1], kv[0]),
     )
-    return ' · '.join(f'{source_name(k)} {fmt_count(v)}' for k, v in ranked)
+    return ' · '.join(f'{source_name(k, country=country)} {fmt_count(v)}' for k, v in ranked)
 
 
 def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int | None:
@@ -109,8 +121,11 @@ async def run_compare(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str,
+    *,
+    country: str | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     resolved: list[str] = []
     for raw in args.professions:
         canonical = resolve_profession(raw)
@@ -123,9 +138,12 @@ async def run_compare(
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
     level = getattr(args, 'level', None)
 
-    juniors_task = client.market_juniors()
-    hist_tasks = [client.market_history(profession=p, days=7, place=place, level=level) for p in resolved]
-    sal_tasks = [client.market_salaries(p, place=place, level=level) for p in resolved]
+    juniors_task = client.market_juniors(country=eff_country)
+    hist_tasks = [
+        client.market_history(profession=p, days=7, place=place, level=level, country=eff_country)
+        for p in resolved
+    ]
+    sal_tasks = [client.market_salaries(p, place=place, level=level, country=eff_country) for p in resolved]
     results = await asyncio.gather(juniors_task, *hist_tasks, *sal_tasks)
 
     juniors_data: dict[str, Any] = results[0]
@@ -145,11 +163,13 @@ async def run_compare(
         new_7d = _sum_new_recent(hist.get('series') or [], days=7)
         top_skills = [skill_label(str(s['skill'])) for s in (hist.get('skills') or [])[:5] if s.get('skill')]
         groups = list(sal.get('groups') or [])
+        local_cnt = int(snap.get('country', 0))
         entries.append({
             'profession': prof,
             'local_name': local_profession(prof, lang),
             'open': int(snap.get('open', 0)),
-            'in_kz': int(snap.get('country', 0)),
+            'in_kz': local_cnt,
+            'in_country': local_cnt,
             'remote': int(snap.get('remote', 0)),
             'sources': dict(snap.get('sources') or {}),
             'new_7d': new_7d,
@@ -161,7 +181,13 @@ async def run_compare(
         })
 
     if args.as_json:
-        print(json.dumps({'place': place or 'all', 'professions': entries}, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                {'country': eff_country.upper(), 'place': place or 'all', 'professions': entries},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return 0
 
     if args.as_csv:
@@ -169,7 +195,7 @@ async def run_compare(
             [
                 e['profession'],
                 e['open'],
-                e['in_kz'],
+                e['in_country'],
                 e['remote'],
                 '' if e['new_7d'] is None else e['new_7d'],
                 '' if e['junior_open'] is None else e['junior_open'],
@@ -185,11 +211,12 @@ async def run_compare(
         )
         return 0
 
+    split_label = f"{country_short(eff_country, lang)} / {tr(lang)['remote']}"
     if getattr(args, 'as_md', False):
         headers = [cli['compare_metric'], *[e['local_name'] for e in entries]]
         md_rows = [
             [cli['compare_open'], *[fmt_count(e['open']) for e in entries]],
-            [cli['compare_place_split'], *[f"{fmt_count(e['in_kz'])} / {fmt_count(e['remote'])}" for e in entries]],
+            [split_label, *[f"{fmt_count(e['in_country'])} / {fmt_count(e['remote'])}" for e in entries]],
             [cli['compare_new_7d'], *[f"+{fmt_count(e['new_7d'])}" if e['new_7d'] is not None else '—' for e in entries]],
             [
                 cli['compare_juniors'],
@@ -204,21 +231,26 @@ async def run_compare(
                 cli['compare_salary'],
                 *[_format_salary_summary(e['salaries'], with_salary=e['with_salary'], lang=lang) for e in entries],
             ],
-            [cli['compare_sources'], *[format_sources_breakdown(e['sources']) or '—' for e in entries]],
+            [cli['compare_sources'], *[format_sources_breakdown(e['sources'], country=eff_country) or '—' for e in entries]],
             [cli['compare_top_skills'], *[', '.join(e['top_skills']) or '—' for e in entries]],
         ]
         _write_md(headers, md_rows)
         return 0
 
-    tbl = Table(title=cli['compare_title'], border_style='#27272A', header_style='bold #A1A1AA')
+    if all(e['open'] == 0 for e in entries) and eff_country != 'kz':
+        console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        return 0
+
+    title = f"{cli['compare_title']} · {country_short(eff_country, lang)}" if eff_country != 'kz' else cli['compare_title']
+    tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column(cli['compare_metric'], style='bold #A1A1AA')
     for e in entries:
         tbl.add_column(e['local_name'], style='#FAFAFA')
 
     tbl.add_row(cli['compare_open'], *[f"[bold {GREEN}]{fmt_count(e['open'])}[/]" for e in entries])
     tbl.add_row(
-        cli['compare_place_split'],
-        *[f"{fmt_count(e['in_kz'])} / {fmt_count(e['remote'])}" for e in entries],
+        split_label,
+        *[f"{fmt_count(e['in_country'])} / {fmt_count(e['remote'])}" for e in entries],
     )
     tbl.add_row(
         cli['compare_new_7d'],
@@ -240,7 +272,7 @@ async def run_compare(
     if any(e['sources'] for e in entries):
         tbl.add_row(
             cli['compare_sources'],
-            *[format_sources_breakdown(e['sources']) or '—' for e in entries],
+            *[format_sources_breakdown(e['sources'], country=eff_country) or '—' for e in entries],
         )
     tbl.add_row(
         cli['compare_top_skills'],
@@ -280,6 +312,8 @@ async def _run_skills_trend(
     profession: str | None,
     limit: int,
     lang: str,
+    *,
+    country: str = 'kz',
 ) -> int:
     cli = tr_cli(lang)
     days = max(7, min(int(getattr(args, 'days', 30) or 30), 90))
@@ -289,6 +323,7 @@ async def _run_skills_trend(
         days=days,
         skills=skills_filter,
         limit=min(limit, 20),
+        country=country,
     )
     items = list(data.get('skills') or [])
     if args.as_json:
@@ -361,15 +396,18 @@ async def run_skills(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str,
+    *,
+    country: str | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     profession = resolve_profession(args.profession) if args.profession else None
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
     limit = max(1, min(int(args.limit), 50))
     if getattr(args, 'trend', False):
-        return await _run_skills_trend(args, console, client, profession, limit, lang)
+        return await _run_skills_trend(args, console, client, profession, limit, lang, country=eff_country)
 
-    data = await client.market_history(profession=profession, days=30, place=place, level=args.level)
+    data = await client.market_history(profession=profession, days=30, place=place, level=args.level, country=eff_country)
     snap = data.get('snapshot') or {}
     raw_skills = list(data.get('skills') or [])[:limit]
 
@@ -377,6 +415,7 @@ async def run_skills(
         print(
             json.dumps(
                 {
+                    'country': eff_country.upper(),
                     'profession': profession,
                     'place': place or 'all',
                     'level': args.level,
@@ -415,10 +454,15 @@ async def run_skills(
         return 0
 
     if not raw_skills:
-        console.print(f"[{TEXT_MUTED}]{cli['skills_empty']}[/]")
+        if eff_country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        else:
+            console.print(f"[{TEXT_MUTED}]{cli['skills_empty']}[/]")
         return 0
 
     scope = local_profession(profession, lang) if profession else cli['skills_all_market']
+    if eff_country != 'kz':
+        scope = f'{scope} · {country_short(eff_country, lang)}'
     upd = fmt_short_day(data.get('updated'), lang)
     title = (
         f"[bold #FAFAFA]{cli['skills_title'].format(scope=scope)}[/] · "
@@ -446,13 +490,15 @@ async def run_salaries(
     lang: str,
     *,
     cfg: UserConfig | None = None,
+    country: str | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or (cfg.country if cfg else None))
     profession = resolve_profession(args.profession)
     raw_place = getattr(args, 'place', None)
     place = normalize_place(raw_place) if raw_place else (cfg.default_place if cfg and cfg.default_place else None)
     level = getattr(args, 'level', None)
-    data = await client.market_salaries(profession, place=place, level=level)
+    data = await client.market_salaries(profession, place=place, level=level, country=eff_country)
     groups = list(data.get('groups') or [])
     open_cnt = int(data.get('open', 0))
     with_sal = int(data.get('with_salary', 0))
@@ -502,14 +548,26 @@ async def run_salaries(
         return 0
 
     pct = round(with_sal / open_cnt * 100) if open_cnt else 0
-    scope_bits = [bit for bit in (('KZ' if place == 'country' else place), level) if bit]
+    scope_bits = [
+        bit
+        for bit in (
+            country_short(eff_country, lang) if eff_country != 'kz' else None,
+            (country_short(eff_country, lang) if place == 'country' else place),
+            level,
+        )
+        if bit
+    ]
+    scope_bits = list(dict.fromkeys(scope_bits))
     scope_suffix = f" ({' · '.join(scope_bits)})" if scope_bits else ''
     console.print(
         f"[bold #FAFAFA]{local_profession(profession, lang)}{scope_suffix}[/] · "
         + cli['salaries_header'].format(with_salary=fmt_count(with_sal), open=fmt_count(open_cnt), pct=pct)
     )
     if not groups:
-        console.print(f"[{TEXT_MUTED}]{cli['salaries_empty'].format(with_salary=with_sal)}[/]")
+        if open_cnt == 0 and eff_country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        else:
+            console.print(f"[{TEXT_MUTED}]{cli['salaries_empty'].format(with_salary=with_sal)}[/]")
         return 0
 
     tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
@@ -537,8 +595,11 @@ async def run_companies(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str,
+    *,
+    country: str | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     limit = int(args.limit)
     if limit < 1 or limit > MAX_VACANCIES_LIMIT:
         console.print(
@@ -551,7 +612,7 @@ async def run_companies(
     profession = profession_value(professions)
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
 
-    eligibility = getattr(args, 'eligibility', None)
+    eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
     data = await client.market_vacancies_all(
         profession=profession,
         place=place,
@@ -560,6 +621,7 @@ async def run_companies(
         work_format=getattr(args, 'work_format', None),
         eligibility=eligibility,
         source=args.source,
+        country=eff_country,
         limit=limit,
         fresh=False,
     )
@@ -588,7 +650,7 @@ async def run_companies(
             bucket['with_salary'] += 1
         src = str(item.get('source') or '').strip()
         if src:
-            bucket['sources'].add(source_name(src))
+            bucket['sources'].add(source_name(src, url=item.get('url'), country=eff_country))
         for raw_skill in (item.get('skills') or []):
             clean = str(raw_skill).strip()
             if not clean:
@@ -622,6 +684,7 @@ async def run_companies(
         print(
             json.dumps(
                 {
+                    'country': eff_country.upper(),
                     'profession': profession,
                     'place': place or 'all',
                     'level': args.level,
@@ -675,10 +738,15 @@ async def run_companies(
         return 0
 
     if not companies:
-        console.print(f"[{TEXT_MUTED}]{cli['companies_empty']}[/]")
+        if eff_country != 'kz':
+            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        else:
+            console.print(f"[{TEXT_MUTED}]{cli['companies_empty']}[/]")
         return 0
 
     scope = format_professions(profession, lang) if profession else cli['skills_all_market']
+    if eff_country != 'kz':
+        scope = f'{scope} · {country_short(eff_country, lang)}'
     tbl = Table(
         title=cli['companies_title'].format(scope=scope),
         border_style='#27272A',
@@ -709,14 +777,16 @@ async def run_digest(
     cfg: UserConfig,
     lang: str,
     *,
+    country: str | None = None,
     now: datetime | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
     stale_days = max(1, int(getattr(args, 'stale_days', 7) or 7))
     mark_seen = bool(getattr(args, 'mark_seen', False))
 
-    history = await client.market_history(days=7)
+    history = await client.market_history(days=7, country=eff_country)
     snap = history.get('snapshot') or {}
     real_series = [pt for pt in (history.get('series') or []) if not pt.get('reconstructed')]
     latest_pt = real_series[-1] if real_series else None
@@ -725,6 +795,7 @@ async def run_digest(
     default_skills = await resolve_user_skills(None, client, cfg)
     search_reports: list[dict[str, Any]] = []
     for s_name, spec in all_searches.items():
+        spec_country = normalize_country(spec.get('country') or 'kz')
         pub_after = None
         if spec.get('since'):
             with contextlib.suppress(ValueError):
@@ -740,6 +811,7 @@ async def run_digest(
             q=spec.get('query'),
             has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
             source=spec.get('source'),
+            country=spec_country,
             limit=int(spec.get('limit') or 50),
             fresh=False,
         )
@@ -749,7 +821,7 @@ async def run_digest(
                 items = filter_since(items, parse_since(str(spec['since'])), now=ref_now)
         if spec.get('min_salary'):
             with contextlib.suppress(ValueError):
-                items = filter_min_salary(items, parse_min_salary(str(spec['min_salary'])))
+                items = filter_min_salary(items, parse_min_salary(str(spec['min_salary']), default_country=spec_country))
         if spec.get('exclude'):
             items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
         spec_skills = (
@@ -810,10 +882,12 @@ async def run_digest(
             stale_apps.sort(key=lambda a: -a['days'])
 
     payload = {
+        'country': eff_country.upper(),
         'updated': history.get('updated'),
         'market': {
             'open': int(snap.get('open', 0)),
             'in_kz': int(snap.get('country', 0)),
+            'in_country': int(snap.get('country', 0)),
             'remote': int(snap.get('remote', 0)),
             'sources': dict(snap.get('sources') or {}),
             'latest_new': int(latest_pt.get('new', 0)) if latest_pt else None,
@@ -839,7 +913,8 @@ async def run_digest(
     lines: list[str] = []
     mkt_line = cli['digest_market_line'].format(
         open=fmt_count(payload['market']['open']),
-        kz=fmt_count(payload['market']['in_kz']),
+        country=country_short(eff_country, lang),
+        local=fmt_count(payload['market']['in_country']),
         remote=fmt_count(payload['market']['remote']),
     )
     if latest_pt is not None:
@@ -848,9 +923,9 @@ async def run_digest(
             day=fmt_short_day(str(latest_pt.get('day') or ''), lang),
         )
         mkt_line += f' · [bold {GREEN}]{new_str}[/]'
-    lines.append(f"[bold #FAFAFA]{cli['digest_market_head']}[/]")
+    lines.append(f"[bold #FAFAFA]{cli['digest_market_head']} ({country_market_label(eff_country, lang)})[/]")
     lines.append(f'  {mkt_line}')
-    src_str = format_sources_breakdown(payload['market']['sources'])
+    src_str = format_sources_breakdown(payload['market']['sources'], country=eff_country)
     if src_str:
         lines.append(f'  [{TEXT_MUTED}]{src_str}[/]')
 

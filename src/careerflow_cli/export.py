@@ -15,7 +15,7 @@ from careerflow_cli.searches import vacancy_id
 
 _SINCE_RE = re.compile(r'^\s*(\d+)\s*([hdwHDW])\s*$')
 _MIN_SALARY_RE = re.compile(
-    r'^\s*([$€])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге)?\s*$',
+    r'^\s*([$€₽])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге|руб\.?|₽)?\s*$',
     re.IGNORECASE,
 )
 _CURRENCY_TO_KZT = {'KZT': 1.0, 'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}
@@ -39,9 +39,32 @@ _WORK_FORMAT_LABELS: dict[str, dict[str, str]] = {
 }
 
 _ELIGIBILITY_LABELS: dict[str, dict[str, str]] = {
-    'en': {'kz': 'KZ', 'worldwide': 'World', 'kz_listed': 'KZ listed'},
-    'ru': {'kz': 'КЗ', 'worldwide': 'Мир', 'kz_listed': 'КЗ в списке'},
-    'kk': {'kz': 'ҚЗ', 'worldwide': 'Әлем', 'kz_listed': 'ҚЗ тізімде'},
+    'en': {
+        'kz': 'KZ',
+        'worldwide': 'World',
+        'kz_listed': 'KZ listed',
+        'ru': 'In Russia',
+        'ru_listed': 'Remote · Russia listed',
+    },
+    'ru': {
+        'kz': 'КЗ',
+        'worldwide': 'Мир',
+        'kz_listed': 'КЗ в списке',
+        'ru': 'В России',
+        'ru_listed': 'Удалённо · Россия в списке стран',
+    },
+    'kk': {
+        'kz': 'ҚЗ',
+        'worldwide': 'Әлем',
+        'kz_listed': 'ҚЗ тізімде',
+        'ru': 'Ресейде',
+        'ru_listed': 'Қашықтан · Ресей тізімде',
+    },
+}
+_COUNTRY_PLACE_LABELS: dict[str, dict[str, str]] = {
+    'en': {'KZ': 'KZ', 'RU': 'Russia'},
+    'ru': {'KZ': 'KZ', 'RU': 'Россия'},
+    'kk': {'KZ': 'KZ', 'RU': 'Ресей'},
 }
 _ELIGIBILITY_HEADERS = frozenset({'Access', 'Доступ', 'Қолжетім.'})
 
@@ -59,8 +82,11 @@ def _infer_eligibility(item: dict[str, Any]) -> str:
     raw = item.get('eligibility')
     if isinstance(raw, str) and raw.strip():
         return raw.strip().lower()
-    if item.get('location_country') == 'KZ':
+    loc_country = str(item.get('location_country') or '').strip().upper()
+    if loc_country == 'KZ':
         return 'kz'
+    if loc_country == 'RU':
+        return 'ru'
     if item.get('is_remote') and item.get('worldwide'):
         return 'worldwide'
     if item.get('is_remote'):
@@ -97,24 +123,33 @@ def format_vacancy_level(item: dict[str, Any]) -> str:
     return '—'
 
 
+def _country_place_label(country_code: str, lang: str = 'en') -> str:
+    code = country_code.strip().upper()
+    return _COUNTRY_PLACE_LABELS.get(lang, _COUNTRY_PLACE_LABELS['en']).get(code, code)
+
+
 def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en') -> str:
-    """Return city + format when known (e.g. `Astana · Office`, `Almaty · Hybrid`), else `Worldwide`/`Remote`/`KZ`."""
+    """Return city + format when known (e.g. `Astana · Office`, `Moscow · Hybrid`), else country or `Worldwide`/`Remote`."""
     city = city_label(item.get('location_city'), lang)
     raw_fmt = str(item.get('work_format') or '').strip().lower()
+    loc_country = str(item.get('location_country') or '').strip().upper()
     if item.get('is_remote') and item.get('worldwide'):
         return 'Worldwide'
     if city:
         if raw_fmt in {'office', 'hybrid', 'remote'}:
             return f'{city} · {format_work_format(raw_fmt, lang)}'
         return city
-    if raw_fmt == 'hybrid':
-        return f"KZ · {format_work_format('hybrid', lang)}" if item.get('location_country') == 'KZ' else format_work_format('hybrid', lang)
-    if raw_fmt == 'office':
-        return f"KZ · {format_work_format('office', lang)}" if item.get('location_country') == 'KZ' else format_work_format('office', lang)
+    if raw_fmt in {'hybrid', 'office'}:
+        fmt_lbl = format_work_format(raw_fmt, lang)
+        if loc_country:
+            return f'{_country_place_label(loc_country, lang)} · {fmt_lbl}'
+        return fmt_lbl
+    if loc_country and not item.get('is_remote'):
+        return _country_place_label(loc_country, lang)
     if item.get('is_remote') or raw_fmt == 'remote':
         return 'Remote'
-    if item.get('location_country') == 'KZ':
-        return 'KZ'
+    if loc_country:
+        return _country_place_label(loc_country, lang)
     return 'Remote'
 
 
@@ -147,7 +182,12 @@ def format_vacancy_salary(item: dict[str, Any]) -> str:
         return '—'
     cur = str(item.get('salary_currency') or '').upper()
     prefix = {'USD': '$', 'EUR': '€'}.get(cur, '')
-    suffix = '' if prefix else (f' {cur}' if cur else '')
+    if prefix:
+        suffix = ''
+    elif cur == 'RUB':
+        suffix = ' ₽'
+    else:
+        suffix = f' {cur}' if cur else ''
     period_suffix = _salary_period_suffix(item.get('salary_period'))
 
     if lo is not None and hi is not None and round(lo) != round(hi):
@@ -181,13 +221,13 @@ def salary_sort_key(item: dict[str, Any]) -> float:
     return float(mid) * mult
 
 
-def parse_min_salary(raw: str) -> float:
-    """Parse a human-friendly monthly salary threshold (e.g. `500k`, `1.2m`, `$3k`, `2500eur`) into KZT."""
+def parse_min_salary(raw: str, *, default_country: str = 'kz') -> float:
+    """Parse a human-friendly monthly salary threshold (e.g. `500k`, `200k₽`, `180k руб`, `$3k`, `2500eur`) into KZT."""
     cleaned = re.sub(r'[\s_]+', '', str(raw or ''))
     match = _MIN_SALARY_RE.match(cleaned)
     if not match:
         raise ValueError(
-            f'Invalid --min-salary "{raw}". Use e.g. 500k, 1.2m, 600000, $3k, 3000usd, or 2500eur.'
+            f'Invalid --min-salary "{raw}". Use e.g. 500k, 200k₽, 180k руб, $3k, 3000usd, or 2500eur.'
         )
     prefix, num_raw, suffix, cur_raw = match.groups()
     amount = float(num_raw.replace(',', '.'))
@@ -196,14 +236,21 @@ def parse_min_salary(raw: str) -> float:
     if amount <= 0:
         raise ValueError(f'Invalid --min-salary "{raw}". Threshold must be positive.')
 
-    cur = 'KZT'
+    cur = 'RUB' if str(default_country or 'kz').strip().lower() == 'ru' else 'KZT'
     if prefix == '$':
         cur = 'USD'
     elif prefix == '€':
         cur = 'EUR'
+    elif prefix == '₽':
+        cur = 'RUB'
     elif cur_raw:
-        low = cur_raw.lower()
-        cur = 'KZT' if low in {'kzt', 'тг', 'тенге'} else low.upper()
+        low = cur_raw.lower().rstrip('.')
+        if low in {'kzt', 'тг', 'тенге'}:
+            cur = 'KZT'
+        elif low in {'rub', 'руб', '₽'}:
+            cur = 'RUB'
+        else:
+            cur = low.upper()
     return amount * _CURRENCY_TO_KZT.get(cur, 1.0)
 
 
@@ -445,7 +492,7 @@ def _csv_row_dict(
         'location_city': str(item.get('location_city') or ''),
         'work_format': str(item.get('work_format') or ''),
         'eligibility': elig_str,
-        'source': source_name(item.get('source')),
+        'source': source_name(item.get('source'), url=item.get('url'), country=item.get('location_country')),
         'salary': format_vacancy_salary(item),
         'salary_min': str(item['salary_min']) if item.get('salary_min') is not None else '',
         'salary_max': str(item['salary_max']) if item.get('salary_max') is not None else '',
@@ -506,7 +553,7 @@ def _md_row_line(
     place = format_vacancy_place(item, lang=lang)
     salary = _md_escape(format_vacancy_salary(item))
     age = format_vacancy_age(item.get('published_at'), lang)
-    src = _md_escape(source_name(item.get('source')))
+    src = _md_escape(source_name(item.get('source'), url=item.get('url'), country=item.get('location_country')))
     cells = [str(num), title_cell, company, place]
     if include_eligibility_col:
         cells.append(_md_escape(format_vacancy_eligibility(item, lang) or '—'))
