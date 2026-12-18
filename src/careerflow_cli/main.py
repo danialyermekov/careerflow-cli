@@ -81,6 +81,8 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import (
     VacancyFit,
     apply_fit_and_filter,
+    normalize_skill,
+    parse_skills_csv,
     resolve_user_skills,
     top_missing_skills,
 )
@@ -360,9 +362,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg = sub.add_parser('config', help='view or update local CLI defaults (~/.config/careerflow/config.toml)')
     p_cfg.add_argument('--lang', choices=LANGS, default=None, dest='cfg_lang')
     p_cfg.add_argument('--place', default=None, dest='cfg_place', help='default place: kz | remote | all')
-    p_cfg.add_argument('--skills', default=None, dest='cfg_skills', help='comma-separated default skills')
+    p_cfg.add_argument('--skills', default=None, dest='cfg_skills', help='replace comma-separated default skills')
+    p_cfg.add_argument('--add-skills', default=None, dest='cfg_add_skills', help='append skills without overwriting existing ones')
+    p_cfg.add_argument('--rm-skills', default=None, dest='cfg_rm_skills', help='remove specified skills from local config')
+    p_cfg.add_argument('--sync-skills', action='store_true', dest='cfg_sync_skills', help='copy skills from your signed-in account into config.toml')
     p_cfg.add_argument('--api-url', default=None, dest='cfg_api_url')
     p_cfg.add_argument('--reset', action='store_true', help='reset config to defaults')
+    p_cfg.add_argument('--json', action='store_true', dest='as_json')
 
     p_comp_sh = sub.add_parser('completion', help='print shell tab-completion script (powershell, bash, zsh)')
     p_comp_sh.add_argument('shell', choices=SHELLS, help='target shell: powershell | bash | zsh')
@@ -821,6 +827,7 @@ async def _run_subcommand(
         return 0
 
     if args.command == 'config':
+        cli = tr_cli(lang)
         changed = False
         if args.reset:
             cfg = UserConfig()
@@ -832,16 +839,51 @@ async def _run_subcommand(
             cfg.default_place = '' if args.cfg_place.lower() == 'all' else (normalize_place(args.cfg_place) or '')
             changed = True
         if args.cfg_skills is not None:
-            cfg.skills = [s.strip() for s in args.cfg_skills.replace(';', ',').split(',') if s.strip()]
+            cfg.skills = parse_skills_csv(args.cfg_skills)
+            changed = True
+        if args.cfg_sync_skills:
+            if not client.is_authenticated:
+                console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['cfg_sync_needs_login']}")
+                return 2
+            synced = await extract_profile_skills(client)
+            if not synced:
+                console.print(f"[{AMBER}]{cli['cfg_sync_empty']}[/]")
+                return 1
+            cfg.skills = synced
+            changed = True
+            if not getattr(args, 'as_json', False):
+                console.print(f"[bold {GREEN}]{cli['cfg_synced'].format(count=len(synced))}[/]")
+        if args.cfg_add_skills is not None:
+            existing_norms = {normalize_skill(s) for s in cfg.skills}
+            merged = list(cfg.skills)
+            for item_skill in parse_skills_csv(args.cfg_add_skills):
+                norm = normalize_skill(item_skill)
+                if norm and norm not in existing_norms:
+                    existing_norms.add(norm)
+                    merged.append(item_skill)
+            cfg.skills = merged
+            changed = True
+        if args.cfg_rm_skills is not None:
+            to_remove = {normalize_skill(s) for s in parse_skills_csv(args.cfg_rm_skills)}
+            cfg.skills = [s for s in cfg.skills if normalize_skill(s) not in to_remove]
             changed = True
         if args.cfg_api_url is not None:
             cfg.api_url = args.cfg_api_url.strip()
             changed = True
+        saved_path = save_config(cfg) if changed else config_path()
+        if getattr(args, 'as_json', False):
+            print(json.dumps({
+                'path': str(saved_path),
+                'lang': cfg.lang,
+                'default_place': cfg.default_place or 'all',
+                'api_url': cfg.api_url or DEFAULT_API_URL,
+                'skills': cfg.skills,
+            }, ensure_ascii=False, indent=2))
+            return 0
         if changed:
-            saved = save_config(cfg)
-            console.print(f'Saved config to {saved}')
+            console.print(f'Saved config to {saved_path}')
         else:
-            console.print(f'Config file: {config_path()}')
+            console.print(f'Config file: {saved_path}')
         console.print(f'  lang          = {cfg.lang}')
         console.print(f'  default_place = {cfg.default_place or "(all)"}')
         console.print(f'  api_url       = {cfg.api_url or DEFAULT_API_URL}')
@@ -1245,7 +1287,7 @@ async def _run_subcommand(
         return await run_logout(console, client)
 
     if args.command == 'whoami':
-        return await run_whoami(args, console, client, lang)
+        return await run_whoami(args, console, client, lang, cfg=cfg)
 
     if args.command in {'applications', 'apps'}:
         return await run_applications(args, console, client, lang)
