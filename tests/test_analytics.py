@@ -1,0 +1,198 @@
+"""Tests for market analytics commands: compare, skills, salaries (table, --json, --csv)."""
+import csv
+import io
+import json
+
+import httpx
+import pytest
+
+from careerflow_cli.api import CareerFlowClient
+from careerflow_cli.config import UserConfig
+from careerflow_cli.main import main
+
+HIST_BY_PROF = {
+    'Data Analyst': {
+        'updated': '2026-12-18',
+        'snapshot': {'open': 86, 'country': 37, 'remote': 49, 'sources': {'hh': 28, 'freehire': 50}},
+        'series': [
+            {'day': '2026-12-15', 'open': 84, 'new': 84, 'reconstructed': True},
+            {'day': '2026-12-16', 'open': 82, 'new': 2, 'reconstructed': False},
+            {'day': '2026-12-17', 'open': 97, 'new': 30, 'reconstructed': False},
+            {'day': '2026-12-18', 'open': 86, 'new': 1, 'reconstructed': False},
+        ],
+        'skills': [
+            {'skill': 'sql', 'open': 58, 'share': 0.67},
+            {'skill': 'python', 'open': 40, 'share': 0.47},
+            {'skill': 'powerbi', 'open': 28, 'share': 0.33},
+            {'skill': 'excel', 'open': 24, 'share': 0.28},
+            {'skill': 'tableau', 'open': 20, 'share': 0.23},
+        ],
+    },
+    'Data Scientist': {
+        'updated': '2026-12-18',
+        'snapshot': {'open': 40, 'country': 10, 'remote': 30, 'sources': {'freehire': 30}},
+        'series': [
+            {'day': '2026-12-15', 'open': 38, 'new': 38, 'reconstructed': True},
+            {'day': '2026-12-18', 'open': 40, 'new': 5, 'reconstructed': False},
+        ],
+        'skills': [
+            {'skill': 'python', 'open': 35, 'share': 0.88},
+            {'skill': 'sql', 'open': 22, 'share': 0.55},
+        ],
+    },
+    'Data Engineer': {
+        'updated': '2026-12-18',
+        'snapshot': {'open': 117, 'country': 45, 'remote': 72, 'sources': {'hh': 45, 'freehire': 72}},
+        'series': [
+            {'day': '2026-12-15', 'open': 110, 'new': 110, 'reconstructed': True},
+            {'day': '2026-12-17', 'open': 115, 'new': 12, 'reconstructed': False},
+            {'day': '2026-12-18', 'open': 117, 'new': 4, 'reconstructed': False},
+        ],
+        'skills': [
+            {'skill': 'python', 'open': 85, 'share': 0.73},
+            {'skill': 'sql', 'open': 82, 'share': 0.70},
+            {'skill': 'airflow', 'open': 45, 'share': 0.38},
+        ],
+    },
+    None: {
+        'updated': '2026-12-18',
+        'snapshot': {'open': 2992, 'country': 772, 'remote': 2220, 'sources': {'hh': 753, 'freehire': 1724}},
+        'series': [],
+        'skills': [
+            {'skill': 'python', 'open': 810, 'share': 0.27},
+            {'skill': 'sql', 'open': 750, 'share': 0.25},
+            {'skill': 'git', 'open': 630, 'share': 0.21},
+        ],
+    },
+}
+
+SALARIES_BY_PROF = {
+    'Data Analyst': {
+        'profession': 'Data Analyst',
+        'open': 86,
+        'with_salary': 11,
+        'period': 'month',
+        'groups': [{'currency': 'KZT', 'count': 7, 'median': 800000, 'p25': 625000, 'p75': 1300000}],
+    },
+    'Data Scientist': {
+        'profession': 'Data Scientist',
+        'open': 40,
+        'with_salary': 2,
+        'period': 'month',
+        'groups': [],
+    },
+    'Data Engineer': {
+        'profession': 'Data Engineer',
+        'open': 117,
+        'with_salary': 18,
+        'period': 'month',
+        'groups': [
+            {'currency': 'USD', 'count': 10, 'median': 6500, 'p25': 5000, 'p75': 8500},
+            {'currency': 'KZT', 'count': 8, 'median': 1200000, 'p25': 900000, 'p75': 1500000},
+        ],
+    },
+}
+
+JUNIORS_SAMPLE = {
+    'open': 2992,
+    'junior': 153,
+    'professions': [
+        {'profession': 'Data Analyst', 'junior': 8, 'open': 86, 'share': 0.093},
+        {'profession': 'Data Scientist', 'junior': 2, 'open': 40, 'share': 0.05},
+        {'profession': 'Data Engineer', 'junior': 9, 'open': 117, 'share': 0.077},
+    ],
+}
+
+
+def _analytics_client() -> CareerFlowClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        p = request.url.path
+        if p == '/market/history':
+            prof = request.url.params.get('profession')
+            return httpx.Response(200, json=HIST_BY_PROF[prof])
+        if p == '/market/salaries':
+            prof = request.url.params['profession']
+            return httpx.Response(200, json=SALARIES_BY_PROF[prof])
+        if p == '/market/juniors':
+            return httpx.Response(200, json=JUNIORS_SAMPLE)
+        return httpx.Response(404)
+
+    return CareerFlowClient('https://careerflow.live', retries=0, transport=httpx.MockTransport(handler))
+
+
+def test_compare_table_json_csv_and_validation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
+
+    assert main(['compare', 'da', 'ds', 'de'], client=_analytics_client()) == 0
+    out = capsys.readouterr().out
+    assert 'Data Analyst' in out and 'Data Scientist' in out and 'Data Engineer' in out
+    assert '+33' in out  # 2 + 30 + 1 (excludes reconstructed 84)
+    assert '800 000 KZT' in out and '6 500 USD' in out
+    assert 'Power BI' in out
+
+    # --json
+    assert main(['compare', 'da', 'ds', '--json'], client=_analytics_client()) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [p['profession'] for p in payload['professions']] == ['Data Analyst', 'Data Scientist']
+    assert payload['professions'][0]['new_7d'] == 33
+    assert payload['professions'][1]['new_7d'] == 5
+
+    # --csv
+    assert main(['compare', 'da', 'de', '--csv'], client=_analytics_client()) == 0
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0][0] == 'profession' and len(rows) == 3
+    assert rows[1][0] == 'Data Analyst' and rows[1][4] == '33'
+
+    # Fewer than two distinct professions -> exit 2.
+    assert main(['compare', 'da', 'data analyst'], client=_analytics_client()) == 2
+    assert 'at least two' in capsys.readouterr().out
+
+
+def test_skills_market_and_profession_bars_json_csv(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+
+    # Overall market skills
+    assert main(['skills'], client=_analytics_client()) == 0
+    out = capsys.readouterr().out
+    assert 'Весь IT-рынок' in out and 'Python' in out and '27%' in out
+
+    # Profession-specific skills (--json & --csv)
+    assert main(['skills', 'da', '--json'], client=_analytics_client()) == 0
+    js = json.loads(capsys.readouterr().out)
+    assert js['profession'] == 'Data Analyst' and js['skills'][0]['skill'] == 'sql'
+
+    assert main(['skills', 'da', '--csv'], client=_analytics_client()) == 0
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0] == ['skill', 'open', 'share'] and rows[1][0] == 'SQL'
+
+
+def test_salaries_multi_currency_empty_json_csv(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+
+    # Multi-currency table
+    assert main(['salaries', 'de'], client=_analytics_client()) == 0
+    out = capsys.readouterr().out
+    assert '18 of 117' in out and '6 500 USD' in out and '1 200 000 KZT' in out
+
+    # Empty salary groups
+    assert main(['salaries', 'ds'], client=_analytics_client()) == 0
+    assert 'Too few postings' in capsys.readouterr().out
+
+    # --json & --csv
+    assert main(['salaries', 'de', '--json'], client=_analytics_client()) == 0
+    assert len(json.loads(capsys.readouterr().out)['groups']) == 2
+
+    assert main(['salaries', 'de', '--csv'], client=_analytics_client()) == 0
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0][1] == 'currency' and len(rows) == 3
+    assert rows[1][1] == 'USD' and rows[2][1] == 'KZT'
