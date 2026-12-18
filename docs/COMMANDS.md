@@ -69,6 +69,8 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 | `Enter` | Global | Select profession, run server search, or submit skills |
 | `Esc` | Global | Leave input back to table, or close active modal |
 | `p` | Vacancies | Open searchable profession picker modal |
+| `c` | Vacancies | Cycle city filter (`All` → `Astana` → `Almaty` → `Shymkent`) |
+| `w` | Vacancies | Cycle work format (`All` → `Office` → `Hybrid` → `Remote`) |
 | `s` | Vacancies | Cycle source filter (`All` → `hh.kz` → `freehire.me` → `Himalayas` → `Remote OK`) |
 | `f` | Vacancies | Toggle `Ready ≤1` filter (keep only postings missing at most 1 skill) |
 | `S` | Vacancies | Open Saved Searches picker modal (`searches.json`) and apply selected filters |
@@ -103,7 +105,9 @@ careerflow vacancies [flags]
 | `-q, --query TEXT` | Server-side full-text search (up to 100 characters) |
 | `--profession NAME` | Profession name, slug, or alias (`da`, `ml`, `qa`, `1c`, etc.) |
 | `--place kz\|remote` | `kz` (`country`, `kazakhstan`) or `remote` |
-| `--level junior\|junior-1-3` | Filter by seniority |
+| `--city CITY` | Filter by Kazakhstan city (`astana`, `almaty`, `shymkent`, `karaganda`, etc., EN/RU/KK) |
+| `--format office\|hybrid\|remote` | Filter by work format (`office`, `hybrid`, or `remote`) |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
 | `--source hh\|freehire\|himalayas\|remoteok` | Filter by posting source |
 | `--salary-only` | Server-side filter (`has_salary=true`) keeping only postings with a stated salary |
 | `--skills "a, b"` | Explicit comma-separated skills for Fit (priority: `--skills` → signed-in profile → `config.toml`) |
@@ -228,6 +232,8 @@ Show top skills in demand as horizontal bar charts (`charts.py` style) with vaca
 ```bash
 careerflow skills                       # whole market
 careerflow skills ml --limit 10
+careerflow skills da --trend --days 30  # daily demand sparklines + pp change (/market/skills/history)
+careerflow skills da --trend --skills "python,sql,powerbi" --md
 careerflow skills da --place kz --level junior --csv
 careerflow skills be --md
 careerflow skills be --json
@@ -235,10 +241,11 @@ careerflow skills be --json
 
 ### `careerflow salaries <profession>`
 
-Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, plus how many open postings state a salary.
+Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place kz|remote` and `--level junior|junior-1-3|middle|senior|lead`, plus how many open postings state a salary.
 
 ```bash
 careerflow salaries ml
+careerflow salaries da --place kz --level middle
 careerflow salaries da --json
 careerflow salaries be --csv
 careerflow salaries ml --md

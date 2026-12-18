@@ -13,11 +13,13 @@ from typing import Any
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
 from careerflow_cli.api import MAX_VACANCIES_LIMIT, ApiError, CareerFlowClient, source_name
 from careerflow_cli.charts import (
     AMBER,
     GREEN,
+    RED,
     TEXT_MUTED,
     fmt_count,
     fmt_money,
@@ -25,7 +27,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import UserConfig
-from careerflow_cli.export import filter_since, parse_published_at, parse_since
+from careerflow_cli.export import filter_since, parse_published_at, parse_since, since_to_published_after
 from careerflow_cli.fit import apply_fit_and_filter, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import fmt_short_day, tr_cli
 from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
@@ -102,10 +104,11 @@ async def run_compare(
         return 2
 
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
+    level = getattr(args, 'level', None)
 
     juniors_task = client.market_juniors()
-    hist_tasks = [client.market_history(profession=p, days=7, place=place) for p in resolved]
-    sal_tasks = [client.market_salaries(p) for p in resolved]
+    hist_tasks = [client.market_history(profession=p, days=7, place=place, level=level) for p in resolved]
+    sal_tasks = [client.market_salaries(p, place=place, level=level) for p in resolved]
     results = await asyncio.gather(juniors_task, *hist_tasks, *sal_tasks)
 
     juniors_data: dict[str, Any] = results[0]
@@ -230,6 +233,111 @@ async def run_compare(
     return 0
 
 
+_SPARK_BLOCKS = '▁▂▃▄▅▆▇█'
+
+
+def _sparkline(values: list[float]) -> str:
+    if not values:
+        return '—'
+    lo = min(values)
+    hi = max(values)
+    if hi <= lo:
+        return _SPARK_BLOCKS[3] * len(values) if hi > 0 else _SPARK_BLOCKS[0] * len(values)
+    span = hi - lo
+    return ''.join(_SPARK_BLOCKS[min(7, round((v - lo) / span * 7))] for v in values)
+
+
+def _fmt_pp(change: float) -> tuple[str, str]:
+    pp = round(change * 100, 1)
+    if pp > 0:
+        return f'+{pp:.1f}', GREEN
+    if pp < 0:
+        return f'{pp:.1f}', RED
+    return '0.0', TEXT_MUTED
+
+
+async def _run_skills_trend(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    profession: str | None,
+    limit: int,
+    lang: str,
+) -> int:
+    cli = tr_cli(lang)
+    days = max(7, min(int(getattr(args, 'days', 30) or 30), 90))
+    skills_filter = getattr(args, 'skills', None)
+    data = await client.market_skills_history(
+        profession=profession,
+        days=days,
+        skills=skills_filter,
+        limit=min(limit, 20),
+    )
+    items = list(data.get('skills') or [])
+    if args.as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    if args.as_csv:
+        rows = [
+            [
+                skill_label(str(s['skill'])),
+                int(s.get('open', 0)),
+                f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
+                f"{round(float(s.get('change', 0.0)) * 100, 1):+.1f}",
+                _sparkline([float(v) for v in (s.get('shares') or [])]),
+            ]
+            for s in items
+        ]
+        _write_csv(['skill', 'open', 'share', 'change_pp', 'trend'], rows)
+        return 0
+    if getattr(args, 'as_md', False):
+        rows = [
+            [
+                skill_label(str(s['skill'])),
+                f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
+                fmt_count(s.get('open', 0)),
+                f"{round(float(s.get('change', 0.0)) * 100, 1):+.1f} pp",
+                _sparkline([float(v) for v in (s.get('shares') or [])]),
+            ]
+            for s in items
+        ]
+        _write_md(
+            [cli['skills_col_skill'], cli['skills_col_share'], cli['skills_col_open'], cli['skills_col_change'], cli['skills_col_trend']],
+            rows,
+            aligns=['---', '---:', '---:', '---:', '---'],
+        )
+        return 0
+    if not items:
+        console.print(f"[{TEXT_MUTED}]{cli['skills_empty']}[/]")
+        return 0
+
+    scope = local_profession(profession, lang) if profession else cli['skills_all_market']
+    upd = fmt_short_day(data.get('updated'), lang)
+    title = f"{cli['skills_trend_title'].format(scope=scope)}" + (f' · {upd}' if upd else '')
+    tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column(cli['skills_col_skill'], style='bold #FAFAFA')
+    tbl.add_column(cli['skills_col_share'], justify='right')
+    tbl.add_column(cli['skills_col_open'], justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['skills_col_change'], justify='right')
+    tbl.add_column(cli['skills_col_trend'])
+    for s in items:
+        pp_txt, pp_color = _fmt_pp(float(s.get('change', 0.0)))
+        spark = _sparkline([float(v) for v in (s.get('shares') or [])])
+        tbl.add_row(
+            skill_label(str(s['skill'])),
+            f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
+            fmt_count(s.get('open', 0)),
+            Text(pp_txt, style=pp_color),
+            Text(spark, style=GREEN if float(s.get('change', 0.0)) >= 0 else AMBER),
+        )
+    console.print(tbl)
+    if data.get('compared_from'):
+        console.print(
+            f"[{TEXT_MUTED}]{cli['skills_trend_since'].format(day=fmt_short_day(str(data['compared_from']), lang))}[/]"
+        )
+    return 0
+
+
 async def run_skills(
     args: argparse.Namespace,
     console: Console,
@@ -241,6 +349,8 @@ async def run_skills(
     profession = resolve_profession(args.profession) if args.profession else None
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
     limit = max(1, min(int(args.limit), 50))
+    if getattr(args, 'trend', False):
+        return await _run_skills_trend(args, console, client, profession, limit, lang)
 
     data = await client.market_history(profession=profession, days=30, place=place, level=args.level)
     snap = data.get('snapshot') or {}
@@ -317,10 +427,15 @@ async def run_salaries(
     console: Console,
     client: CareerFlowClient,
     lang: str,
+    *,
+    cfg: UserConfig | None = None,
 ) -> int:
     cli = tr_cli(lang)
     profession = resolve_profession(args.profession)
-    data = await client.market_salaries(profession)
+    raw_place = getattr(args, 'place', None)
+    place = normalize_place(raw_place) if raw_place else (cfg.default_place if cfg and cfg.default_place else None)
+    level = getattr(args, 'level', None)
+    data = await client.market_salaries(profession, place=place, level=level)
     groups = list(data.get('groups') or [])
     open_cnt = int(data.get('open', 0))
     with_sal = int(data.get('with_salary', 0))
@@ -370,8 +485,10 @@ async def run_salaries(
         return 0
 
     pct = round(with_sal / open_cnt * 100) if open_cnt else 0
+    scope_bits = [bit for bit in (('KZ' if place == 'country' else place), level) if bit]
+    scope_suffix = f" ({' · '.join(scope_bits)})" if scope_bits else ''
     console.print(
-        f"[bold #FAFAFA]{local_profession(profession, lang)}[/] · "
+        f"[bold #FAFAFA]{local_profession(profession, lang)}{scope_suffix}[/] · "
         + cli['salaries_header'].format(with_salary=fmt_count(with_sal), open=fmt_count(open_cnt), pct=pct)
     )
     if not groups:
@@ -420,6 +537,8 @@ async def run_companies(
         profession=profession,
         place=place,
         level=args.level,
+        city=getattr(args, 'city', None),
+        work_format=getattr(args, 'work_format', None),
         source=args.source,
         limit=limit,
         fresh=False,
@@ -586,10 +705,17 @@ async def run_digest(
     default_skills = await resolve_user_skills(None, client, cfg)
     search_reports: list[dict[str, Any]] = []
     for s_name, spec in all_searches.items():
+        pub_after = None
+        if spec.get('since'):
+            with contextlib.suppress(ValueError):
+                pub_after = since_to_published_after(str(spec['since']), now=ref_now)
         data = await client.market_vacancies_all(
             profession=spec.get('profession'),
             place=spec.get('place'),
             level=spec.get('level'),
+            city=spec.get('city'),
+            work_format=spec.get('work_format'),
+            published_after=pub_after,
             q=spec.get('query'),
             has_salary=True if spec.get('salary_only') else None,
             source=spec.get('source'),

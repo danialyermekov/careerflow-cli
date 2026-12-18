@@ -1,5 +1,5 @@
 """Generate native shell completion scripts for PowerShell, Bash, and Zsh."""
-from careerflow_cli.api import VACANCY_SOURCES
+from careerflow_cli.api import KZ_CITIES, VACANCY_LEVELS, VACANCY_SOURCES, WORK_FORMATS
 from careerflow_cli.config import LANGS
 from careerflow_cli.personal import APPLICATION_STATUSES, REJECTION_REASONS
 
@@ -48,13 +48,13 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'juniors': ('--experience', '--json'),
     'professions': ('--json',),
     'profession': ('--json',),
-    'compare': ('--place', '--csv', '--md', '--json'),
-    'skills': ('--place', '--level', '--limit', '--csv', '--md', '--json'),
-    'salaries': ('--csv', '--md', '--json'),
-    'companies': ('--place', '--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
+    'compare': ('--place', '--level', '--csv', '--md', '--json'),
+    'skills': ('--place', '--level', '--trend', '--days', '--skills', '--limit', '--csv', '--md', '--json'),
+    'salaries': ('--place', '--level', '--csv', '--md', '--json'),
+    'companies': ('--place', '--city', '--format', '--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
     'digest': ('--stale-days', '--mark-seen', '--json'),
     'vacancies': (
-        '-q', '--query', '--profession', '--place', '--level', '--source', '--salary-only',
+        '-q', '--query', '--profession', '--place', '--city', '--format', '--level', '--source', '--salary-only',
         '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
         '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
     ),
@@ -79,14 +79,16 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
 }
 
 SEARCH_SAVE_FLAGS = (
-    '-q', '--query', '--profession', '--place', '--level', '--source', '--salary-only',
+    '-q', '--query', '--profession', '--place', '--city', '--format', '--level', '--source', '--salary-only',
     '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied', '--limit',
 )
 
 FLAG_VALUES: dict[str, tuple[str, ...]] = {
     '--lang': LANGS,
     '--place': ('kz', 'remote'),
-    '--level': ('junior', 'junior-1-3'),
+    '--city': KZ_CITIES,
+    '--format': WORK_FORMATS,
+    '--level': VACANCY_LEVELS,
     '--source': VACANCY_SOURCES,
     '--sort': ('date', 'salary', 'fit'),
     '--since': ('24h', '3d', '7d', '2w'),

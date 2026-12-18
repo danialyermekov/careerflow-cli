@@ -29,9 +29,13 @@ from careerflow_cli.analytics import (
 from careerflow_cli.api import (
     DEFAULT_API_URL,
     MAX_VACANCIES_LIMIT,
+    VACANCY_LEVELS,
     VACANCY_SOURCES,
+    WORK_FORMATS,
     ApiError,
     CareerFlowClient,
+    city_label,
+    normalize_city,
     source_name,
 )
 from careerflow_cli.app import CareerFlowApp
@@ -57,11 +61,14 @@ from careerflow_cli.export import (
     format_vacancies_csv,
     format_vacancies_markdown,
     format_vacancy_age,
+    format_vacancy_level,
     format_vacancy_place,
     format_vacancy_salary,
+    format_work_format,
     infer_export_format,
     parse_since,
     salary_sort_key,
+    since_to_published_after,
 )
 from careerflow_cli.fit import (
     VacancyFit,
@@ -113,7 +120,9 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
     parser.add_argument('--profession', default=None, help='profession name or alias')
     parser.add_argument('--place', default=None, help='kz (or country) | remote')
-    parser.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
+    parser.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, shymkent)')
+    parser.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    parser.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
     parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
     parser.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
@@ -140,7 +149,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_market = sub.add_parser('market', help='print market snapshot, trend chart and top skills')
     p_market.add_argument('profession', nargs='?', default=None, help='profession name or alias (e.g. "Data Analyst", "da")')
     p_market.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
-    p_market.add_argument('--level', choices=('junior',), default=None)
+    p_market.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_market.add_argument('--days', type=int, default=30)
     p_market.add_argument('--json', action='store_true', dest='as_json')
 
@@ -158,14 +167,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_compare = sub.add_parser('compare', help='compare IT professions side by side (open, new/7d, juniors, salary, top skills)')
     p_compare.add_argument('professions', nargs='+', help='two or more profession names or aliases, e.g. da ds de')
     p_compare.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_compare.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
     p_compare.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_compare.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_compare.add_argument('--json', action='store_true', dest='as_json')
 
-    p_skills = sub.add_parser('skills', help='top skills in demand with vacancy share bars (overall or per profession)')
+    p_skills = sub.add_parser('skills', help='top skills in demand with vacancy share bars or trend sparklines')
     p_skills.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
     p_skills.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
-    p_skills.add_argument('--level', choices=('junior',), default=None)
+    p_skills.add_argument('--level', choices=VACANCY_LEVELS, default=None)
+    p_skills.add_argument('--trend', action='store_true', help='show daily skill demand sparklines and change (pp) from /market/skills/history')
+    p_skills.add_argument('--days', type=int, default=30, help='history window in days for --trend (7-90)')
+    p_skills.add_argument('--skills', default=None, help='comma-separated skills to track with --trend')
     p_skills.add_argument('--limit', type=int, default=15, help='number of top skills to show (1-50)')
     p_skills.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_skills.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
@@ -173,6 +186,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
     p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
+    p_salaries.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_salaries.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
     p_salaries.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_salaries.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_salaries.add_argument('--json', action='store_true', dest='as_json')
@@ -180,7 +195,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp = sub.add_parser('companies', help='rank hiring companies from open vacancies with top skills and salary count')
     p_comp.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
     p_comp.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
-    p_comp.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
+    p_comp.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty)')
+    p_comp.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_comp.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_comp.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_comp.add_argument('--limit', type=int, default=100, help=f'number of postings to sample (1-{MAX_VACANCIES_LIMIT})')
     p_comp.add_argument('--top', type=int, default=15, help='number of top companies to display (1-50)')
@@ -389,6 +406,10 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
         parts.append(f'q="{spec["query"]}"')
     if spec.get('place'):
         parts.append('KZ' if spec['place'] == 'country' else str(spec['place']))
+    if spec.get('city'):
+        parts.append(city_label(str(spec['city']), lang))
+    if spec.get('work_format'):
+        parts.append(format_work_format(str(spec['work_format']), lang))
     if spec.get('level'):
         parts.append(str(spec['level']))
     if spec.get('source'):
@@ -418,10 +439,14 @@ async def _fetch_for_search_spec(
     fresh: bool = True,
     applied_map: dict[str, str] | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
+    pub_after = since_to_published_after(str(spec['since'])) if spec.get('since') else None
     data = await client.market_vacancies_all(
         profession=spec.get('profession'),
         place=spec.get('place'),
         level=spec.get('level'),
+        city=spec.get('city'),
+        work_format=spec.get('work_format'),
+        published_after=pub_after,
         q=spec.get('query'),
         has_salary=True if spec.get('salary_only') else None,
         source=spec.get('source'),
@@ -649,19 +674,21 @@ def _print_vacancies_table(
     cli = tr_cli(lang)
     tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=38 if fits is not None else 44)
-    tbl.add_column('Company', max_width=20 if fits is not None else 22)
+    tbl.add_column('Title', max_width=36 if fits is not None else 42)
+    tbl.add_column('Company', max_width=18 if fits is not None else 22)
+    tbl.add_column(cli['vac_col_level'], style=TEXT_MUTED)
     tbl.add_column('Place')
     tbl.add_column(cli['vac_col_salary'], justify='right')
     tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
     if fits is not None:
         tbl.add_column(cli['vac_col_fit'], justify='right')
-        tbl.add_column(cli['vac_col_missing'], max_width=26, style=TEXT_MUTED)
+        tbl.add_column(cli['vac_col_missing'], max_width=24, style=TEXT_MUTED)
     tbl.add_column('Source')
     if show_urls:
         tbl.add_column('URL', overflow='fold', style=TEXT_MUTED)
     for idx, item in enumerate(items):
-        place = format_vacancy_place(item)
+        place = format_vacancy_place(item, lang=lang)
+        level_str = format_vacancy_level(item)
         salary_str = format_vacancy_salary(item)
         age_str = format_vacancy_age(item.get('published_at'), lang)
         title_str = str(item.get('title') or '')
@@ -676,6 +703,7 @@ def _print_vacancies_table(
             str(idx + start_index),
             title_cell,
             str(item.get('company') or '—'),
+            level_str,
             place,
             salary_cell,
             age_str,
@@ -752,7 +780,7 @@ async def _run_subcommand(
         return await run_skills(args, console, client, cfg, lang)
 
     if args.command == 'salaries':
-        return await run_salaries(args, console, client, lang)
+        return await run_salaries(args, console, client, lang, cfg=cfg)
 
     if args.command == 'companies':
         return await run_companies(args, console, client, cfg, lang)
@@ -955,6 +983,8 @@ async def _run_subcommand(
             spec = {
                 'profession': profession,
                 'place': place,
+                'city': normalize_city(args.city),
+                'work_format': args.work_format,
                 'level': args.level,
                 'query': args.query.strip()[:100] if args.query and args.query.strip() else None,
                 'source': args.source,
@@ -1040,10 +1070,14 @@ async def _run_subcommand(
             return 2
 
         applied_map = await _load_applied_map(client)
+        pub_after = since_to_published_after(args.since) if args.since else None
         data = await client.market_vacancies_all(
             profession=profession,
             place=place,
             level=args.level,
+            city=normalize_city(args.city),
+            work_format=args.work_format,
+            published_after=pub_after,
             q=args.query,
             has_salary=True if args.salary_only else None,
             source=args.source,
