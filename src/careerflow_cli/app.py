@@ -772,7 +772,6 @@ class CareerFlowApp(App[None]):
         brand = '[bold #FAFAFA]▀▄ CF[/]' if compact_brand else '[bold #FAFAFA]▀▄ CF[/]  CAREERFLOW'
         brand_widget = base.query_one('#hud-brand', Static)
         brand_widget.update(brand)
-        brand_widget.refresh(layout=True)
         for btn_id, key in (
             ('tab-market', 'market'),
             ('tab-juniors', 'juniors'),
@@ -782,8 +781,10 @@ class CareerFlowApp(App[None]):
         ):
             num = ('market', 'juniors', 'vacancies', 'match', 'applications').index(key) + 1
             btn = base.query_one(f'#{btn_id}', Button)
-            btn.label = f'[{num}]{tabs_dict[key]}' if self._narrow else f'[{num}] {tabs_dict[key]}'
-            btn.refresh(layout=True)
+            new_label = f'[{num}]{tabs_dict[key]}' if self._narrow else f'[{num}] {tabs_dict[key]}'
+            if str(btn.label) != new_label:
+                btn.label = new_label
+                btn.refresh(layout=True)
         self._update_vac_ready_pill()
         self._render_ticker()
 
@@ -847,8 +848,10 @@ class CareerFlowApp(App[None]):
             ('#apps-logout-btn', 'logout_btn'),
         ):
             btn = self.query_one(btn_id, Button)
-            btn.label = str(strings[key])
-            btn.refresh(layout=True)
+            new_label = str(strings[key])
+            if str(btn.label) != new_label:
+                btn.label = new_label
+                btn.refresh(layout=True)
         self._update_match_vac_btn()
         self._update_match_done_btn()
         self._sync_apps_auth_ui()
@@ -866,13 +869,16 @@ class CareerFlowApp(App[None]):
             ('rejected', 'apps_rejected'),
             ('no_response', 'apps_no_response'),
         ):
+            new_label = str(strings[key])
             af_btn = self.query_one(f'#af-{suffix}', Button)
-            af_btn.label = str(strings[key])
-            af_btn.refresh(layout=True)
+            if str(af_btn.label) != new_label:
+                af_btn.label = new_label
+                af_btn.refresh(layout=True)
             if suffix != 'all':
                 ast_btn = self.query_one(f'#ast-{suffix}', Button)
-                ast_btn.label = str(strings[key])
-                ast_btn.refresh(layout=True)
+                if str(ast_btn.label) != new_label:
+                    ast_btn.label = new_label
+                    ast_btn.refresh(layout=True)
         self._update_vac_prof_pill()
         self._update_vac_source_pill()
         self._update_vac_ready_pill()
@@ -930,9 +936,13 @@ class CareerFlowApp(App[None]):
             with contextlib.suppress(NoMatches):
                 tbl = self._base().query_one(table_id, DataTable)
                 labels = tables[key]
+                changed = False
                 for col, label in zip(tbl.ordered_columns, labels, strict=False):
-                    col.label = Text(str(label))
-                tbl.refresh(layout=True)
+                    if str(col.label) != str(label):
+                        col.label = Text(str(label))
+                        changed = True
+                if changed:
+                    tbl.refresh(layout=True)
 
     def _active_table(self) -> DataTable[Any]:
         pane = self.query_one('#switcher', ContentSwitcher).current
@@ -1599,9 +1609,11 @@ class CareerFlowApp(App[None]):
         strings = tr(self._lang)
         with contextlib.suppress(NoMatches):
             btn = self._base().query_one('#vf-ready-only', Button)
-            btn.label = str(strings['ready_only_short'] if self._narrow else strings['ready_only'])
+            new_label = str(strings['ready_only_short'] if self._narrow else strings['ready_only'])
+            if str(btn.label) != new_label:
+                btn.label = new_label
+                btn.refresh(layout=True)
             btn.set_class(self._vac_ready_only, '-selected')
-            btn.refresh(layout=True)
 
     def _update_vac_sort_pill(self) -> None:
         strings = tr(self._lang)
