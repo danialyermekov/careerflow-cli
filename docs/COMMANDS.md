@@ -493,6 +493,15 @@ careerflow update --check               # check only, do not install
 careerflow update --check --json        # machine-readable version & installer info
 ```
 
+### `careerflow mcp`
+
+Start a read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients (no login required). Requires the optional `[mcp]` extra (`uv tool install "careerflow-cli[mcp]"` or `uvx --from "careerflow-cli[mcp]" careerflow mcp`). Exposes `market_overview`, `search_vacancies`, `top_skills`, `salary_stats`, `compare_professions`, and `match_skills_to_vacancies`.
+
+```bash
+careerflow mcp
+uvx --from "careerflow-cli[mcp]" careerflow mcp
+```
+
 ### `careerflow completion powershell | bash | zsh`
 
 Generate native tab-completion scripts covering all subcommands, flags, profession aliases, sources, and saved search names (read dynamically from `searches.json`).
