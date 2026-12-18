@@ -377,6 +377,20 @@ npx skills add danialyermekov/careerflow-cli
 
 Or copy `skills/careerflow/` into your agent's skills directory (`~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, or `.cursor/skills/`).
 
+### Benchmark: Web Search vs CareerFlow MCP + Skill
+
+Medians across 12 isolated, counterbalanced Claude Code runs (`claude-opus-5-5`, `--effort medium`, 3 Kazakhstan IT job-search & market-analytics prompts x 2 repeats):
+
+| Metric | WebSearch + WebFetch | CareerFlow MCP + Skill | Delta |
+| --- | ---: | ---: | ---: |
+| Wall-clock time | 104.8 s | **23.7 s** | **4.4x faster** |
+| Agent turns | 25.0 | **5.0** | **5.0x fewer** |
+| Total tokens (incl. cache) | 92,866 | **22,358** | **4.2x fewer** |
+| API-equivalent cost | $0.3623 (188 ₸) | **$0.1103 (57 ₸)** | **3.3x cheaper** |
+| Job boards covered | 1.0 | **2.0** | **2.0x broader** |
+
+Full methodology, verbatim prompts, reproducible runner script, raw JSONL telemetry, honest `hh.kz` trade-offs, and all 12 saved agent answers: **[`benchmarks/mcp-vs-web/README.md`](benchmarks/mcp-vs-web/README.md)**.
+
 ## Privacy
 
 - Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills. Local caches (`update_check.json`, `last_vacancies.json`, `searches.json`, `seen_vacancies.json`) live in the same folder.
