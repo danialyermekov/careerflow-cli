@@ -117,43 +117,44 @@ careerflow apply 1 --note "sent cv"     # track posting #1 directly in Applicati
 Example output (`--fit --missing-max 1`):
 
 ```text
-┌───┬──────────────────────────┬─────────────────────────────┬────────┬─────┬──────────────┬─────────────┐
-│ # │ Title                    │ Company                     │ Place  │ Fit │ Missing      │ Source      │
-├───┼──────────────────────────┼─────────────────────────────┼────────┼─────┼──────────────┼─────────────┤
-│ 1 │ Data Analyst             │ Freedom Finance Global PLC  │ KZ     │ 2/2 │ —            │ hh.kz       │
-│ 2 │ Middle Data Analyst      │ —                           │ KZ     │ 3/4 │ Machine learning │ freehire.me │
-│ 3 │ Senior Data Analyst      │ Народный банк Казахстана    │ KZ     │ 2/3 │ Requirements │ hh.kz       │
-└───┴──────────────────────────┴─────────────────────────────┴────────┴─────┴──────────────┴─────────────┘
-Most often missing in these vacancies: Machine learning (1), Requirements (1)
-Open in browser: careerflow open <N>
+┌───┬────────────────────────┬────────────────────────────┬─────┬─────────────────┬──────────────┬───────┬─────┬──────────────────┬─────────────┐
+│ # │ Title                  │ Company                    │ Lvl │ Place           │ Salary       │   Age │ Fit │ Missing          │ Source      │
+├───┼────────────────────────┼────────────────────────────┼─────┼─────────────────┼──────────────┼───────┼─────┼──────────────────┼─────────────┤
+│ 1 │ Junior Data Analyst    │ Freedom Finance Global PLC │ Jun │ Almaty · Office │ 450–600k KZT │ today │ 3/3 │ —                │ hh.kz       │
+│ 2 │ Middle Data Analyst    │ Kolesa Group               │ Mid │ Astana · Hybrid │ 800k KZT     │    1d │ 3/4 │ Power BI         │ hh.kz       │
+│ 3 │ Product Data Analyst   │ Acme Analytics             │ Mid │ Worldwide       │ $3.5–5k      │    3d │ 2/3 │ dbt              │ freehire.me │
+└───┴────────────────────────┴────────────────────────────┴─────┴─────────────────┴──────────────┴───────┴─────┴──────────────────┴─────────────┘
+Most often missing in these vacancies: Power BI (1), dbt (1)
+Open: careerflow open <N> · Track: careerflow apply <N>
 ```
 
 ## Saved searches & "what's new"
 
-Save any combination of vacancy filters under a name, then check only newly appeared postings since your last run (seen IDs are cached locally up to 2000 per search). Poll saved searches with `--watch` (minimum 60s) and optional OS desktop notifications (`--notify`):
+Save any combination of vacancy filters (`-q`, `--profession`, `--place`, `--city`, `--format`, `--level`, `--source`, `--salary-only`, `--since`, `--sort`, `--fit`, `--missing-max`, `--hide-applied`) under a name, then check only newly appeared postings since your last run (seen IDs are cached locally up to 2000 per search). Export new hits with `-o` / `--append` or `--md`, or poll with `--watch` (minimum 60s) and optional OS desktop notifications (`--notify`):
 
 ```bash
-careerflow search save da-kz --profession da --place kz --salary-only --fit --missing-max 1
+careerflow search save da-astana --profession da --city astana --format office --level junior --fit --missing-max 1
 careerflow search list
-careerflow new da-kz                    # only postings not seen on previous runs
+careerflow new da-astana                # only postings not seen on previous runs
 careerflow new                          # check all saved searches
-careerflow new da-kz --watch 300 --notify
-careerflow search rm da-kz
+careerflow new da-astana -o new.csv --append
+careerflow new da-astana --watch 300 --notify
+careerflow search rm da-astana
 ```
 
 Example output:
 
 ```text
-Saved search da-kz · Data Analyst · KZ · salary · fit · missing<=1
-New vacancies for "da-kz" (3)
-  #1  Middle Data Analyst · ATI Projects · KZ · hh.kz
+Saved search da-astana · Data Analyst · Astana · Office · junior · fit · missing<=1
+New vacancies for "da-astana" (3)
+  #1  Junior Data Analyst · Freedom Finance · Astana · Office · 450–600k KZT · today · hh.kz
   ...
-Open in browser: careerflow open <N>
+Open: careerflow open <N> · Track: careerflow apply <N>
 ```
 
 ## Market analytics & daily digest
 
-Get a one-screen morning summary (`digest`), compare professions side by side (`compare`), inspect top skills (`skills`), salary percentiles (`salaries`), and active hiring companies (`companies`). Analytics commands support `--json`, `--csv`, and `--md`:
+Get a one-screen morning summary (`digest`), compare professions side by side (`compare`), inspect top hiring employers (`companies`), top skills and daily demand trends (`skills` / `skills --trend`), and salary percentiles (`salaries`). Analytics commands support `--json`, `--csv`, and `--md`:
 
 ```bash
 careerflow digest                       # market today, saved searches (+ready count), stale applications
@@ -164,19 +165,32 @@ careerflow skills da --trend --days 30  # daily skill demand sparklines & change
 careerflow salaries ml --place kz --level middle  # p25, median, p75 filtered by place & level
 ```
 
-Example output (`careerflow compare da ds de` & `careerflow salaries ml`):
+Example output (`compare --place kz`, `skills --trend`, `salaries`, and `digest`):
 
 ```text
-┌────────────────────┬───────────────────┬──────────────────┬───────────────────┐
-│ Metric             │ Data Analyst      │ Data Scientist   │ Data Engineer     │
-├────────────────────┼───────────────────┼──────────────────┼───────────────────┤
-│ Open vacancies     │ 86                │ 40               │ 117               │
-│ KZ / Remote        │ 37 / 49           │ 13 / 27          │ 19 / 98           │
-│ New (7d)           │ +31               │ +11              │ +22               │
-│ Junior share       │ 9% (8)            │ 8% (3)           │ 3% (4)            │
-│ Median salary / mo │ 800 000 KZT (n=7) │ too few (n=5)    │ too few (n=4)     │
-│ Top 5 skills       │ SQL, Python, ...  │ Python, ML, ...  │ SQL, ETL, ...     │
-└────────────────────┴───────────────────┴──────────────────┴───────────────────┘
+┌────────────────────┬───────────────────┬───────────────────┬───────────────────┐
+│ Metric             │ Data Analyst      │ Data Scientist    │ Data Engineer     │
+├────────────────────┼───────────────────┼───────────────────┼───────────────────┤
+│ Open vacancies     │ 37                │ 13                │ 19                │
+│ KZ / Remote        │ 37 / 0            │ 13 / 0            │ 19 / 0            │
+│ New (7d)           │ +55               │ +19               │ +27               │
+│ Junior share       │ 9% (8)            │ 8% (3)            │ 3% (4)            │
+│ Median salary / mo │ 800 000 KZT (n=5) │ too few (n=2)     │ too few (n=2)     │
+│ Sources            │ hh.kz 25 ·        │ freehire.me 7 ·   │ hh.kz 14 ·        │
+│                    │ freehire.me 12    │ hh.kz 6           │ freehire.me 5     │
+│ Top 5 skills       │ SQL, Python, ...  │ Python, ML, ...   │ SQL, ETL, ...     │
+└────────────────────┴───────────────────┴───────────────────┴───────────────────┘
+
+Skill trends · Data Analyst · 18 Dec
+┌──────────┬───────┬──────┬────────┬───────┐
+│ Skill    │ Share │ Open │ Δ (pp) │ Trend │
+├──────────┼───────┼──────┼────────┼───────┤
+│ SQL      │ 67.4% │   58 │   -1.6 │ ▃▅█▁  │
+│ Python   │ 46.5% │   40 │   -0.9 │ ▁▁█▅  │
+│ Power BI │ 32.6% │   28 │   -2.5 │ ▇▂█▁  │
+│ Tableau  │ 32.6% │   28 │   +1.6 │ ▆█▁▅  │
+│ Excel    │ 29.1% │   25 │   -2.9 │ ▆▇█▁  │
+└──────────┴───────┴──────┴────────┴───────┘
 
 Machine Learning Engineer · 26 of 227 postings state a salary (11%)
 ┌─────────────┬─────────┬─────────────┬─────────┬──────────────┐
@@ -185,6 +199,15 @@ Machine Learning Engineer · 26 of 227 postings state a salary (11%)
 │ USD / month │   4 740 │  12 646 USD │  14 400 │           14 │
 │ KZT / month │ 537 500 │ 700 000 KZT │ 912 500 │            8 │
 └─────────────┴─────────┴─────────────┴─────────┴──────────────┘
+
+┌───────────────────── CareerFlow daily digest · 18 Dec ──────────────────────┐
+│ Market today                                                                │
+│   2 992 open (KZ: 772, remote: 2 220) · +57 new on 18 Dec                   │
+│   freehire.me 1 724 · hh.kz 753 · Himalayas 514 · Remote OK 1               │
+│                                                                             │
+│ Saved searches                                                              │
+│   da-astana: 4 new (2 ready <=1 gap)                                        │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Learning plan
@@ -206,21 +229,23 @@ careerflow --lang ru roadmap            # en, ru, or kk output (also via `career
 
 ## Commands
 
-Every view is also a plain command for scripts, with `--json` or `--csv` where it makes sense. For every subcommand, flag, alias, exit code and screenshot, see the full **[Command Reference](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md)**.
+Every view is also a plain command for scripts, with `--json`, `--csv`, or `--md` where it makes sense. For every subcommand, flag, alias, city list, exit code and screenshot, see the full **[Command Reference](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md)**.
 
 ```bash
 careerflow digest                       # morning summary: market, saved searches, stale apps
+careerflow vacancies --city astana --format office --level junior
 careerflow vacancies -q "golang" --source hh --since 7d --sort salary -o jobs.csv --append
 careerflow vacancies --profession da --skills "python, sql" --fit --missing-max 1 --hide-applied
 careerflow open 1                       # open posting #1 from last listing
 careerflow apply 1 --note "referred"    # add posting #1 to your applications tracker
-careerflow search save da-kz --profession da --place kz
+careerflow search save da-kz --profession da --city almaty --format hybrid
 careerflow new da-kz --watch 300 --notify
-careerflow compare da ds de --md        # side-by-side comparison (--json / --csv / --md)
-careerflow companies da --place kz      # top hiring companies (--json / --csv / --md)
+careerflow compare da ds de --place kz --md
+careerflow companies da --city almaty   # top hiring companies (--json / --csv / --md)
 careerflow skills ml --limit 10         # top skills bar chart (--json / --csv / --md)
-careerflow salaries ml --csv            # salary spread by currency (--json / --csv / --md)
-careerflow market "data analyst" --place kz
+careerflow skills da --trend --days 30  # skill demand sparklines & pp change
+careerflow salaries ml --place kz --level middle --csv
+careerflow market "data analyst" --place kz --level junior
 careerflow juniors --experience 1-3 --json
 careerflow match "python, sql, power bi" --save
 careerflow config --lang ru --place kz
@@ -232,16 +257,22 @@ With an account (sign in once in the browser, no password in the terminal):
 ```bash
 careerflow login                        # device code: confirm it on careerflow.live/cli
 careerflow whoami
-careerflow applications                 # --lang en|ru|kk or config.toml
-careerflow apply "https://hh.kz/vacancy/..."
+careerflow applications                 # alias: apps (--lang en|ru|kk or config.toml)
+careerflow apply 1                      # or `careerflow apply "https://hh.kz/vacancy/..."`
 careerflow roadmap                      # ordered plan, --done, --pace 3|5|10, --remind
 careerflow telegram link                # reminders from @careerflow_live_bot
 careerflow logout
 ```
 
-Profession names match in English, Russian and Kazakh, by slug or by short alias (`da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c` — [full table](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md#professions--aliases)). `--place` takes `kz` or `remote`.
+Enable shell tab completion in one line (`powershell`, `bash`, or `zsh` — see [Command Reference](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md#configuration-shell-completions--local-files)):
 
-Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL`. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY).
+```powershell
+careerflow completion powershell | Out-String | Invoke-Expression
+```
+
+Profession names match in English, Russian and Kazakh, by slug or by short alias (`da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c` — [full table](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md#professions--aliases)). `--place` takes `kz` or `remote`; `--city` accepts Kazakhstan cities in EN/RU/KK (`astana`, `almaty`, `shymkent`, ...); `--format` takes `office`, `hybrid`, or `remote`; `--level` takes `junior`, `junior-1-3`, `middle`, `senior`, or `lead`.
+
+Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL`. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY). Interactive terminal runs show a subtle stderr spinner during cold starts (disabled for `--json`, `--csv`, `--md`, and pipes).
 
 ## Keys
 
@@ -269,6 +300,8 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `r` | refresh |
 | `?` | help |
 | `q` | quit |
+
+On the **Market** and **Vacancies** tabs, clicking the **Level** pill cycles `All → Junior → Junior 1–3 → Middle → Senior → Lead`.
 
 ## Privacy
 

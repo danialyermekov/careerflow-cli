@@ -4,13 +4,14 @@ Complete reference of all commands, flags, TUI shortcuts, profession aliases, en
 
 - [Global flags & environment variables](#global-flags--environment-variables)
 - [Interactive TUI (`careerflow`)](#interactive-tui-careerflow)
-- [Vacancies, export & profile fit (`vacancies`, `open`)](#vacancies--profile-fit)
+- [Vacancies, export & profile fit (`vacancies`, `open`)](#vacancies-export--profile-fit)
 - [Saved searches & alerts (`search`, `new`, `digest`)](#saved-searches--alerts)
 - [Market analytics (`market`, `compare`, `companies`, `skills`, `salaries`, `juniors`, `professions`, `profession`)](#market-analytics)
-- [Skill match, learning plan & courses (`match`, `roadmap`, `courses`, `history`)](#skill-match-learning-plan--courses)
+- [Skill match, learning plan & courses (`match`, `roadmap`, `courses`, `history`, `learn`)](#skill-match-learning-plan--courses)
 - [Account, applications & Telegram (`login`, `logout`, `whoami`, `applications`, `apply`, `telegram`, `ask`)](#account-applications--telegram)
-- [Configuration, shell completions & local files (`config`, `completion`)](#configuration--local-files)
+- [Configuration, shell completions & local files (`config`, `completion`)](#configuration-shell-completions--local-files)
 - [Professions & aliases](#professions--aliases)
+- [Supported cities, formats & levels](#supported-cities-formats--levels)
 - [Exit codes](#exit-codes)
 
 ---
@@ -37,6 +38,8 @@ Environment variables:
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Gemini API key for `careerflow ask` (read from env only, never stored on disk) |
 | `ANTHROPIC_API_KEY` | Anthropic API key for `careerflow ask` (read from env only, never stored on disk) |
 
+Interactive terminal commands show a subtle `stderr` spinner while waiting for `careerflow.live` (helpful during Render cold starts). It is automatically disabled when `--json`, `--csv`, or `--md` is passed, or when output is not a TTY.
+
 ---
 
 ## Interactive TUI (`careerflow`)
@@ -51,7 +54,7 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 
 ![Juniors tab](screenshots/tui-juniors.png)
 
-### `[3] VACANCIES` — Server search, source filter & profile Fit column
+### `[3] VACANCIES` — Server search, city/format/level/source filters, `Ready ≤1` & saved searches
 
 ![Vacancies tab](screenshots/tui-vacancies-fit.png)
 
@@ -86,13 +89,15 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 | `?` | Global | Show keyboard shortcuts modal |
 | `q` | Global | Quit |
 
+Clicking the **Level** pill on **Market** or **Vacancies** cycles `All` → `Junior` → `Junior 1–3` → `Middle` → `Senior` → `Lead`.
+
 ---
 
-## Vacancies & profile fit
+## Vacancies, export & profile fit
 
 ### `careerflow vacancies`
 
-Search and filter postings on the server, optionally compute profile fit (`matched/total` and missing skills), sort by fit, and filter by `--missing-max`. Numbers shown in the `#` column are cached locally for `careerflow open <N>`.
+Search and filter postings on the server, inspect seniority (`Lvl`: `Jun`/`Mid`/`Sen`/`Lead`), normalized place & work format (`Astana · Office`, `Almaty · Hybrid`, `Worldwide`, `Remote`, `KZ`), compact monthly salary, posting age, profile fit (`matched/total` and missing skills), and tracked application badges (`[applied]`, `[interview]`, etc. when signed in). Numbers in the `#` column are cached locally for both `careerflow open <N>` and `careerflow apply <N>`.
 
 ![CLI vacancies with fit](screenshots/cli-vacancies-fit.png)
 
@@ -105,7 +110,7 @@ careerflow vacancies [flags]
 | `-q, --query TEXT` | Server-side full-text search (up to 100 characters) |
 | `--profession NAME` | Profession name, slug, or alias (`da`, `ml`, `qa`, `1c`, etc.) |
 | `--place kz\|remote` | `kz` (`country`, `kazakhstan`) or `remote` |
-| `--city CITY` | Filter by Kazakhstan city (`astana`, `almaty`, `shymkent`, `karaganda`, etc., EN/RU/KK) |
+| `--city CITY` | Filter by Kazakhstan city (`astana`, `almaty`, `shymkent`, `karaganda`, etc., EN/RU/KK — see [Supported cities](#supported-cities-formats--levels)) |
 | `--format office\|hybrid\|remote` | Filter by work format (`office`, `hybrid`, or `remote`) |
 | `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
 | `--source hh\|freehire\|himalayas\|remoteok` | Filter by posting source |
@@ -113,7 +118,7 @@ careerflow vacancies [flags]
 | `--skills "a, b"` | Explicit comma-separated skills for Fit (priority: `--skills` → signed-in profile → `config.toml`) |
 | `--fit` | Sort results by skill match ratio (shorthand for `--sort fit`) |
 | `--sort date\|salary\|fit` | Sort order: `date` (server default), `salary` (monthly KZT-equivalent), or `fit` |
-| `--since PERIOD` | Keep postings published within `PERIOD` (e.g. `24h`, `3d`, `7d`, `2w`) |
+| `--since PERIOD` | Keep postings published within `PERIOD` (e.g. `24h`, `3d`, `7d`, `2w`; sends `published_after` to the server and filters client-side) |
 | `--missing-max N` | Keep only postings with detected skills missing at most `N` skills (e.g. `1` = ready to apply) |
 | `--hide-applied` | Hide vacancies already tracked in your Applications (requires `careerflow login`) |
 | `--limit N` | Number of vacancies to fetch (`1`–`200`; paginated in 50-item server pages; default `15`) |
@@ -124,9 +129,13 @@ careerflow vacancies [flags]
 | `--md` | Output GitHub-flavored Markdown table to stdout |
 | `--json` | Output structured JSON (includes `fit` per item and `top_missing` when skills are active) |
 
+**Export columns & `--append` deduplication:** CSV exports include `title`, `company`, `profession`, `seniority`, `place`, `location_city`, `work_format`, `source`, `salary`, `salary_min`, `salary_max`, `salary_currency`, `published_at`, `skills`, `url`, `id` (plus `fit_matched`, `fit_total`, `missing_skills` when skills are active, and `applied_status` when signed in). With `--append`, existing rows in `.csv`, `.json`, `.jsonl`, or `.md` files are preserved and newly fetched rows whose vacancy ID or URL is already present are skipped.
+
 Examples:
 
 ```bash
+careerflow vacancies --city astana --format office --level junior
+careerflow vacancies --city almaty --format hybrid --level middle --profession da
 careerflow vacancies -q "golang" --source hh --salary-only --since 7d --sort salary
 careerflow vacancies --profession ml --place kz --limit 100
 careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1 --hide-applied
@@ -153,15 +162,16 @@ careerflow open 3 --print-url           # print URL to stdout instead of opening
 Save reusable vacancy queries (accepts all `vacancies` filter flags) under a short name.
 
 ```bash
-careerflow search save <name> [-q ...] [--profession ...] [--place ...] [--level ...] \
-  [--source ...] [--salary-only] [--skills ...] [--fit] [--missing-max N] [--limit N]
+careerflow search save <name> [-q ...] [--profession ...] [--place ...] [--city ...] \
+  [--format ...] [--level ...] [--source ...] [--salary-only] [--skills ...] \
+  [--fit] [--sort ...] [--since ...] [--missing-max N] [--hide-applied] [--limit N]
 careerflow search list [--json]
 careerflow search rm <name>
 ```
 
 ### `careerflow new [name]`
 
-Show only postings that have appeared since the previous run of that saved search. Seen vacancy IDs are stored in `seen_vacancies.json` (capped at 2000 IDs per search). Results are also cached for `careerflow open <N>`.
+Show only postings that have appeared since the previous run of that saved search. Seen vacancy IDs are stored in `seen_vacancies.json` (capped at 2000 IDs per search). Results are also cached for `careerflow open <N>` and `careerflow apply <N>`.
 
 ![CLI compare and new](screenshots/cli-compare-new.png)
 
@@ -169,6 +179,8 @@ Show only postings that have appeared since the previous run of that saved searc
 careerflow new                          # check all saved searches
 careerflow new da-kz                    # check one saved search
 careerflow new da-kz --watch 300 --notify
+careerflow new da-kz -o new.csv --append
+careerflow new da-kz --md
 careerflow new da-kz --json
 careerflow new da-kz --csv
 careerflow new da-kz --urls
@@ -196,20 +208,35 @@ careerflow digest --mark-seen           # also mark saved-search results as seen
 careerflow digest --json
 ```
 
+| Flag | Description |
+|---|---|
+| `--stale-days N` | Flag `applied` items waiting at least `N` days without reply (default `7`) |
+| `--mark-seen` | Mark current saved-search vacancies as seen instead of read-only peek |
+| `--json` | Output structured JSON |
+
 ---
 
 ## Market analytics
 
 ### `careerflow compare <prof1> <prof2> [prof3 ...]`
 
-Compare two or more professions side by side: open vacancies, KZ/remote split, genuinely new vacancies in the last 7 days (excluding reconstructed baseline snapshots), junior share, median monthly salary, and top 5 skills.
+Compare two or more professions side by side: open vacancies, KZ/remote split, genuinely new vacancies in the last 7 days (excluding reconstructed baseline snapshots), junior share, median monthly salary (filtered by `--place` and `--level`), source breakdown (`Sources`), and top 5 skills.
 
 ```bash
 careerflow compare da ds de
-careerflow compare fe be fs --place kz --json
+careerflow compare fe be fs --place kz --level middle
 careerflow compare ml ds da --csv > compare.csv
 careerflow compare da ds de --md
+careerflow compare da ds de --json
 ```
+
+| Flag | Description |
+|---|---|
+| `--place kz\|remote` | Filter counts, sources, and median salary by place |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter counts and median salary by seniority level |
+| `--csv` | Output RFC 4180 CSV to stdout |
+| `--md` | Output Markdown table to stdout |
+| `--json` | Output structured JSON |
 
 ### `careerflow companies [profession]`
 
@@ -217,15 +244,29 @@ Rank hiring companies by open postings sampled from `/market/vacancies` (up to `
 
 ```bash
 careerflow companies da --place kz
+careerflow companies da --city almaty --format office
 careerflow companies --level junior --limit 200 --top 15
 careerflow companies ml --md
 careerflow companies da --csv
 careerflow companies da --json
 ```
 
+| Flag | Description |
+|---|---|
+| `--place kz\|remote` | Filter sampled vacancies by place |
+| `--city CITY` | Filter sampled vacancies by Kazakhstan city (EN/RU/KK) |
+| `--format office\|hybrid\|remote` | Filter sampled vacancies by work format |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter sampled vacancies by seniority level |
+| `--source hh\|freehire\|himalayas\|remoteok` | Filter sampled vacancies by source |
+| `--limit N` | Postings to sample (`1`–`200`, default `100`) |
+| `--top N` | Number of top companies to display (`1`–`50`, default `15`) |
+| `--csv` | Output RFC 4180 CSV to stdout |
+| `--md` | Output Markdown table to stdout |
+| `--json` | Output structured JSON |
+
 ### `careerflow skills [profession]`
 
-Show top skills in demand as horizontal bar charts (`charts.py` style) with vacancy share and open counts. Omit `profession` for the entire Kazakhstan IT market.
+Show top skills in demand as horizontal bar charts (`charts.py` style) with vacancy share and open counts, or pass `--trend` to inspect daily demand sparklines and change in percentage points from `/market/skills/history`. Omit `profession` for the entire Kazakhstan IT market.
 
 ![CLI skills and salaries](screenshots/cli-skills-salaries.png)
 
@@ -239,9 +280,21 @@ careerflow skills be --md
 careerflow skills be --json
 ```
 
+| Flag | Description |
+|---|---|
+| `--place kz\|remote` | Filter by place (`kz` or `remote`) |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
+| `--trend` | Show daily skill demand sparklines and delta in percentage points (`/market/skills/history`) |
+| `--days N` | History window in days for `--trend` (`7`–`90`, default `30`) |
+| `--skills "a, b"` | Comma-separated skills to track explicitly with `--trend` |
+| `--limit N` | Number of top skills to show (`1`–`50`, default `15`) |
+| `--csv` | Output RFC 4180 CSV to stdout |
+| `--md` | Output Markdown table to stdout |
+| `--json` | Output structured JSON |
+
 ### `careerflow salaries <profession>`
 
-Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place kz|remote` and `--level junior|junior-1-3|middle|senior|lead`, plus how many open postings state a salary.
+Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place` and `--level`, plus how many open postings state a salary.
 
 ```bash
 careerflow salaries ml
@@ -251,14 +304,22 @@ careerflow salaries be --csv
 careerflow salaries ml --md
 ```
 
+| Flag | Description |
+|---|---|
+| `--place kz\|remote` | Filter salary distribution by place |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter salary distribution by seniority level |
+| `--csv` | Output RFC 4180 CSV to stdout |
+| `--md` | Output Markdown table to stdout |
+| `--json` | Output structured JSON |
+
 ### `careerflow market [profession]`
 
-Print open-vacancy snapshot, 30-day Braille trend chart, top skills, and profession breakdown.
+Print open-vacancy snapshot, 30-day Braille trend chart, top skills, and profession breakdown. Supports `--place kz|remote`, `--level junior|junior-1-3|middle|senior|lead`, `--days N` (default `30`), and `--json`.
 
 ```bash
 careerflow market
 careerflow market da --place kz --level junior --days 30
-careerflow market ml --json
+careerflow market ml --level middle --json
 ```
 
 ### `careerflow juniors`
@@ -275,7 +336,7 @@ careerflow juniors --json
 
 ```bash
 careerflow professions [--json]         # list all 20 tracked professions with open counts, delta, and aliases
-careerflow profession da [--json]       # detailed single-profession report with web link
+careerflow profession da [--json]       # detailed single-profession report with sources breakdown and web link
 ```
 
 ---
@@ -326,6 +387,14 @@ List your saved recommendation runs (`en`/`ru`/`kk`).
 careerflow history [--limit 12] [--json]
 ```
 
+### `careerflow learn`
+
+Print direct links to interactive browser SQL and Python practice on `careerflow.live/learn`.
+
+```bash
+careerflow learn
+```
+
 ---
 
 ## Account, applications & Telegram
@@ -373,7 +442,7 @@ careerflow ask "..." --provider gemini|anthropic --session <id> --deep --json
 
 ---
 
-## Configuration & local files
+## Configuration, shell completions & local files
 
 ### `careerflow config`
 
@@ -408,7 +477,7 @@ Files stored in the config directory:
 | File | Purpose |
 |---|---|
 | `config.toml` | Default language, place, API URL, and saved skills |
-| `last_vacancies.json` | Numbered cache from the last `vacancies` / `new` listing for `careerflow open <N>` |
+| `last_vacancies.json` | Numbered cache from the last `vacancies` / `new` listing for `careerflow open <N>` and `careerflow apply <N>` |
 | `searches.json` | Named saved searches from `careerflow search save` |
 | `seen_vacancies.json` | Seen vacancy IDs per saved search (max 2000 per search) |
 | `update_check.json` | 24-hour cache of the latest PyPI release version |
@@ -442,6 +511,14 @@ All 20 tracked professions resolve case-insensitively by English name, slug, Rus
 | IT Support Specialist | Специалист техподдержки | Техникалық қолдау маманы | `support`, `helpdesk`, `техподдержка` |
 | Solutions Architect | Архитектор решений | Шешімдер сәулетшісі | `architect` |
 | Software Engineer | Инженер-программист | Бағдарламалық инженер | `se`, `swe`, `dev`, `developer`, `разработчик` |
+
+---
+
+## Supported cities, formats & levels
+
+- **Cities (`--city`)** — accepted in English, Russian, or Kazakh (case-insensitive) and normalized to: `astana` (`астана`), `almaty` (`алматы`), `shymkent` (`шымкент`), `karaganda` (`караганда`, `қарағанды`), `atyrau`, `aktau`, `aktobe`, `kostanay`, `pavlodar`, `oskemen` (`усть-каменогорск`, `өскемен`), `oral` (`уральск`), `semey`, `taraz`, `petropavl` (`петропавловск`), `kokshetau`, `kyzylorda`, `taldykorgan`, `turkestan`, `zhezkazgan`.
+- **Work formats (`--format`)** — `office`, `hybrid`, `remote`.
+- **Seniority levels (`--level`)** — `junior`, `junior-1-3`, `middle`, `senior`, `lead`.
 
 ---
 
