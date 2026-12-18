@@ -1,6 +1,6 @@
 [project]
 name = "careerflow-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "Terminal dashboard and CLI for Kazakhstan's IT job market powered by careerflow.live"
 readme = "README.md"
 requires-python = ">=3.11"
