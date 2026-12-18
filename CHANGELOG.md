@@ -1,0 +1,56 @@
+# Changelog
+
+All notable changes to `careerflow-cli` are documented in this file.
+
+## [Unreleased]
+
+## [0.4.2] - 2026-12-18
+
+- Interactive self-update prompt on `careerflow` startup: update immediately and restart, skip once, or skip until the next release (`en`/`ru`/`kk`).
+- New `careerflow update` (alias `upgrade`) command with `--check`, `--yes`, `--json`, and automatic detection of `uv tool`, Scoop, `pipx`, `pip`, and editable installs.
+- TUI `U` shortcut to install an available update and restart cleanly.
+
+## [0.4.1] - 2026-12-18
+
+- Documented upgrade commands for `uv`, `uvx`, Scoop, `pipx`, and `pip` in `README.md`.
+- Accompanied the `careerflow login` browser confirmation fix on `careerflow.live` (`danialyermekov/careerflow#148`).
+
+## [0.4.0] - 2026-12-18
+
+- City (`--city`), work format (`--format office|hybrid|remote`), and full seniority (`--level junior|junior-1-3|middle|senior|lead`) filters across CLI and TUI (`c`, `w`, level pill).
+- Vacancy export (`-o/--output` for `.csv`, `.json`, `.jsonl`, `.md` with `--append` deduplication), compact `Lvl`/`Place`/`Salary`/`Age` columns, `--since`, `--sort date|salary|fit`, `--hide-applied`, and `careerflow apply <N>` by listing number.
+- New `careerflow digest` (morning summary), `careerflow companies` (hiring companies ranking), `careerflow skills --trend` (daily demand sparklines), filtered `salaries`/`compare` (`--place`, `--level`), source breakdowns, `--md` tables, and interactive stderr cold-start spinner.
+- TUI `Ready <=1` filter (`f`), saved search picker (`S`), applied badges, localized table headers, and fixed language-switch layout clipping.
+- Native shell tab completions (`careerflow completion powershell|bash|zsh`) and full command reference in `docs/COMMANDS.md`.
+
+## [0.3.0] - 2026-12-18
+
+- Server-side vacancy search (`-q`, `--source`, `--salary-only`), automatic pagination up to `--limit 200`, `careerflow open <N>`, and TUI search/source filtering.
+- Profile skill fit across CLI and TUI: `matched/total` column, missing skills summary, `--skills`, `--fit`, and `--missing-max`.
+- Saved searches (`careerflow search save|list|rm`), `careerflow new` (unseen postings cache), `--watch`, and OS desktop notifications (`--notify`).
+- Market analytics commands: `careerflow compare`, `careerflow skills`, and `careerflow salaries` with `--json` and `--csv`.
+
+## [0.2.0] - 2026-12-18
+
+- Ordered learning plan in the TUI **Match** tab with next free course, `+N vacancies`, hours, ready-vacancies summary, and `d`/`D` progress marking.
+- Localized personal commands (`roadmap`, `applications`, `history`, `whoami`, `telegram`, `courses`) in English, Russian, and Kazakh (`--lang` or `config.toml`).
+- Daily PyPI update check with 24-hour cache, TUI footer banner, CLI stderr notice, and `CAREERFLOW_NO_UPDATE_CHECK=1` opt-out.
+- Clear network and Render cold-start error messages without tracebacks.
+
+## [0.1.1] - 2026-12-18
+
+- Ordered `careerflow roadmap` matching `careerflow.live`: next step with free course, `--done`/`--undone` progress impact, `--pace 3|5|10`, and `--remind` Telegram reminders.
+- Scoop package manifest (`bucket/careerflow.json`) and step-by-step installation guide.
+
+## [0.1.0] - 2026-12-18
+
+- Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
+
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/danialyermekov/careerflow-cli/releases/tag/v0.1.0
