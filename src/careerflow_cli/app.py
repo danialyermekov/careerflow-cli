@@ -47,13 +47,14 @@ from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
     format_vacancy_age,
+    format_vacancy_eligibility,
     format_vacancy_place,
     format_vacancy_salary,
     format_work_format,
     salary_sort_key,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, normalize_skill
-from careerflow_cli.i18n import fmt_app_status, fmt_short_day, fmt_vacancies_gain, format_api_error, tr
+from careerflow_cli.i18n import fmt_app_status, fmt_short_day, fmt_vacancies_gain, format_api_error, tr, tr_cli
 from careerflow_cli.personal import (
     STATUS_STYLES,
     default_device_name,
@@ -1790,8 +1791,13 @@ class CareerFlowApp(App[None]):
             title = raw_title if len(raw_title) <= title_w else raw_title[:title_w - 1] + '…'
             comp = raw_comp if len(raw_comp) <= comp_w else raw_comp[:comp_w - 1] + '…'
             raw_place = format_vacancy_place(item, lang=self._lang)
+            elig_label = format_vacancy_eligibility(item, lang=self._lang)
+            if elig_label:
+                raw_elig = str(item.get('eligibility') or '').strip().lower()
+                if raw_elig in {'worldwide', 'kz_listed'} or (raw_elig == 'kz' and raw_place == 'KZ'):
+                    raw_place = elig_label
             if self._narrow:
-                place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place[:10])
+                place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place[:11])
             else:
                 place = raw_place[:14]
             src = source_name(item.get('source'))
@@ -1841,6 +1847,10 @@ class CareerFlowApp(App[None]):
             item.get('seniority') or '',
         ]
         out.append(' · '.join(p for p in meta if p) + '\n', style=TEXT_SOFT)
+        elig_label = format_vacancy_eligibility(item, lang=self._lang)
+        if elig_label:
+            out.append(f"{tr_cli(self._lang)['vac_detail_eligibility']} ", style=TEXT_MUTED)
+            out.append(f'{elig_label}\n', style=f'bold {GREEN}')
         app_status = applied_status_for(item, self._applied_map)
         if app_status:
             st_style = STATUS_STYLES.get(app_status, TEXT_MUTED)
