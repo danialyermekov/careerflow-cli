@@ -347,14 +347,17 @@ On the **Market** and **Vacancies** tabs, clicking the **Level** pill cycles `Al
 
 Run a read-only stdio MCP server (`careerflow mcp`) so AI assistants can query live Kazakhstan and Russia IT job-market data without signing in. All tools accept optional `country` (`"KZ"` default, or `"RU"`). The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
 
-Tools exposed (read-only, compact responses without vacancy descriptions; `hh.kz` items return title, company, link, and aggregates only):
+Tools exposed (compact responses without vacancy descriptions; `hh.kz` items return title, company, link, user-owned application status if tracked, and aggregates only):
 
 - `market_overview` — open counts, KZ/remote split, 7-day new count, sources, top professions, and top skills
-- `search_vacancies` — search by profession, city, work format, level, text query, salary, and source
+- `search_vacancies` — search by profession, city, work format, level, text query, salary, source, plus toggleable `exclude_seen` / `seen_bucket` and `hide_applied`
 - `top_skills` — most demanded skills across the market or one profession
 - `salary_stats` — monthly `p25` / `median` / `p75` by currency, filterable by place and level
 - `compare_professions` — side-by-side comparison of 2–6 professions
-- `match_skills_to_vacancies` — readiness counts, top missing skills, and best matching vacancies
+- `match_skills_to_vacancies` — readiness counts, top missing skills, and best matching vacancies (with `exclude_seen` / `seen_bucket` / `hide_applied`)
+- `manage_seen` — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`)
+- `track_application` — add or update an application (`applied`, `interview`, `offer`, `rejected`, `no_response`) when signed in via `careerflow login`
+- `list_applications` — inspect tracked applications and conversion summary when signed in via `careerflow login`
 
 **Claude Desktop** (`claude_desktop_config.json`) or **Cursor** (`.cursor/mcp.json` / `~/.cursor/mcp.json`):
 

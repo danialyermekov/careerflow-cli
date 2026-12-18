@@ -28,6 +28,7 @@ SUBCOMMANDS = (
     'open',
     'search',
     'new',
+    'seen',
     'match',
     'learn',
     'login',
@@ -75,8 +76,10 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'vacancies': (
         '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
         '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
+        '--exclude-seen', '--mark-seen', '--seen-bucket',
         '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
     ),
+    'seen': ('list', 'mark', 'rm', 'unmark', 'clear', '--bucket', '--limit', '--json'),
     'last': ('--urls', '--csv', '--md', '--json'),
     'open': ('--print-url',),
     'search': ('save', 'list', 'run', 'show', 'rm'),

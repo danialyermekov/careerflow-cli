@@ -1,16 +1,20 @@
-"""Read-only stdio MCP server (`careerflow mcp`) for Claude Desktop, Cursor, and other MCP clients.
+"""Stdio MCP server (`careerflow mcp`) for Claude Desktop, Cursor, and other MCP clients.
 
 Requires the optional `mcp` extra: `pip install "careerflow-cli[mcp]"` or
 `uvx --from "careerflow-cli[mcp]" careerflow mcp`.
 
-All tools query public, unauthenticated CareerFlow market endpoints only. Responses are
-kept compact without vacancy descriptions, and `source="hh"` rows are strictly limited to
-title, company, url, source, and top-level aggregates.
+Market tools query public, unauthenticated CareerFlow endpoints. When the user has
+signed in with `careerflow login`, application tracking tools (`track_application`,
+`list_applications`) and `hide_applied` use the stored CLI token. Responses stay
+compact without vacancy descriptions, and `source="hh"` rows remain strictly limited
+to title, company, url, source, user-owned application status (if tracked), and
+top-level aggregates.
 """
 import asyncio
 import sys
 from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from careerflow_cli.analytics import _sum_new_recent
@@ -25,9 +29,12 @@ from careerflow_cli.api import (
     source_name,
     validate_eligibility_for_country,
 )
+from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import skill_label
 from careerflow_cli.config import normalize_country
 from careerflow_cli.export import (
+    applied_status_for,
+    build_applied_map,
     filter_by_eligibility,
     format_vacancy_eligibility,
     format_vacancy_level,
@@ -35,6 +42,12 @@ from careerflow_cli.export import (
     format_vacancy_salary,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, top_missing_skills
+from careerflow_cli.personal import (
+    APPLICATION_STATUSES,
+    REJECTION_REASONS,
+    _match_id_prefix,
+    _submit_imported_application,
+)
 from careerflow_cli.professions import (
     ProfessionNotFoundError,
     normalize_place,
@@ -42,6 +55,16 @@ from careerflow_cli.professions import (
     resolve_profession,
     resolve_professions,
 )
+from careerflow_cli.seen_store import (
+    DEFAULT_SEEN_BUCKET,
+    clear_seen,
+    filter_unseen,
+    get_seen_keys,
+    list_seen_summary,
+    normalize_bucket,
+    unmark_seen,
+)
+from careerflow_cli.seen_store import mark_seen as store_mark_seen
 
 MCP_INSTALL_HINT = (
     'The optional `mcp` package is required for `careerflow mcp`.\n'
@@ -59,7 +82,11 @@ def _normalize_optional_choice(value: str | None, allowed: tuple[str, ...], labe
     return clean
 
 
-def _compact_vacancy(item: dict[str, Any]) -> dict[str, Any]:
+def _compact_vacancy(
+    item: dict[str, Any],
+    *,
+    applied_map: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Serialize one vacancy compactly without descriptions; restrict `hh` rows to title/company/url."""
     raw_source = str(item.get('source') or '').strip().lower()
     base: dict[str, Any] = {
@@ -68,6 +95,9 @@ def _compact_vacancy(item: dict[str, Any]) -> dict[str, Any]:
         'url': str(item.get('url') or ''),
         'source': raw_source or 'unknown',
     }
+    app_status = applied_status_for(item, applied_map) if applied_map else None
+    if app_status:
+        base['applied_status'] = app_status
     if raw_source == 'hh':
         return base
 
@@ -168,6 +198,41 @@ async def tool_market_overview(
     return result
 
 
+async def _load_applied_map_for_mcp(
+    client: CareerFlowClient,
+    *,
+    required: bool = False,
+) -> dict[str, str]:
+    if not client.is_authenticated:
+        if required:
+            raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
+        return {}
+    try:
+        apps_data = await client.list_applications(fresh=False)
+    except ApiError:
+        if required:
+            raise
+        return {}
+    return build_applied_map(list(apps_data.get('items') or []))
+
+
+def _compact_application(item: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        'id': str(item.get('id') or ''),
+        'title': str(item.get('title') or ''),
+        'company': item.get('company'),
+        'url': str(item.get('url') or ''),
+        'status': str(item.get('status') or ''),
+    }
+    if item.get('note'):
+        out['note'] = str(item['note'])
+    if item.get('reason'):
+        out['reason'] = str(item['reason'])
+    if item.get('updated_at'):
+        out['updated_at'] = str(item['updated_at'])
+    return out
+
+
 async def tool_search_vacancies(
     client: CareerFlowClient,
     *,
@@ -182,6 +247,11 @@ async def tool_search_vacancies(
     source: str | None = None,
     country: str = 'KZ',
     limit: int = 20,
+    exclude_seen: bool = True,
+    mark_seen: bool = False,
+    seen_bucket: str = DEFAULT_SEEN_BUCKET,
+    hide_applied: bool = False,
+    seen_path: Path | None = None,
 ) -> dict[str, Any]:
     """Search live IT vacancies open to candidates in Kazakhstan or Russia with compact, description-free output."""
     resolved_country = normalize_country(country)
@@ -193,8 +263,14 @@ async def tool_search_vacancies(
     validate_eligibility_for_country(resolved_elig, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
     resolved_src = _normalize_optional_choice(source, VACANCY_SOURCES, 'source')
+    resolved_bucket = normalize_bucket(seen_bucket)
     clamped = max(1, min(int(limit), 50))
     clean_q = query.strip()[:100] if query and query.strip() else None
+
+    applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
+    seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
+    extra = (min(seen_count, 50) if exclude_seen else 0) + (min(len(applied_map), 30) if hide_applied else 0)
+    fetch_limit = min(clamped + extra, 100) if extra > 0 else clamped
 
     data = await client.market_vacancies_all(
         profession=resolved_prof,
@@ -207,19 +283,44 @@ async def tool_search_vacancies(
         has_salary=True if salary_only else None,
         source=resolved_src,
         country=resolved_country,
-        limit=clamped,
+        limit=fetch_limit,
     )
     items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
+    seen_skipped = 0
+    if exclude_seen:
+        items, seen_skipped = filter_unseen(items, bucket=resolved_bucket, path=seen_path)
+    applied_skipped = 0
+    if hide_applied and applied_map:
+        kept: list[dict[str, Any]] = []
+        for item in items:
+            if applied_status_for(item, applied_map):
+                applied_skipped += 1
+            else:
+                kept.append(item)
+        items = kept
+    items = items[:clamped]
+
+    marked_seen = 0
+    if mark_seen and items:
+        marked_seen, _ = store_mark_seen(items, bucket=resolved_bucket, path=seen_path)
+
     with_salary = sum(1 for i in items if i.get('salary_min') or i.get('salary_max'))
+    aggregates: dict[str, Any] = {
+        'sources': _aggregate_sources(items, country=resolved_country),
+        'with_salary': with_salary,
+        'seen_skipped': seen_skipped,
+        'seen_bucket': resolved_bucket,
+    }
+    if hide_applied:
+        aggregates['applied_skipped'] = applied_skipped
+    if mark_seen:
+        aggregates['marked_seen'] = marked_seen
     return {
         'country': resolved_country.upper(),
         'total': int(data.get('total') or len(items)),
         'returned': len(items),
-        'aggregates': {
-            'sources': _aggregate_sources(items, country=resolved_country),
-            'with_salary': with_salary,
-        },
-        'items': [_compact_vacancy(item) for item in items],
+        'aggregates': aggregates,
+        'items': [_compact_vacancy(item, applied_map=applied_map) for item in items],
     }
 
 
@@ -416,6 +517,11 @@ async def tool_match_skills_to_vacancies(
     country: str = 'KZ',
     missing_max: int | None = 1,
     limit: int = 20,
+    exclude_seen: bool = True,
+    mark_seen: bool = False,
+    seen_bucket: str = DEFAULT_SEEN_BUCKET,
+    hide_applied: bool = False,
+    seen_path: Path | None = None,
 ) -> dict[str, Any]:
     """Match a candidate's skills against live open vacancies and report readiness aggregates and top matches."""
     resolved_country = normalize_country(country)
@@ -432,8 +538,11 @@ async def tool_match_skills_to_vacancies(
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     validate_eligibility_for_country(resolved_elig, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
+    resolved_bucket = normalize_bucket(seen_bucket)
     clamped_limit = max(1, min(int(limit), 25))
-    fetch_limit = min(max(clamped_limit * 3, 50), 100)
+    applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
+    seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
+    fetch_limit = min(max(clamped_limit * 3, 50) + min(seen_count, 50), 150)
 
     data = await client.market_vacancies_all(
         profession=resolved_prof,
@@ -446,6 +555,19 @@ async def tool_match_skills_to_vacancies(
         limit=fetch_limit,
     )
     raw_items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
+    seen_skipped = 0
+    if exclude_seen:
+        raw_items, seen_skipped = filter_unseen(raw_items, bucket=resolved_bucket, path=seen_path)
+    applied_skipped = 0
+    if hide_applied and applied_map:
+        kept_raw: list[dict[str, Any]] = []
+        for item in raw_items:
+            if applied_status_for(item, applied_map):
+                applied_skipped += 1
+            else:
+                kept_raw.append(item)
+        raw_items = kept_raw
+
     paired = [(item, compute_fit(item.get('skills'), clean_skills)) for item in raw_items]
     ready_count = sum(1 for _, fit in paired if fit.total > 0 and len(fit.missing) <= 1)
 
@@ -457,9 +579,13 @@ async def tool_match_skills_to_vacancies(
     filtered.sort(key=lambda pair: fit_sort_key(pair[1]), reverse=True)
     top_pairs = filtered[:clamped_limit]
 
+    marked_seen = 0
+    if mark_seen and top_pairs:
+        marked_seen, _ = store_mark_seen([item for item, _ in top_pairs], bucket=resolved_bucket, path=seen_path)
+
     out_items: list[dict[str, Any]] = []
     for item, fit in top_pairs:
-        compact = _compact_vacancy(item)
+        compact = _compact_vacancy(item, applied_map=applied_map)
         if compact.get('source') != 'hh':
             compact['fit'] = {
                 'matched': fit.matched,
@@ -468,6 +594,20 @@ async def tool_match_skills_to_vacancies(
             }
         out_items.append(compact)
 
+    aggregates: dict[str, Any] = {
+        'sources': _aggregate_sources(raw_items, country=resolved_country),
+        'top_missing_skills': [
+            {'skill': name, 'count': cnt}
+            for name, cnt in top_missing_skills([fit for _, fit in paired], limit=5)
+        ],
+        'seen_skipped': seen_skipped,
+        'seen_bucket': resolved_bucket,
+    }
+    if hide_applied:
+        aggregates['applied_skipped'] = applied_skipped
+    if mark_seen:
+        aggregates['marked_seen'] = marked_seen
+
     return {
         'country': resolved_country.upper(),
         'skills': clean_skills,
@@ -475,14 +615,148 @@ async def tool_match_skills_to_vacancies(
         'total_open': int(data.get('total') or len(raw_items)),
         'ready_count': ready_count,
         'matched_count': len(filtered),
-        'aggregates': {
-            'sources': _aggregate_sources(raw_items, country=resolved_country),
-            'top_missing_skills': [
-                {'skill': name, 'count': cnt}
-                for name, cnt in top_missing_skills([fit for _, fit in paired], limit=5)
-            ],
-        },
+        'aggregates': aggregates,
         'items': out_items,
+    }
+
+
+async def tool_manage_seen(
+    *,
+    action: str = 'list',
+    urls: list[str] | None = None,
+    bucket: str | None = None,
+    limit: int = 50,
+    seen_path: Path | None = None,
+) -> dict[str, Any]:
+    """Manage local seen-vacancy buckets so agents do not repeat already shown postings."""
+    act = str(action or 'list').strip().lower()
+    if act not in {'mark', 'unmark', 'list', 'clear'}:
+        raise ValueError(f'Invalid action "{action}". Allowed: mark, unmark, list, clear.')
+    if act == 'list':
+        return {'action': 'list', **list_seen_summary(bucket=bucket, limit=limit, path=seen_path)}
+    if act == 'clear':
+        cleared = clear_seen(bucket=bucket, path=seen_path)
+        return {'action': 'clear', 'cleared': cleared, 'total_cleared': sum(cleared.values())}
+    clean_urls = [str(u).strip() for u in (urls or []) if str(u).strip()]
+    if not clean_urls:
+        raise ValueError(f'Provide at least one vacancy URL in `urls` for action="{act}".')
+    resolved_bucket = normalize_bucket(bucket)
+    if act == 'mark':
+        added, total = store_mark_seen(clean_urls, bucket=resolved_bucket, path=seen_path)
+        return {'action': 'mark', 'bucket': resolved_bucket, 'added': added, 'total_in_bucket': total}
+    removed, remaining = unmark_seen(clean_urls, bucket=resolved_bucket, path=seen_path)
+    return {'action': 'unmark', 'bucket': resolved_bucket, 'removed': removed, 'total_in_bucket': remaining}
+
+
+async def tool_track_application(
+    client: CareerFlowClient,
+    *,
+    url: str | None = None,
+    application_id: str | None = None,
+    status: str = 'applied',
+    note: str | None = None,
+    reason: str | None = None,
+    mark_seen: bool = True,
+    seen_bucket: str = DEFAULT_SEEN_BUCKET,
+    seen_path: Path | None = None,
+) -> dict[str, Any]:
+    """Track a vacancy application or update an existing application's status (requires `careerflow login`)."""
+    if not client.is_authenticated:
+        raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
+    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status') or 'applied'
+    resolved_reason = _normalize_optional_choice(reason, REJECTION_REASONS, 'reason')
+    clean_url = str(url).strip() if url and str(url).strip() else None
+    clean_app_id = str(application_id).strip() if application_id and str(application_id).strip() else None
+    clean_note = str(note).strip() if note is not None and str(note).strip() else None
+
+    if not clean_url and not clean_app_id:
+        raise ValueError('Provide either a vacancy `url` (https://...) or an existing `application_id`.')
+
+    resolved_bucket = normalize_bucket(seen_bucket)
+
+    if clean_app_id:
+        apps_data = await client.list_applications(fresh=True)
+        target = _match_id_prefix(list(apps_data.get('items') or []), clean_app_id, lang='en')
+        changes: dict[str, Any] = {'status': resolved_status}
+        if clean_note is not None:
+            changes['note'] = clean_note
+        if resolved_reason is not None:
+            changes['reason'] = resolved_reason
+        updated = await client.update_application(str(target['id']), changes)
+        target_url = str(updated.get('url') or target.get('url') or clean_url or '')
+        marked = False
+        if mark_seen and target_url:
+            added, _ = store_mark_seen([target_url], bucket=resolved_bucket, path=seen_path)
+            marked = added > 0
+        return {
+            'created': False,
+            'updated': True,
+            'marked_seen': marked,
+            'seen_bucket': resolved_bucket if mark_seen else None,
+            'application': _compact_application(updated),
+        }
+
+    assert clean_url is not None
+    if not clean_url.startswith(('http://', 'https://')):
+        raise ValueError('`url` must start with http:// or https://.')
+
+    imported = await client.import_application(clean_url)
+    item, created = await _submit_imported_application(client, imported, clean_url, resolved_status, clean_note)
+    updated_flag = False
+    if not created and item.get('id'):
+        changes = {}
+        if item.get('status') != resolved_status:
+            changes['status'] = resolved_status
+        if clean_note is not None and item.get('note') != clean_note:
+            changes['note'] = clean_note
+        if resolved_reason is not None and item.get('reason') != resolved_reason:
+            changes['reason'] = resolved_reason
+        if changes:
+            item = await client.update_application(str(item['id']), changes)
+            updated_flag = True
+    elif created and resolved_reason is not None and item.get('id'):
+        item = await client.update_application(str(item['id']), {'reason': resolved_reason})
+
+    marked = False
+    if mark_seen:
+        added, _ = store_mark_seen([str(item.get('url') or clean_url)], bucket=resolved_bucket, path=seen_path)
+        marked = added > 0
+
+    return {
+        'created': created,
+        'updated': updated_flag,
+        'marked_seen': marked,
+        'seen_bucket': resolved_bucket if mark_seen else None,
+        'application': _compact_application(item),
+    }
+
+
+async def tool_list_applications(
+    client: CareerFlowClient,
+    *,
+    status: str | None = None,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """List the signed-in user's tracked job applications and funnel summary (requires `careerflow login`)."""
+    if not client.is_authenticated:
+        raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
+    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status')
+    clamped = max(1, min(int(limit), 100))
+
+    data = await client.list_applications(fresh=True)
+    items = list(data.get('items') or [])
+    if resolved_status:
+        items = [i for i in items if i.get('status') == resolved_status]
+    summary = data.get('summary') or {}
+    return {
+        'total': len(items),
+        'summary': {
+            'total': int(summary.get('total', len(items))),
+            'reached': summary.get('reached') or {},
+            'answer_rate': summary.get('answer_rate'),
+            'missing_in_rejections': (summary.get('missing_in_rejections') or [])[:5],
+        },
+        'items': [_compact_application(i) for i in items[:clamped]],
     }
 
 
@@ -515,24 +789,30 @@ def create_mcp_server(
     api_url: str | None = None,
     client_factory: Callable[[], CareerFlowClient] | None = None,
     fastmcp_cls: Any = None,
+    seen_path: Path | None = None,
 ) -> Any:
-    """Create and configure the read-only CareerFlow stdio MCP server."""
+    """Create and configure the CareerFlow stdio MCP server."""
     if fastmcp_cls is None:
         fastmcp_cls = _load_mcp_server_class()
 
     server = fastmcp_cls(
         'careerflow',
         instructions=(
-            'Read-only IT job market data for Kazakhstan (country="KZ", default) and Russia '
-            '(country="RU") from careerflow.live. No authentication required. Always cite vacancy '
-            'URLs when recommending postings.'
+            'Live IT job market data for Kazakhstan (country="KZ", default) and Russia (country="RU") '
+            'plus personal application tracking from careerflow.live. Market tools work without '
+            'authentication; `track_application`, `list_applications`, and `hide_applied` use the '
+            'user\'s saved `careerflow login` token. Always cite vacancy URLs. After presenting a '
+            'shortlist of vacancies to the user, call `manage_seen(action="mark", urls=[...])` with '
+            'the URLs you actually showed so repeat searches skip them automatically (pass '
+            '`exclude_seen=False` for market analysis or when the user asks to see all postings). '
+            'Call `track_application` only when the user explicitly asks to track or update an application.'
         ),
     )
 
     def _make_client() -> CareerFlowClient:
         if client_factory is not None:
             return client_factory()
-        return CareerFlowClient(base_url=api_url)
+        return CareerFlowClient(base_url=api_url, token=get_token(api_url))
 
     @server.tool(
         name='market_overview',
@@ -566,6 +846,9 @@ def create_mcp_server(
             '"worldwide", "ru_listed"), level ("junior", "junior-1-3", "middle", "senior", "lead"), '
             'free-text query, salary_only flag, place ("country" or "remote"), '
             'source ("hh", "freehire", "himalayas", "remoteok"), and limit (1-50). '
+            'By default `exclude_seen=True` skips vacancies previously marked seen in `seen_bucket` '
+            '(pass `exclude_seen=False` to disable, or `mark_seen=True` to mark returned items immediately). '
+            'Pass `hide_applied=True` (requires `careerflow login`) to omit already-tracked applications. '
             'Returns compact metadata including salary_period (month/year/hourly) without descriptions.'
         ),
     )
@@ -581,6 +864,10 @@ def create_mcp_server(
         source: str | None = None,
         country: str = 'KZ',
         limit: int = 20,
+        exclude_seen: bool = True,
+        mark_seen: bool = False,
+        seen_bucket: str = DEFAULT_SEEN_BUCKET,
+        hide_applied: bool = False,
     ) -> dict[str, Any]:
         async with _make_client() as client:
             return await _safe_tool(tool_search_vacancies)(
@@ -596,6 +883,11 @@ def create_mcp_server(
                 source=source,
                 country=country,
                 limit=limit,
+                exclude_seen=exclude_seen,
+                mark_seen=mark_seen,
+                seen_bucket=seen_bucket,
+                hide_applied=hide_applied,
+                seen_path=seen_path,
             )
 
     @server.tool(
@@ -666,7 +958,9 @@ def create_mcp_server(
             'readiness counts, most frequently missing skills, and top matching vacancies filtered by '
             'optional profession (single or comma-separated like "ds, ml"), place, city, work_format, '
             'eligibility, level, country, missing_max (default 1 = ready to apply; pass null to inspect '
-            'all), and limit (1-25).'
+            'all), and limit (1-25). By default `exclude_seen=True` skips vacancies marked seen in '
+            '`seen_bucket` (set `exclude_seen=False` to disable; `mark_seen=True` marks returned items '
+            'immediately; `hide_applied=True` skips tracked applications when signed in).'
         ),
     )
     async def match_skills_to_vacancies(
@@ -680,6 +974,10 @@ def create_mcp_server(
         country: str = 'KZ',
         missing_max: int | None = 1,
         limit: int = 20,
+        exclude_seen: bool = True,
+        mark_seen: bool = False,
+        seen_bucket: str = DEFAULT_SEEN_BUCKET,
+        hide_applied: bool = False,
     ) -> dict[str, Any]:
         async with _make_client() as client:
             return await _safe_tool(tool_match_skills_to_vacancies)(
@@ -693,6 +991,89 @@ def create_mcp_server(
                 level=level,
                 country=country,
                 missing_max=missing_max,
+                limit=limit,
+                exclude_seen=exclude_seen,
+                mark_seen=mark_seen,
+                seen_bucket=seen_bucket,
+                hide_applied=hide_applied,
+                seen_path=seen_path,
+            )
+
+    @server.tool(
+        name='manage_seen',
+        description=(
+            'Manage local seen-vacancy buckets (`agent_seen.json`) so repeat searches skip postings '
+            'you already showed to the user. Actions: "mark" (record `urls` in `bucket`, default "default"), '
+            '"unmark" (remove specific `urls` from `bucket`), "list" (inspect buckets and recent entries), '
+            '"clear" (clear one `bucket` or all buckets when `bucket` is omitted or "*"). '
+            'Call with action="mark" for the exact vacancy URLs included in your final answer.'
+        ),
+    )
+    async def manage_seen(
+        action: str = 'list',
+        urls: list[str] | None = None,
+        bucket: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        return await _safe_tool(tool_manage_seen)(
+            action=action,
+            urls=urls,
+            bucket=bucket,
+            limit=limit,
+            seen_path=seen_path,
+        )
+
+    @server.tool(
+        name='track_application',
+        description=(
+            'Track a vacancy in the user\'s CareerFlow applications tracker or update an existing '
+            'application\'s status/note. Requires the user to be signed in via `careerflow login`. '
+            'ONLY call when the user explicitly confirms they applied or asks to track/update an application. '
+            'Pass `url` (https://...) to track a posting or `application_id` (full ID or prefix) to update it; '
+            '`status` is one of "applied" (default), "interview", "offer", "rejected", "no_response"; '
+            'optional `note`, `reason` ("skills", "experience", "english", "other", "unknown"), '
+            '`mark_seen` (default True), and `seen_bucket` (default "default").'
+        ),
+    )
+    async def track_application(
+        url: str | None = None,
+        application_id: str | None = None,
+        status: str = 'applied',
+        note: str | None = None,
+        reason: str | None = None,
+        mark_seen: bool = True,
+        seen_bucket: str = DEFAULT_SEEN_BUCKET,
+    ) -> dict[str, Any]:
+        async with _make_client() as client:
+            return await _safe_tool(tool_track_application)(
+                client,
+                url=url,
+                application_id=application_id,
+                status=status,
+                note=note,
+                reason=reason,
+                mark_seen=mark_seen,
+                seen_bucket=seen_bucket,
+                seen_path=seen_path,
+            )
+
+    @server.tool(
+        name='list_applications',
+        description=(
+            'List the signed-in user\'s tracked job applications and funnel summary (total, interviews, '
+            'offers, answer rate, top missing skills in rejections). Requires `careerflow login`. '
+            'Accepts optional `status` filter ("applied", "interview", "offer", "rejected", "no_response") '
+            'and `limit` (1-100, default 30).'
+        ),
+    )
+    async def list_applications(
+        status: str | None = None,
+        limit: int = 30,
+    ) -> dict[str, Any]:
+        async with _make_client() as client:
+            return await _safe_tool(tool_list_applications)(
+                client,
+                status=status,
                 limit=limit,
             )
 
