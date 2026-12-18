@@ -35,8 +35,16 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, load_config, save_config
+from careerflow_cli.export import (
+    applied_status_for,
+    build_applied_map,
+    format_vacancy_age,
+    format_vacancy_place,
+    format_vacancy_salary,
+    salary_sort_key,
+)
 from careerflow_cli.fit import compute_fit, fit_sort_key, normalize_skill
-from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, format_api_error, tr
+from careerflow_cli.i18n import fmt_app_status, fmt_short_day, fmt_vacancies_gain, format_api_error, tr
 from careerflow_cli.personal import (
     STATUS_STYLES,
     default_device_name,
@@ -47,6 +55,7 @@ from careerflow_cli.personal import (
     step_dates,
 )
 from careerflow_cli.professions import ALIASES, PROFESSIONS, local_profession, profession_slug
+from careerflow_cli.searches import load_searches
 from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
 
 ALL_PROFESSIONS = '__all__'
@@ -67,21 +76,6 @@ def _kpi_markup(label: str, value: str, sub: str = '', *, accent: str = TEXT, co
     if sub and not compact:
         out.append('\n' + sub, style=TEXT_SOFT)
     return out
-
-
-def _salary_sort_key(item: dict[str, Any]) -> float:
-    lo = item.get('salary_min') or 0
-    hi = item.get('salary_max') or 0
-    mid = (lo + hi) / 2 if (lo and hi) else (lo or hi)
-    if not mid:
-        return -1.0
-    period = str(item.get('salary_period') or '').lower()
-    if period in {'annual', 'year', 'yearly'}:
-        mid /= 12.0
-    currency = str(item.get('salary_currency') or '').upper()
-    # Rough ordering weight so KZT and USD/EUR postings sort sensibly together.
-    mult = {'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}.get(currency, 1.0)
-    return mid * mult
 
 
 class SplashScreen(Screen[None]):
@@ -128,7 +122,7 @@ class HelpScreen(ModalScreen[None]):
         with Vertical(id='help-box'):
             yield Static(str(strings['help_title']), id='help-title')
             yield Static(str(strings['help_body']), id='help-body')
-            yield Static('Esc / ? to close', id='help-hint')
+            yield Static(str(strings['help_close_hint']), id='help-hint')
 
     def on_key(self, event: Key) -> None:
         if event.key in {'escape', 'question_mark', 'q'}:
@@ -167,11 +161,13 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
             yield Static(str(strings['picker_title']), id='picker-title')
             yield Input(placeholder=str(strings['picker_placeholder']), id='picker-input')
             yield DataTable(id='picker-table', cursor_type='row')
-            yield Static('Enter: select · ↑/↓: move · Esc: cancel', id='picker-hint')
+            yield Static(str(strings['picker_hint']), id='picker-hint')
 
     def on_mount(self) -> None:
         table = self.query_one('#picker-table', DataTable)
-        table.add_columns('Profession', 'Open')
+        tables = tr(self._lang)['tables']
+        assert isinstance(tables, dict)
+        table.add_columns(*tables['picker'])
         self._populate('')
         self.query_one('#picker-input', Input).focus()
 
@@ -249,6 +245,83 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
             elif event.key == 'k':
                 event.stop()
                 table.action_cursor_up()
+
+
+def _format_saved_search_summary(spec: dict[str, Any], lang: str) -> str:
+    parts: list[str] = []
+    if spec.get('profession'):
+        parts.append(local_profession(str(spec['profession']), lang))
+    if spec.get('query'):
+        parts.append(f'q="{spec["query"]}"')
+    if spec.get('place'):
+        parts.append('KZ' if spec['place'] == 'country' else str(spec['place']))
+    if spec.get('level'):
+        parts.append(str(spec['level']))
+    if spec.get('source'):
+        parts.append(source_name(str(spec['source'])))
+    if spec.get('salary_only'):
+        parts.append('salary')
+    if spec.get('missing_max') is not None:
+        parts.append(f'<={spec["missing_max"]}')
+    return ' · '.join(parts) or '(all)'
+
+
+class SavedSearchPickerScreen(ModalScreen[str | None]):
+    """Modal picker to load a saved search from searches.json into the Vacancies tab (`S`)."""
+
+    def __init__(self, searches: dict[str, dict[str, Any]], *, lang: str = 'en') -> None:
+        super().__init__()
+        self._searches = searches
+        self._lang = lang
+        self._row_keys: list[str] = []
+
+    def compose(self) -> ComposeResult:
+        strings = tr(self._lang)
+        with Vertical(id='picker-box'):
+            yield Static(str(strings['saved_picker_title']), id='picker-title')
+            if self._searches:
+                yield DataTable(id='picker-table', cursor_type='row')
+            else:
+                yield Static(str(strings['saved_picker_empty']), id='saved-empty')
+            yield Static(str(strings['picker_hint']), id='picker-hint')
+
+    def on_mount(self) -> None:
+        if not self._searches:
+            return
+        table = self.query_one('#picker-table', DataTable)
+        tables = tr(self._lang)['tables']
+        assert isinstance(tables, dict)
+        table.add_columns(*tables['saved_picker'])
+        for name, spec in self._searches.items():
+            table.add_row(name, _format_saved_search_summary(spec, self._lang), key=name)
+            self._row_keys.append(name)
+        table.focus()
+        if self._row_keys:
+            table.move_cursor(row=0)
+
+    @on(DataTable.RowSelected, '#picker-table')
+    def _on_row_selected(self, event: DataTable.RowSelected) -> None:
+        if event.row_key.value is not None:
+            self.dismiss(str(event.row_key.value))
+
+    def on_key(self, event: Key) -> None:
+        if event.key == 'escape':
+            event.stop()
+            self.dismiss(None)
+            return
+        if not self._searches:
+            return
+        table = self.query_one('#picker-table', DataTable)
+        if event.key in {'down', 'j'}:
+            event.stop()
+            table.action_cursor_down()
+        elif event.key in {'up', 'k'}:
+            event.stop()
+            table.action_cursor_up()
+        elif event.key == 'enter' and self._row_keys:
+            event.stop()
+            idx = max(0, min(table.cursor_row, len(self._row_keys) - 1))
+            self.dismiss(self._row_keys[idx])
 
 
 class LoginScreen(ModalScreen[bool]):
@@ -360,6 +433,8 @@ class CareerFlowApp(App[None]):
         Binding('o', 'open_selected', 'Open URL'),
         Binding('p', 'pick_profession', 'Role'),
         Binding('s', 'cycle_source', 'Source'),
+        Binding('f', 'toggle_ready_only', 'Ready ≤1'),
+        Binding('S', 'pick_saved_search', 'Saved'),
         Binding('v', 'view_vacancies', 'Vacancies'),
         Binding('a', 'track_vacancy', 'Track'),
         Binding('d', 'mark_step_done', 'Done'),
@@ -421,6 +496,7 @@ class CareerFlowApp(App[None]):
         self._vac_place: str = self._config.default_place
         self._vac_level: str = ''
         self._vac_salary_only: bool = False
+        self._vac_ready_only: bool = False
         self._vac_source: str = ''
         self._vac_sort: str = 'date'
         self._vac_query: str = ''
@@ -450,6 +526,8 @@ class CareerFlowApp(App[None]):
         self._apps_status_filter: str = ''
         self._apps_selected: dict[str, Any] | None = None
         self._apps_loaded: bool = False
+        self._applied_map: dict[str, str] = {}
+        self._applied_map_checked: bool = False
         self._available_update: str | None = None
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -465,7 +543,7 @@ class CareerFlowApp(App[None]):
             except (NoMatches, IndexError):
                 return False
             return pane == 'pane-vacancies'
-        if action in {'pick_profession', 'cycle_source'}:
+        if action in {'pick_profession', 'cycle_source', 'toggle_ready_only', 'pick_saved_search'}:
             try:
                 pane = self._base().query_one('#switcher', ContentSwitcher).current
             except (NoMatches, IndexError):
@@ -558,9 +636,10 @@ class CareerFlowApp(App[None]):
             # ─── TAB 3: VACANCIES ─────────────────────────────────────
             with Container(id='pane-vacancies', classes='tab-pane'):
                 with Horizontal(classes='toolbar-input'):
-                    yield Input(placeholder='Filter loaded postings... (Esc to leave)', id='vac-search')
+                    yield Input(placeholder='Search vacancies via server... (Enter / Esc)', id='vac-search')
                     yield Button('Role: All (p)', id='vf-prof-clear', classes='pill pill-muted')
                     yield Button('✕', id='vf-prof-reset', classes='pill -hidden')
+                    yield Button('Saved (S)', id='vf-saved-btn', classes='pill pill-muted')
                     yield Button('Load more', id='vac-more-btn', classes='pill')
                 with Horizontal(classes='toolbar'):
                     yield Button('All', id='vf-place-all', classes='pill -selected')
@@ -568,6 +647,7 @@ class CareerFlowApp(App[None]):
                     yield Button('Remote', id='vf-place-remote', classes='pill')
                     yield Button('Junior', id='vf-level-junior', classes='pill')
                     yield Button('With salary', id='vf-salary-only', classes='pill')
+                    yield Button('Ready ≤1 (f)', id='vf-ready-only', classes='pill')
                     yield Button('Source: All (s)', id='vf-source-btn', classes='pill pill-muted')
                     yield Button('Sort: Date', id='vf-sort-btn', classes='pill pill-muted')
                 with Horizontal(classes='split-h'):
@@ -690,12 +770,21 @@ class CareerFlowApp(App[None]):
         assert isinstance(tabs_dict, dict)
         compact_brand = self._narrow or self.size.width < 136
         brand = '[bold #FAFAFA]▀▄ CF[/]' if compact_brand else '[bold #FAFAFA]▀▄ CF[/]  CAREERFLOW'
-        base.query_one('#hud-brand', Static).update(brand)
-        base.query_one('#tab-market', Button).label = f"[1]{tabs_dict['market']}" if self._narrow else f"[1] {tabs_dict['market']}"
-        base.query_one('#tab-juniors', Button).label = f"[2]{tabs_dict['juniors']}" if self._narrow else f"[2] {tabs_dict['juniors']}"
-        base.query_one('#tab-vacancies', Button).label = f"[3]{tabs_dict['vacancies']}" if self._narrow else f"[3] {tabs_dict['vacancies']}"
-        base.query_one('#tab-match', Button).label = f"[4]{tabs_dict['match']}" if self._narrow else f"[4] {tabs_dict['match']}"
-        base.query_one('#tab-applications', Button).label = f"[5]{tabs_dict['applications']}" if self._narrow else f"[5] {tabs_dict['applications']}"
+        brand_widget = base.query_one('#hud-brand', Static)
+        brand_widget.update(brand)
+        brand_widget.refresh(layout=True)
+        for btn_id, key in (
+            ('tab-market', 'market'),
+            ('tab-juniors', 'juniors'),
+            ('tab-vacancies', 'vacancies'),
+            ('tab-match', 'match'),
+            ('tab-applications', 'applications'),
+        ):
+            num = ('market', 'juniors', 'vacancies', 'match', 'applications').index(key) + 1
+            btn = base.query_one(f'#{btn_id}', Button)
+            btn.label = f'[{num}]{tabs_dict[key]}' if self._narrow else f'[{num}] {tabs_dict[key]}'
+            btn.refresh(layout=True)
+        self._update_vac_ready_pill()
         self._render_ticker()
 
     def _render_ticker(self) -> None:
@@ -735,25 +824,31 @@ class CareerFlowApp(App[None]):
         self.query_one('#market-prof-search', Input).placeholder = str(strings['prof_placeholder'])
         self.query_one('#vac-search', Input).placeholder = str(strings['vac_placeholder'])
         self.query_one('#match-input', Input).placeholder = str(strings['match_placeholder'])
-        self.query_one('#match-run-btn', Button).label = str(strings['match_btn'])
-        self.query_one('#mf-place-all', Button).label = str(strings['all_places'])
-        self.query_one('#mf-place-kz', Button).label = str(strings['kz'])
-        self.query_one('#mf-place-remote', Button).label = str(strings['remote'])
-        self.query_one('#mf-level-junior', Button).label = str(strings['junior'])
-        self.query_one('#jf-junior', Button).label = str(strings['juniors_only'])
-        self.query_one('#jf-1-3', Button).label = str(strings['plus_1_3'])
-        self.query_one('#jf-telegram', Button).label = str(strings['telegram_btn'])
-        self.query_one('#vf-place-all', Button).label = str(strings['all_places'])
-        self.query_one('#vf-place-kz', Button).label = str(strings['kz'])
-        self.query_one('#vf-place-remote', Button).label = str(strings['remote'])
-        self.query_one('#vf-level-junior', Button).label = str(strings['junior'])
-        self.query_one('#vf-salary-only', Button).label = str(strings['salary_only'])
-        self.query_one('#vac-more-btn', Button).label = str(strings['load_more'])
-        self.query_one('#vac-track-btn', Button).label = str(strings['track_btn'])
-        self.query_one('#vac-open-btn', Button).label = str(strings['open_btn'])
-        self.query_one('#apps-open-btn', Button).label = str(strings['open_btn'])
-        self.query_one('#apps-login-btn', Button).label = str(strings['login_btn'])
-        self.query_one('#apps-logout-btn', Button).label = str(strings['logout_btn'])
+        for btn_id, key in (
+            ('#match-run-btn', 'match_btn'),
+            ('#mf-place-all', 'all_places'),
+            ('#mf-place-kz', 'kz'),
+            ('#mf-place-remote', 'remote'),
+            ('#mf-level-junior', 'junior'),
+            ('#jf-junior', 'juniors_only'),
+            ('#jf-1-3', 'plus_1_3'),
+            ('#jf-telegram', 'telegram_btn'),
+            ('#vf-place-all', 'all_places'),
+            ('#vf-place-kz', 'kz'),
+            ('#vf-place-remote', 'remote'),
+            ('#vf-level-junior', 'junior'),
+            ('#vf-salary-only', 'salary_only'),
+            ('#vf-saved-btn', 'saved_btn'),
+            ('#vac-more-btn', 'load_more'),
+            ('#vac-track-btn', 'track_btn'),
+            ('#vac-open-btn', 'open_btn'),
+            ('#apps-open-btn', 'open_btn'),
+            ('#apps-login-btn', 'login_btn'),
+            ('#apps-logout-btn', 'logout_btn'),
+        ):
+            btn = self.query_one(btn_id, Button)
+            btn.label = str(strings[key])
+            btn.refresh(layout=True)
         self._update_match_vac_btn()
         self._update_match_done_btn()
         self._sync_apps_auth_ui()
@@ -771,12 +866,18 @@ class CareerFlowApp(App[None]):
             ('rejected', 'apps_rejected'),
             ('no_response', 'apps_no_response'),
         ):
-            self.query_one(f'#af-{suffix}', Button).label = str(strings[key])
+            af_btn = self.query_one(f'#af-{suffix}', Button)
+            af_btn.label = str(strings[key])
+            af_btn.refresh(layout=True)
             if suffix != 'all':
-                self.query_one(f'#ast-{suffix}', Button).label = str(strings[key])
+                ast_btn = self.query_one(f'#ast-{suffix}', Button)
+                ast_btn.label = str(strings[key])
+                ast_btn.refresh(layout=True)
         self._update_vac_prof_pill()
         self._update_vac_source_pill()
+        self._update_vac_ready_pill()
         self._update_vac_sort_pill()
+        self._update_table_headers()
         self._render_update_banner()
 
     def _render_update_banner(self) -> None:
@@ -808,20 +909,30 @@ class CareerFlowApp(App[None]):
             self.query_one(f'#{pid}', Button).set_class(pid == vp, '-selected')
 
     def _init_tables(self) -> None:
-        prof_table = self.query_one('#market-prof-table', DataTable)
-        prof_table.add_columns('Profession', 'Open', 'Δ')
+        tables = tr(self._lang)['tables']
+        assert isinstance(tables, dict)
+        self.query_one('#market-prof-table', DataTable).add_columns(*tables['market_prof'])
+        self.query_one('#juniors-prof-table', DataTable).add_columns(*tables['juniors_prof'])
+        self.query_one('#vac-table', DataTable).add_columns(*tables['vac'])
+        self.query_one('#match-table', DataTable).add_columns(*tables['match'])
+        self.query_one('#apps-table', DataTable).add_columns(*tables['apps'])
 
-        j_table = self.query_one('#juniors-prof-table', DataTable)
-        j_table.add_columns('Profession', 'Jun', 'Open', 'Share')
-
-        v_table = self.query_one('#vac-table', DataTable)
-        v_table.add_columns('Title', 'Company', 'Fit', 'Place', 'Source')
-
-        m_table = self.query_one('#match-table', DataTable)
-        m_table.add_columns('#', 'Profession', 'Fit', 'Bar')
-
-        a_table = self.query_one('#apps-table', DataTable)
-        a_table.add_columns('Title', 'Company', 'Status', 'Updated')
+    def _update_table_headers(self) -> None:
+        tables = tr(self._lang)['tables']
+        assert isinstance(tables, dict)
+        for table_id, key in (
+            ('#market-prof-table', 'market_prof'),
+            ('#juniors-prof-table', 'juniors_prof'),
+            ('#vac-table', 'vac'),
+            ('#match-table', 'match'),
+            ('#apps-table', 'apps'),
+        ):
+            with contextlib.suppress(NoMatches):
+                tbl = self._base().query_one(table_id, DataTable)
+                labels = tables[key]
+                for col, label in zip(tbl.ordered_columns, labels, strict=False):
+                    col.label = Text(str(label))
+                tbl.refresh(layout=True)
 
     def _active_table(self) -> DataTable[Any]:
         pane = self.query_one('#switcher', ContentSwitcher).current
@@ -857,6 +968,8 @@ class CareerFlowApp(App[None]):
         if pane_id == 'pane-vacancies':
             if not self._saved_skills and self.client.is_authenticated and not self._profile_skills_checked:
                 self._load_profile_skills_for_match(auto_run_match=False)
+            if self.client.is_authenticated and not self._apps_loaded and not self._applied_map_checked:
+                self._prefetch_applied_map()
             if not self._vac_items and not skip_vac_autoload:
                 self._load_vacancies(reset=True)
         if pane_id == 'pane-match':
@@ -957,6 +1070,61 @@ class CareerFlowApp(App[None]):
         self._active_table().focus()
         self._load_vacancies(reset=True)
 
+    def action_toggle_ready_only(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
+            return
+        if not self._vac_ready_only and not self._saved_skills:
+            self.notify(str(tr(self._lang)['ready_no_skills']), severity='warning')
+            return
+        self._vac_ready_only = not self._vac_ready_only
+        self._update_vac_ready_pill()
+        self._active_table().focus()
+        self._render_vacancies_table()
+
+    def action_pick_saved_search(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
+            return
+        searches = load_searches()
+
+        def _apply_choice(choice: str | None) -> None:
+            if choice is None or choice not in searches:
+                return
+            self._apply_saved_search(choice, searches[choice])
+
+        self.push_screen(SavedSearchPickerScreen(searches, lang=self._lang), callback=_apply_choice)
+
+    def _apply_saved_search(self, name: str, spec: dict[str, Any]) -> None:
+        self._vac_profession = str(spec['profession']) if spec.get('profession') else None
+        self._vac_place = str(spec.get('place') or '')
+        self._vac_level = str(spec.get('level') or '')
+        self._vac_source = str(spec.get('source') or '')
+        self._vac_salary_only = bool(spec.get('salary_only'))
+        self._vac_query = str(spec.get('query') or '')
+        if spec.get('skills'):
+            self._saved_skills = [s.strip() for s in str(spec['skills']).replace(';', ',').split(',') if s.strip()]
+        m_max = spec.get('missing_max')
+        self._vac_ready_only = bool(m_max is not None and int(m_max) <= 1 and self._saved_skills)
+        sort_raw = str(spec.get('sort') or ('match' if spec.get('fit') else 'date'))
+        self._vac_sort = 'match' if sort_raw in {'fit', 'match'} else (sort_raw if sort_raw in VAC_SORTS else 'date')
+
+        with contextlib.suppress(NoMatches):
+            self.query_one('#vac-search', Input).value = self._vac_query
+            vp = {'country': 'vf-place-kz', 'remote': 'vf-place-remote'}.get(self._vac_place, 'vf-place-all')
+            for pid in ('vf-place-all', 'vf-place-kz', 'vf-place-remote'):
+                self.query_one(f'#{pid}', Button).set_class(pid == vp, '-selected')
+            self.query_one('#vf-level-junior', Button).set_class(self._vac_level == 'junior', '-selected')
+            self.query_one('#vf-salary-only', Button).set_class(self._vac_salary_only, '-selected')
+        self._update_vac_prof_pill()
+        self._update_vac_source_pill()
+        self._update_vac_ready_pill()
+        self._update_vac_sort_pill()
+        self.notify(str(tr(self._lang)['saved_loaded_notify']).format(name=name))
+        self._load_vacancies(reset=True)
+
     def _open_profession_picker(self) -> None:
         def _apply_choice(choice: str | None) -> None:
             if choice is None:
@@ -1038,6 +1206,8 @@ class CareerFlowApp(App[None]):
         clear_token(self.client.base_url)
         self.client.set_token(None)
         self._apps_loaded = False
+        self._applied_map = {}
+        self._applied_map_checked = False
         self._apps_items = []
         self._apps_summary = {}
         self._apps_selected = None
@@ -1425,6 +1595,14 @@ class CareerFlowApp(App[None]):
             btn.remove_class('-selected')
         btn.refresh(layout=True)
 
+    def _update_vac_ready_pill(self) -> None:
+        strings = tr(self._lang)
+        with contextlib.suppress(NoMatches):
+            btn = self._base().query_one('#vf-ready-only', Button)
+            btn.label = str(strings['ready_only_short'] if self._narrow else strings['ready_only'])
+            btn.set_class(self._vac_ready_only, '-selected')
+            btn.refresh(layout=True)
+
     def _update_vac_sort_pill(self) -> None:
         strings = tr(self._lang)
         key = {'date': 'sort_date', 'salary': 'sort_salary', 'match': 'sort_match'}[self._vac_sort]
@@ -1469,8 +1647,14 @@ class CareerFlowApp(App[None]):
         table.clear()
         indexed: list[tuple[int, dict[str, Any]]] = list(enumerate(self._vac_items))
 
+        if self._vac_ready_only and self._saved_skills:
+            indexed = [
+                pair for pair in indexed
+                if (fit := compute_fit(pair[1].get('skills'), self._saved_skills)).total > 0 and len(fit.missing) <= 1
+            ]
+
         if self._vac_sort == 'salary':
-            indexed.sort(key=lambda pair: _salary_sort_key(pair[1]), reverse=True)
+            indexed.sort(key=lambda pair: salary_sort_key(pair[1]), reverse=True)
         elif self._vac_sort == 'match':
             indexed.sort(
                 key=lambda pair: fit_sort_key(compute_fit(pair[1].get('skills'), self._saved_skills)),
@@ -1479,7 +1663,7 @@ class CareerFlowApp(App[None]):
 
         # Compute column widths dynamically from terminal size so Fit, Place & Source stay visible at 100x32!
         avail = max(40, int(self.size.width * 0.56) - 6)
-        fit_w, place_w, src_w = 5, 6, 11
+        fit_w, place_w, src_w = 5, 6 if self._narrow else 9, 11
         rest = max(18, avail - fit_w - place_w - src_w - 10)
         title_w = max(12, int(rest * 0.66))
         comp_w = max(8, rest - title_w)
@@ -1490,10 +1674,19 @@ class CareerFlowApp(App[None]):
             raw_comp = str(item.get('company') or '—')
             title = raw_title if len(raw_title) <= title_w else raw_title[:title_w - 1] + '…'
             comp = raw_comp if len(raw_comp) <= comp_w else raw_comp[:comp_w - 1] + '…'
-            place = 'KZ' if item.get('location_country') == 'KZ' else 'Rem' if self._narrow else 'Remote'
+            raw_place = format_vacancy_place(item)
+            if self._narrow:
+                place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place)
+            else:
+                place = raw_place
             src = source_name(item.get('source'))
+            prefix = ''
+            if applied_status_for(item, self._applied_map):
+                prefix += '✓ '
             if item.get('salary_min') or item.get('salary_max'):
-                title = f'$ {title}'
+                prefix += '$ '
+            if prefix:
+                title = f'{prefix}{title}'
             if self._saved_skills:
                 fit = compute_fit(item.get('skills'), self._saved_skills)
                 if fit.total == 0:
@@ -1523,23 +1716,28 @@ class CareerFlowApp(App[None]):
         self._vac_selected = item
         out = Text()
         out.append(str(item.get('title') or '') + '\n', style='bold #FAFAFA')
+        place_label = format_vacancy_place(item)
+        if place_label == 'KZ':
+            place_label = 'Kazakhstan'
         meta = [
             item.get('company') or '',
             local_profession(str(item.get('profession') or ''), self._lang),
-            'Kazakhstan' if item.get('location_country') == 'KZ' else 'Remote',
+            place_label,
             item.get('seniority') or '',
         ]
-        out.append(' · '.join(p for p in meta if p) + '\n\n', style=TEXT_SOFT)
+        out.append(' · '.join(p for p in meta if p) + '\n', style=TEXT_SOFT)
+        app_status = applied_status_for(item, self._applied_map)
+        if app_status:
+            st_style = STATUS_STYLES.get(app_status, TEXT_MUTED)
+            out.append('Tracked: ', style=TEXT_MUTED)
+            out.append(f'{fmt_app_status(app_status, self._lang)}\n', style=f'bold {st_style}')
+        out.append('\n')
 
-        sal_min, sal_max = item.get('salary_min'), item.get('salary_max')
-        cur = item.get('salary_currency') or ''
+        sal_compact = format_vacancy_salary(item)
         period = item.get('salary_period') or ''
-        if sal_min or sal_max:
-            lo = fmt_count(sal_min) if sal_min else ''
-            hi = fmt_count(sal_max) if sal_max else ''
-            span = f'{lo}–{hi}' if (lo and hi and lo != hi) else (lo or hi)
+        if sal_compact != '—':
             out.append('Salary: ', style=TEXT_MUTED)
-            out.append(f'{span} {cur} / {period}\n', style=f'bold {GREEN}')
+            out.append(sal_compact + (f' / {period}' if period else '') + '\n', style=f'bold {GREEN}')
 
         skills = item.get('skills') or []
         if skills:
@@ -1561,10 +1759,13 @@ class CareerFlowApp(App[None]):
             else:
                 out.append('  ' + ', '.join(skill_label(str(s)) for s in skills) + '\n', style=TEXT)
 
-        pub = str(item.get('published_at') or '')[:10]
+        pub = str(item.get('published_at') or '')
         out.append(f'\nSource: {source_name(item.get("source"))}', style=TEXT_SOFT)
         if pub:
-            out.append(f' · {fmt_short_day(pub, self._lang)}', style=TEXT_MUTED)
+            age = format_vacancy_age(pub, self._lang)
+            day = fmt_short_day(pub[:10], self._lang)
+            age_part = f' ({age})' if age != '—' else ''
+            out.append(f' · {day}{age_part}', style=TEXT_MUTED)
         url = str(item.get('url') or '')
         if url:
             out.append('\nURL: ', style=TEXT_MUTED)
@@ -1943,8 +2144,22 @@ class CareerFlowApp(App[None]):
             self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
         self._apps_loaded = False
+        self._applied_map.update(build_applied_map([saved, {**item, 'status': saved.get('status') or 'applied'}]))
+        if self._vac_items:
+            self._render_vacancies_table()
         msg = f"Added to applications: {saved.get('title')}" if created else f"Already tracked: {saved.get('title')}"
         self.notify(msg)
+
+    @work(exclusive=True, group='prefetch-apps')
+    async def _prefetch_applied_map(self) -> None:
+        self._applied_map_checked = True
+        if not self.client.is_authenticated:
+            return
+        with contextlib.suppress(ApiError):
+            data = await self.client.list_applications(fresh=False)
+            self._applied_map = build_applied_map(list(data.get('items') or []))
+            if self._vac_items:
+                self._render_vacancies_table()
 
     @work(exclusive=True, group='applications')
     async def _load_applications(self, *, fresh: bool = False) -> None:
@@ -1968,6 +2183,7 @@ class CareerFlowApp(App[None]):
         self._apps_loaded = True
         self._apps_items = list(data.get('items') or [])
         self._apps_summary = dict(data.get('summary') or {})
+        self._applied_map = build_applied_map(self._apps_items)
         self._render_applications()
 
     def _render_applications(self) -> None:
@@ -2121,6 +2337,10 @@ class CareerFlowApp(App[None]):
             event.button.set_class(self._vac_salary_only, '-selected')
             self._active_table().focus()
             self._load_vacancies(reset=True)
+        elif bid == 'vf-ready-only':
+            self.action_toggle_ready_only()
+        elif bid == 'vf-saved-btn':
+            self.action_pick_saved_search()
         elif bid == 'vf-source-btn':
             self.action_cycle_source()
         elif bid == 'vf-sort-btn':

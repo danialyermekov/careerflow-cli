@@ -5,7 +5,7 @@ Screen {
 }
 
 /* ─── Full-screen pixel splash & help modal ────────────────────────── */
-SplashScreen, HelpScreen, ProfessionPickerScreen, LoginScreen {
+SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, LoginScreen {
     background: #0A0A0B 88%;
     align: center middle;
 }
@@ -328,6 +328,10 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, LoginScreen {
 
 #vf-sort-btn {
     min-width: 18;
+}
+
+.-narrow #vf-sort-btn {
+    min-width: 12;
 }
 
 .kpi-row {

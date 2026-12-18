@@ -43,6 +43,23 @@ TEXT: dict[str, dict[str, object]] = {
         },
         'sort_date': 'Sort: Date', 'sort_salary': 'Sort: Salary', 'sort_match': 'Sort: Match',
         'source_all': 'Source: All (s)', 'source_btn': 'Source: {src} (s)',
+        'ready_only': 'Ready ≤1 (f)', 'ready_only_short': '≤1 (f)',
+        'ready_no_skills': 'Add skills on Match tab or via `careerflow config --skills` first.',
+        'saved_btn': 'Saved (S)',
+        'saved_picker_title': 'LOAD SAVED VACANCY SEARCH',
+        'saved_picker_empty': 'No saved searches yet. Save one with: careerflow search save da-kz --profession da --place kz',
+        'saved_loaded_notify': 'Loaded saved search: {name}',
+        'picker_hint': 'Enter: select · ↑/↓: move · Esc: cancel',
+        'help_close_hint': 'Esc / ? to close',
+        'tables': {
+            'market_prof': ('Profession', 'Open', 'Δ'),
+            'juniors_prof': ('Profession', 'Jun', 'Open', 'Share'),
+            'vac': ('Title', 'Company', 'Fit', 'Place', 'Source'),
+            'match': ('#', 'Profession', 'Fit', 'Bar'),
+            'apps': ('Title', 'Company', 'Status', 'Updated'),
+            'picker': ('Profession', 'Open'),
+            'saved_picker': ('Name', 'Filters'),
+        },
         'prof_placeholder': 'Filter professions... (Esc to leave)',
         'vac_placeholder': 'Search vacancies via server... (Enter / Esc)',
         'match_placeholder': 'Your skills, comma-separated... (Esc to leave)',
@@ -93,15 +110,17 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Open vacancies for selected role (Match/Market/Juniors)\n'
             '  p                 Filter vacancies by profession (on Vacancies)\n'
             '  s                 Cycle vacancy source filter (on Vacancies)\n'
+            '  f                 Toggle ready vacancies (<=1 missing skill, on Vacancies)\n'
+            '  S                 Load a saved vacancy search (on Vacancies)\n'
             '  a                 Add selected vacancy to Applications (on Vacancies)\n'
             '  d / D             Mark next plan step done / undo (on Match, signed in)\n'
             '  u                 Sign in to CareerFlow account (or open Apps)\n'
             '  e / t             1-3 yrs toggle / Telegram digest (on Juniors)\n'
             '  l / r / ? / q     Language / Refresh / Help / Quit\n\n'
             'CLI commands:\n'
-            '  careerflow login | logout | whoami | telegram\n'
-            '  careerflow applications | apply | history | roadmap | ask\n'
-            '  careerflow market | juniors | vacancies | match | courses'
+            '  careerflow digest | compare | skills | salaries | companies\n'
+            '  careerflow vacancies | search | new | open | apply | applications\n'
+            '  careerflow market | juniors | match | roadmap | courses | login'
         ),
         'months': ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'),
         'cli': {
@@ -322,6 +341,23 @@ TEXT: dict[str, dict[str, object]] = {
         },
         'sort_date': 'Сорт.: Дата', 'sort_salary': 'Сорт.: Зарплата', 'sort_match': 'Сорт.: Навыки',
         'source_all': 'Источник: Все (s)', 'source_btn': 'Источник: {src} (s)',
+        'ready_only': 'Подходят ≤1 (f)', 'ready_only_short': '≤1 (f)',
+        'ready_no_skills': 'Сначала укажи навыки на вкладке Подбор или через `careerflow config --skills`.',
+        'saved_btn': 'Поиски (S)',
+        'saved_picker_title': 'ЗАГРУЗИТЬ СОХРАНЁННЫЙ ПОИСК',
+        'saved_picker_empty': 'Сохранённых поисков пока нет. Сохрани через: careerflow search save da-kz --profession da --place kz',
+        'saved_loaded_notify': 'Загружен поиск: {name}',
+        'picker_hint': 'Enter: выбрать · ↑/↓: перемещение · Esc: отмена',
+        'help_close_hint': 'Esc / ? — закрыть',
+        'tables': {
+            'market_prof': ('Профессия', 'Откр.', 'Δ'),
+            'juniors_prof': ('Профессия', 'Джун', 'Откр.', 'Доля'),
+            'vac': ('Вакансия', 'Компания', 'Совп.', 'Место', 'Источник'),
+            'match': ('#', 'Профессия', 'Совп.', 'Шкала'),
+            'apps': ('Вакансия', 'Компания', 'Статус', 'Обновлено'),
+            'picker': ('Профессия', 'Откр.'),
+            'saved_picker': ('Имя', 'Фильтры'),
+        },
         'prof_placeholder': 'Фильтр профессий... (Esc — назад)',
         'vac_placeholder': 'Поиск по вакансиям на сервере... (Enter / Esc)',
         'match_placeholder': 'Ваши навыки через запятую... (Esc — назад)',
@@ -372,15 +408,17 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Вакансии по выбранной профессии (Подбор/Рынок/Джуниоры)\n'
             '  p                 Выбрать профессию для фильтра (на вкладке Вакансии)\n'
             '  s                 Переключить источник вакансий (на вкладке Вакансии)\n'
+            '  f                 Только подходящие (<=1 пробел, на вкладке Вакансии)\n'
+            '  S                 Загрузить сохранённый поиск (на вкладке Вакансии)\n'
             '  a                 Добавить выбранную вакансию в отклики (Вакансии)\n'
             '  d / D             Отметить следующий шаг плана / отменить (Подбор, после входа)\n'
             '  u                 Войти в аккаунт CareerFlow (или открыть Отклики)\n'
             '  e / t             Опыт 1-3 года / Telegram-дайджест (Джуниоры)\n'
             '  l / r / ? / q     Язык / Обновить / Справка / Выход\n\n'
             'Команды CLI:\n'
-            '  careerflow login | logout | whoami | telegram\n'
-            '  careerflow applications | apply | history | roadmap | ask\n'
-            '  careerflow market | juniors | vacancies | match | courses'
+            '  careerflow digest | compare | skills | salaries | companies\n'
+            '  careerflow vacancies | search | new | open | apply | applications\n'
+            '  careerflow market | juniors | match | roadmap | courses | login'
         ),
         'months': ('янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'),
         'cli': {
@@ -601,6 +639,23 @@ TEXT: dict[str, dict[str, object]] = {
         },
         'sort_date': 'Сұр.: Күні', 'sort_salary': 'Сұр.: Жалақы', 'sort_match': 'Сұр.: Дағды',
         'source_all': 'Дереккөз: Барлығы (s)', 'source_btn': 'Дереккөз: {src} (s)',
+        'ready_only': 'Қолайлы ≤1 (f)', 'ready_only_short': '≤1 (f)',
+        'ready_no_skills': 'Алдымен Іріктеу бөлімінде немесе `careerflow config --skills` арқылы дағды қосыңыз.',
+        'saved_btn': 'Іздеулер (S)',
+        'saved_picker_title': 'САҚТАЛҒАН ІЗДЕУДІ ЖҮКТЕУ',
+        'saved_picker_empty': 'Сақталған іздеулер жоқ. Мысалы: careerflow search save da-kz --profession da --place kz',
+        'saved_loaded_notify': 'Іздеу жүктелді: {name}',
+        'picker_hint': 'Enter: таңдау · ↑/↓: жылжу · Esc: бас тарту',
+        'help_close_hint': 'Esc / ? — жабу',
+        'tables': {
+            'market_prof': ('Мамандық', 'Ашық', 'Δ'),
+            'juniors_prof': ('Мамандық', 'Джун', 'Ашық', 'Үлес'),
+            'vac': ('Бос орын', 'Компания', 'Сәйк.', 'Орын', 'Дереккөз'),
+            'match': ('#', 'Мамандық', 'Сәйк.', 'Шкала'),
+            'apps': ('Бос орын', 'Компания', 'Күйі', 'Жаңартылды'),
+            'picker': ('Мамандық', 'Ашық'),
+            'saved_picker': ('Атауы', 'Сүзгілер'),
+        },
         'prof_placeholder': 'Мамандық іздеу... (Esc — артқа)',
         'vac_placeholder': 'Серверден бос орын іздеу... (Enter / Esc)',
         'match_placeholder': 'Дағдыларыңызды үтірмен жазыңыз... (Esc — артқа)',
@@ -651,15 +706,17 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Таңдалған мамандықтың бос орындары (Іріктеу/Нарық)\n'
             '  p                 Мамандық бойынша сүзу (Бос орындар)\n'
             '  s                 Дереккөз сүзгісін ауыстыру (Бос орындар)\n'
+            '  f                 Тек қолайлы (<=1 кемшілік, Бос орындар)\n'
+            '  S                 Сақталған іздеуді жүктеу (Бос орындар)\n'
             '  a                 Бос орынды өтінімдерге қосу (Бос орындар)\n'
             '  d / D             Келесі қадамды белгілеу / қайтару (Іріктеу, кірген соң)\n'
             '  u                 CareerFlow аккаунтына кіру (немесе Өтінімдер)\n'
             '  e / t             1-3 жыл тәжірибе / Telegram дайджесті (Джуниорлар)\n'
             '  l / r / ? / q     Тіл / Жаңарту / Анықтама / Шығу\n\n'
             'CLI командалары:\n'
-            '  careerflow login | logout | whoami | telegram\n'
-            '  careerflow applications | apply | history | roadmap | ask\n'
-            '  careerflow market | juniors | vacancies | match | courses'
+            '  careerflow digest | compare | skills | salaries | companies\n'
+            '  careerflow vacancies | search | new | open | apply | applications\n'
+            '  careerflow market | juniors | match | roadmap | courses | login'
         ),
         'months': ('қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'),
         'cli': {
