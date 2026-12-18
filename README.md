@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif?v=3" width="960" alt="CareerFlow CLI: terminal commands and interactive TUI dashboard for market trends, junior roles, vacancies and ordered learning plan">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif?v=4" width="960" alt="CareerFlow CLI: vacancy search with profile fit, saved searches, market analytics (compare/skills/salaries) and interactive TUI">
 </p>
 
 ## Install
@@ -94,11 +94,92 @@ Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Termin
 |---|---|
 | **1 Market** | open vacancies today, the daily trend, top skills, sources and salaries, filterable by profession, place and level |
 | **2 Juniors** | roles open to people without experience, where entry is easier, junior skills, salaries and employers |
-| **3 Vacancies** | every open posting with salary, skills and a link to the original; add one to your tracker with `a` |
+| **3 Vacancies** | server-side search (`/`), source filter (`s`), salary filter, profile **Fit** column, and quick tracking (`a`) |
 | **4 Match** | type your skills and see the 20 professions ranked by fit with an ordered learning plan (next step, free course, `+N vacancies`, hours and ready-vacancies summary); press `d` to mark a step done when signed in |
 | **5 Applications** | your tracked applications and their status (after `careerflow login`) |
 
 The numbers are the same as on careerflow.live: postings open to candidates in Kazakhstan, on-site or remote, from hh.kz, freehire.me, Himalayas and Remote OK.
+
+## Vacancy search & profile fit
+
+Search and filter postings on the server (`-q`, `--source`, `--salary-only`, `--place`, `--level`, `--limit` up to 200 with automatic pagination), compare every posting against your skills (`--skills`, account profile, or `config.toml`), and open any numbered row directly in your browser:
+
+```bash
+careerflow vacancies -q "golang" --source hh --salary-only
+careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1 --limit 20
+careerflow open 1                       # open posting #1 from the last listing
+```
+
+Example output (`--fit --missing-max 1`):
+
+```text
+┌───┬──────────────────────────┬─────────────────────────────┬────────┬─────┬──────────────┬─────────────┐
+│ # │ Title                    │ Company                     │ Place  │ Fit │ Missing      │ Source      │
+├───┼──────────────────────────┼─────────────────────────────┼────────┼─────┼──────────────┼─────────────┤
+│ 1 │ Data Analyst             │ Freedom Finance Global PLC  │ KZ     │ 2/2 │ —            │ hh.kz       │
+│ 2 │ Middle Data Analyst      │ —                           │ KZ     │ 3/4 │ Machine learning │ freehire.me │
+│ 3 │ Senior Data Analyst      │ Народный банк Казахстана    │ KZ     │ 2/3 │ Requirements │ hh.kz       │
+└───┴──────────────────────────┴─────────────────────────────┴────────┴─────┴──────────────┴─────────────┘
+Most often missing in these vacancies: Machine learning (1), Requirements (1)
+Open in browser: careerflow open <N>
+```
+
+## Saved searches & "what's new"
+
+Save any combination of vacancy filters under a name, then check only newly appeared postings since your last run (seen IDs are cached locally up to 2000 per search). Poll saved searches with `--watch` (minimum 60s) and optional OS desktop notifications (`--notify`):
+
+```bash
+careerflow search save da-kz --profession da --place kz --salary-only --fit --missing-max 1
+careerflow search list
+careerflow new da-kz                    # only postings not seen on previous runs
+careerflow new                          # check all saved searches
+careerflow new da-kz --watch 300 --notify
+careerflow search rm da-kz
+```
+
+Example output:
+
+```text
+Saved search da-kz · Data Analyst · KZ · salary · fit · missing<=1
+New vacancies for "da-kz" (3)
+  #1  Middle Data Analyst · ATI Projects · KZ · hh.kz
+  ...
+Open in browser: careerflow open <N>
+```
+
+## Market analytics
+
+Compare professions side by side, inspect top skills across the market or one role, and check salary percentiles per currency. All analytics commands support `--json` and `--csv`:
+
+```bash
+careerflow compare da ds de             # side-by-side: open, new (7d), juniors, median salary, top 5 skills
+careerflow skills                       # top skills across Kazakhstan's IT market
+careerflow skills ml --limit 10 --csv
+careerflow salaries ml                  # p25, median, p75 separated by currency
+```
+
+Example output (`careerflow compare da ds de` & `careerflow salaries ml`):
+
+```text
+┌────────────────────┬───────────────────┬──────────────────┬───────────────────┐
+│ Metric             │ Data Analyst      │ Data Scientist   │ Data Engineer     │
+├────────────────────┼───────────────────┼──────────────────┼───────────────────┤
+│ Open vacancies     │ 86                │ 40               │ 117               │
+│ KZ / Remote        │ 37 / 49           │ 13 / 27          │ 19 / 98           │
+│ New (7d)           │ +31               │ +11              │ +22               │
+│ Junior share       │ 9% (8)            │ 8% (3)           │ 3% (4)            │
+│ Median salary / mo │ 800 000 KZT (n=7) │ too few (n=5)    │ too few (n=4)     │
+│ Top 5 skills       │ SQL, Python, ...  │ Python, ML, ...  │ SQL, ETL, ...     │
+└────────────────────┴───────────────────┴──────────────────┴───────────────────┘
+
+Machine Learning Engineer · 26 of 227 postings state a salary (11%)
+┌─────────────┬─────────┬─────────────┬─────────┬──────────────┐
+│ Currency    │     p25 │      Median │     p75 │ Postings (n) │
+├─────────────┼─────────┼─────────────┼─────────┼──────────────┤
+│ USD / month │   4 740 │  12 646 USD │  14 400 │           14 │
+│ KZT / month │ 537 500 │ 700 000 KZT │ 912 500 │            8 │
+└─────────────┴─────────┴─────────────┴─────────┴──────────────┘
+```
 
 ## Learning plan
 
@@ -124,15 +205,19 @@ Every view is also a plain command for scripts, with `--json` or `--csv` where i
 ```bash
 careerflow market                       # snapshot, trend and top skills
 careerflow market "data analyst" --place kz
+careerflow compare da ds de --json      # side-by-side profession comparison (--json / --csv)
+careerflow skills ml --limit 10         # top skills bar chart (--json / --csv)
+careerflow salaries ml --csv            # salary spread by currency (--json / --csv)
 careerflow juniors --experience 1-3 --json
 careerflow professions                  # the 20 professions with live counts and aliases
 careerflow profession da                # one profession: demand, salaries, skills
-careerflow vacancies --profession qa --place kz --salary-only --limit 15
-careerflow vacancies --level junior --csv > junior_jobs.csv
-careerflow vacancies --profession ml --watch 300
+careerflow vacancies -q "golang" --source hh --salary-only --limit 100
+careerflow vacancies --profession da --skills "python, sql" --fit --missing-max 1
+careerflow open 1                       # open posting #1 from last listing
+careerflow search save da-kz --profession da --place kz
+careerflow new da-kz --watch 300 --notify
 careerflow match "python, sql, power bi" --save
 careerflow courses "power bi" --free
-careerflow learn                        # SQL and Python practice in the browser
 careerflow config --lang ru --place kz
 ```
 
@@ -169,6 +254,7 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `Enter` | pick a profession or run the match |
 | `Esc` | back to the table, close a dialog |
 | `p` | profession picker (Vacancies) |
+| `s` | cycle source filter: All / hh.kz / freehire.me / Himalayas / Remote OK (Vacancies) |
 | `v` | vacancies for the selected profession |
 | `a` | add the vacancy to your applications |
 | `d` / `D` | mark next learning-plan step done / undo (Match, signed in) |
@@ -183,7 +269,7 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 
 ## Privacy
 
-- Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills. The daily PyPI update check caches the latest release version in `update_check.json` in the same folder.
+- Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills. Local caches (`update_check.json`, `last_vacancies.json`, `searches.json`, `seen_vacancies.json`) live in the same folder.
 - The sign-in token is kept in the OS keyring, with an owner-only `credentials.json` fallback. `careerflow logout` revokes it on the server.
 - AI keys are read from the environment only and never written to disk.
 - Without signing in, the CLI only reads public market data.
