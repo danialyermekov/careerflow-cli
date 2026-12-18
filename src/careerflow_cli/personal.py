@@ -20,7 +20,14 @@ from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.auth_store import clear_token, save_token
 from careerflow_cli.charts import AMBER, GREEN, RED, TEXT_MUTED, skill_label
 from careerflow_cli.config import UserConfig
-from careerflow_cli.i18n import fmt_short_day
+from careerflow_cli.i18n import (
+    fmt_app_status,
+    fmt_course_price,
+    fmt_short_day,
+    fmt_vacancies_gain,
+    tr,
+    tr_cli,
+)
 from careerflow_cli.professions import local_profession, resolve_profession
 
 APPLICATION_STATUSES = ('applied', 'interview', 'offer', 'rejected', 'no_response')
@@ -56,7 +63,8 @@ def resolve_llm_env(provider_arg: str | None) -> tuple[str, str] | None:
     return None
 
 
-def _match_id_prefix(items: list[dict[str, Any]], query: str) -> dict[str, Any]:
+def _match_id_prefix(items: list[dict[str, Any]], query: str, lang: str = 'en') -> dict[str, Any]:
+    cli = tr_cli(lang)
     needle = query.strip().lower()
     exact = [item for item in items if str(item.get('id', '')).lower() == needle]
     if exact:
@@ -65,8 +73,8 @@ def _match_id_prefix(items: list[dict[str, Any]], query: str) -> dict[str, Any]:
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
-        raise ValueError(f'ID prefix "{query}" matches multiple entries; provide more characters.')
-    raise ValueError(f'No entry matches ID "{query}".')
+        raise ValueError(cli['id_ambiguous'].format(query=query))
+    raise ValueError(cli['id_not_found'].format(query=query))
 
 
 def _find_roadmap_key(roadmap: dict[str, Any], skill_query: str) -> str | None:
@@ -175,12 +183,18 @@ async def run_logout(console: Console, client: CareerFlowClient) -> int:
     return 0
 
 
-async def run_whoami(args: argparse.Namespace, console: Console, client: CareerFlowClient) -> int:
+async def run_whoami(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    lang: str = 'en',
+) -> int:
+    cli = tr_cli(lang)
     if not client.is_authenticated:
         if args.as_json:
             print(json.dumps({'authenticated': False}, indent=2))
             return 1
-        console.print(f'[{TEXT_MUTED}]Not signed in.[/] Run [bold #FAFAFA]careerflow login[/] to connect your account.')
+        console.print(f"[{TEXT_MUTED}]{cli['whoami_not_signed_in']}[/] {cli['whoami_run_login']}")
         return 1
     acct = await client.account()
     tg: dict[str, Any] = {'linked': False, 'available': False}
@@ -192,12 +206,12 @@ async def run_whoami(args: argparse.Namespace, console: Console, client: CareerF
     if args.as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
-    tg_text = f'[bold {GREEN}]linked[/]' if tg.get('linked') else f'[{TEXT_MUTED}]not linked[/]'
+    tg_text = f"[bold {GREEN}]{cli['whoami_linked']}[/]" if tg.get('linked') else f"[{TEXT_MUTED}]{cli['whoami_not_linked']}[/]"
     console.print(
-        f"[bold #FAFAFA]{acct.get('display_name') or 'CareerFlow user'}[/]  "
+        f"[bold #FAFAFA]{acct.get('display_name') or cli['default_user']}[/]  "
         f"[{TEXT_MUTED}]({str(acct.get('id', ''))[:8]})[/]\n"
-        f'  API:      {client.base_url}\n'
-        f'  Telegram: {tg_text}'
+        f"  {cli['whoami_api']}:      {client.base_url}\n"
+        f"  {cli['whoami_telegram']}: {tg_text}"
     )
     return 0
 
@@ -208,19 +222,20 @@ async def run_applications(
     client: CareerFlowClient,
     lang: str,
 ) -> int:
+    cli = tr_cli(lang)
     action = getattr(args, 'apps_action', None) or 'list'
     if action in {'update', 'delete'}:
         data = await client.list_applications(fresh=True)
         items = data.get('items') or []
         try:
-            target = _match_id_prefix(items, args.id)
+            target = _match_id_prefix(items, args.id, lang)
         except ValueError as error:
-            console.print(f'[bold {RED}]Error:[/] {error}')
+            console.print(f"[bold {RED}]{cli['error']}:[/] {error}")
             return 2
 
         if action == 'delete':
             await client.delete_application(target['id'])
-            console.print(f"[bold {GREEN}]Deleted[/] {target.get('title')} ({target['id'][:8]}).")
+            console.print(f"[bold {GREEN}]{cli['apps_deleted']}[/] {target.get('title')} ({target['id'][:8]}).")
             return 0
 
         changes: dict[str, Any] = {}
@@ -231,15 +246,16 @@ async def run_applications(
         if args.note is not None:
             changes['note'] = args.note
         if not changes:
-            console.print(f'[bold {RED}]Error:[/] Specify at least one of --status, --reason, or --note.')
+            console.print(f"[bold {RED}]{cli['error']}:[/] {cli['apps_update_empty']}")
             return 2
         updated = await client.update_application(target['id'], changes)
         if args.as_json:
             print(json.dumps(updated, ensure_ascii=False, indent=2))
             return 0
+        raw_status = str(updated.get('status') or '')
         console.print(
-            f"[bold {GREEN}]Updated[/] {updated.get('title')} -> "
-            f"[{STATUS_STYLES.get(updated.get('status', ''), '#FAFAFA')}]{updated.get('status')}[/]"
+            f"[bold {GREEN}]{cli['apps_updated']}[/] {updated.get('title')} -> "
+            f"[{STATUS_STYLES.get(raw_status, '#FAFAFA')}]{fmt_app_status(raw_status, lang)}[/]"
             + (f" ({updated['note']})" if updated.get('note') else '')
         )
         return 0
@@ -258,21 +274,22 @@ async def run_applications(
     ans = summary.get('answer_rate')
     ans_str = f'{round(float(ans) * 100)}%' if isinstance(ans, (int, float)) else '—'
     console.print(
-        f'[bold #FAFAFA]Applications[/] · total: [bold]{total}[/] · '
-        f"interviews: [bold #3B82F6]{reached.get('interview', 0)}[/] · "
-        f"offers: [bold {GREEN}]{reached.get('offer', 0)}[/] · answer rate: {ans_str}"
+        f"[bold #FAFAFA]{cli['apps_header']}[/] · {cli['apps_total_lbl']}: [bold]{total}[/] · "
+        f"{cli['apps_interviews_lbl']}: [bold #3B82F6]{reached.get('interview', 0)}[/] · "
+        f"{cli['apps_offers_lbl']}: [bold {GREEN}]{reached.get('offer', 0)}[/] · "
+        f"{cli['apps_answer_rate_lbl']}: {ans_str}"
     )
     if not items:
-        console.print(f'[{TEXT_MUTED}]No tracked applications yet. Add one with `careerflow apply <url>`.[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['apps_empty']}[/]")
         return 0
 
     tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
-    tbl.add_column('ID', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=38)
-    tbl.add_column('Company', max_width=22)
-    tbl.add_column('Status')
-    tbl.add_column('Note / Reason', max_width=32, style=TEXT_MUTED)
-    tbl.add_column('Updated', style=TEXT_MUTED)
+    tbl.add_column(cli['apps_col_id'], style=TEXT_MUTED)
+    tbl.add_column(cli['apps_col_title'], max_width=38)
+    tbl.add_column(cli['apps_col_company'], max_width=22)
+    tbl.add_column(cli['apps_col_status'])
+    tbl.add_column(cli['apps_col_note'], max_width=32, style=TEXT_MUTED)
+    tbl.add_column(cli['apps_col_updated'], style=TEXT_MUTED)
     for item in items:
         st = str(item.get('status') or '')
         title = str(item.get('title') or '')
@@ -283,7 +300,7 @@ async def run_applications(
             str(item.get('id', ''))[:8],
             title_cell,
             str(item.get('company') or '—'),
-            Text(st, style=STATUS_STYLES.get(st, '#FAFAFA')),
+            Text(fmt_app_status(st, lang), style=STATUS_STYLES.get(st, '#FAFAFA')),
             detail or '—',
             fmt_short_day(str(item.get('updated_at') or ''), lang) or '—',
         )
@@ -292,7 +309,7 @@ async def run_applications(
     missing = (summary.get('missing_in_rejections') or [])[:5]
     if missing:
         gaps = ', '.join(f"{skill_label(m['skill'])} ({m['rejections']})" for m in missing)
-        console.print(f'[{AMBER}]Missing skills in rejections:[/] {gaps}')
+        console.print(f"[{AMBER}]{cli['apps_missing_rejections']}[/] {gaps}")
     return 0
 
 
@@ -358,21 +375,22 @@ async def run_history(
     client: CareerFlowClient,
     lang: str,
 ) -> int:
+    cli = tr_cli(lang)
     data = await client.recommendation_history(limit=args.limit, fresh=True)
     items = data.get('items') or []
     if args.as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
     if not items:
-        console.print(f'[{TEXT_MUTED}]No saved recommendations yet. Run `careerflow match "python, sql"`.[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['history_empty']}[/]")
         return 0
-    tbl = Table(title='Saved recommendation history', border_style='#27272A', header_style='bold #A1A1AA')
-    tbl.add_column('ID', style=TEXT_MUTED)
-    tbl.add_column('Date', style=TEXT_MUTED)
-    tbl.add_column('Profession')
-    tbl.add_column('Score', justify='right')
-    tbl.add_column('Done', justify='right')
-    tbl.add_column('Skills', max_width=36, style=TEXT_MUTED)
+    tbl = Table(title=cli['history_title'], border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column(cli['history_col_id'], style=TEXT_MUTED)
+    tbl.add_column(cli['history_col_date'], style=TEXT_MUTED)
+    tbl.add_column(cli['history_col_profession'])
+    tbl.add_column(cli['history_col_score'], justify='right')
+    tbl.add_column(cli['history_col_done'], justify='right')
+    tbl.add_column(cli['history_col_skills'], max_width=36, style=TEXT_MUTED)
     for item in items:
         results = item.get('results') or {}
         prof = item.get('selectedProfession') or item.get('top_profession') or results.get('top_profession') or ''
@@ -398,17 +416,19 @@ async def run_roadmap(
     client: CareerFlowClient,
     lang: str,
 ) -> int:
+    strings = tr(lang)
+    cli = tr_cli(lang)
     history = await client.recommendation_history(limit=20, fresh=True)
     items = history.get('items') or []
     if not items:
-        console.print(f'[{TEXT_MUTED}]No saved recommendations yet. Run `careerflow match "python, sql"` first.[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['roadmap_empty']}[/]")
         return 1
 
     if args.session_id:
         try:
-            chosen = _match_id_prefix(items, args.session_id)
+            chosen = _match_id_prefix(items, args.session_id, lang)
         except ValueError as error:
-            console.print(f'[bold {RED}]Error:[/] {error}')
+            console.print(f"[bold {RED}]{cli['error']}:[/] {error}")
             return 2
         session_id = str(chosen['id'])
     else:
@@ -429,7 +449,10 @@ async def run_roadmap(
     for raw_skill in (args.done or []):
         key = _find_roadmap_key(roadmap, raw_skill)
         if not key:
-            console.print(f'[bold {RED}]Error:[/] Skill "{raw_skill}" is not in the {profession} roadmap.')
+            console.print(
+                f"[bold {RED}]{cli['error']}:[/] "
+                + cli['roadmap_skill_missing'].format(skill=raw_skill, profession=local_profession(str(profession), lang))
+            )
             return 2
         if key not in done_skills:
             done_skills.append(key)
@@ -437,7 +460,10 @@ async def run_roadmap(
     for raw_skill in (args.undone or []):
         key = _find_roadmap_key(roadmap, raw_skill)
         if not key:
-            console.print(f'[bold {RED}]Error:[/] Skill "{raw_skill}" is not in the {profession} roadmap.')
+            console.print(
+                f"[bold {RED}]{cli['error']}:[/] "
+                + cli['roadmap_skill_missing'].format(skill=raw_skill, profession=local_profession(str(profession), lang))
+            )
             return 2
         if key in done_skills:
             done_skills.remove(key)
@@ -496,43 +522,54 @@ async def run_roadmap(
     lines: list[str] = [
         (
             f'[bold #FAFAFA]{local_profession(str(profession), lang)}[/]  ·  '
-            f'[bold {GREEN}]{done_count}/{total_steps}[/] completed  '
-            f'[{TEXT_MUTED}](session {session_id[:8]})[/]'
+            f"[bold {GREEN}]{done_count}/{total_steps}[/] {cli['roadmap_completed']}  "
+            f"[{TEXT_MUTED}]({cli['roadmap_session']} {session_id[:8]})[/]"
         )
     ]
     if path and path.get('steps'):
         hours = sum(int(step['path'].get('hours') or 0) for step in open_steps if step['path'])
         after = path['steps'][-1].get('ready_after')
         lines.append(
-            f'[{TEXT_MUTED}]You could apply to[/] {path.get("ready_before", 0)} [{TEXT_MUTED}]of[/] {path.get("total", 0)} '
-            f'[{TEXT_MUTED}]vacancies now, to[/] {after} [{TEXT_MUTED}]after the whole plan · ≈ {hours} h of study left[/]'
+            cli['roadmap_summary'].format(
+                muted=TEXT_MUTED,
+                before=path.get('ready_before', 0),
+                total=path.get('total', 0),
+                after=after,
+                hours=hours,
+            )
         )
     elif path is None:
-        lines.append(f'[{TEXT_MUTED}]The order could not be counted right now, so steps follow the skill groups.[/]')
+        lines.append(f"[{TEXT_MUTED}]{cli['roadmap_fallback']}[/]")
     if impact and impact.get('ready_vacancies_after') is not None:
         before, after = impact.get('ready_vacancies_before'), impact['ready_vacancies_after']
-        lines.append(f'[bold {GREEN}]With what you marked: {after} vacancies you could apply to, instead of {before}.[/]')
+        lines.append(f"[bold {GREEN}]{cli['roadmap_impact'].format(before=before, after=after)}[/]")
     if weekly and dates:
-        lines.append(f'[{TEXT_MUTED}]At {weekly} h a week the plan ends around[/] {fmt_short_day(dates[open_steps[-1]["key"]], lang)}')
+        lines.append(
+            cli['roadmap_pace_end'].format(
+                muted=TEXT_MUTED,
+                weekly=weekly,
+                day=fmt_short_day(dates[open_steps[-1]['key']], lang),
+            )
+        )
 
     def meta(step: dict[str, Any]) -> str:
         parts = []
         info = step['path'] or {}
         if info.get('gain'):
-            parts.append(f'+{info["gain"]} vacancies')
+            parts.append(fmt_vacancies_gain(int(info['gain']), lang))
         elif info.get('share'):
-            parts.append(f'asked in {round(info["share"] * 100)}%')
+            parts.append(str(strings['plan_asked_in']).format(pct=round(info['share'] * 100)))
         if info.get('unlocks'):
-            parts.append(f'the only missing skill in {info["unlocks"]}')
+            parts.append(cli['roadmap_only_missing'].format(n=info['unlocks']))
         if info.get('hours'):
-            parts.append(f'≈ {info["hours"]} h')
+            parts.append(str(strings['plan_hours']).format(h=info['hours']))
         if step['key'] in dates:
-            parts.append(f'by {fmt_short_day(dates[step["key"]], lang)}')
+            parts.append(str(strings['plan_by_date']).format(day=fmt_short_day(dates[step['key']], lang)))
         return f'  [{TEXT_MUTED}]{" · ".join(parts)}[/]' if parts else ''
 
     if open_steps:
         first = open_steps[0]
-        lines.append(f'\n[bold {GREEN}]NEXT STEP · 1 of {len(open_steps)}[/]')
+        lines.append(f"\n[bold {GREEN}]{str(strings['plan_next_step']).format(total=len(open_steps))}[/]")
         lines.append(f'  [bold #FAFAFA]{skill_label(first["skill"])}[/]{meta(first)}')
         course = main_course(first['info'])
         if course:
@@ -542,22 +579,29 @@ async def run_roadmap(
             link = f'[underline #A1A1AA link={url}]{title}[/]' if url else title
             lines.append(f'  [{TEXT_MUTED}]→[/] {link} [{TEXT_MUTED}]{platform_name}[/]')
         else:
-            lines.append(f'  [{TEXT_MUTED}]No free course yet: search the official documentation or free videos.[/]')
+            lines.append(f"  [{TEXT_MUTED}]{cli['roadmap_no_free_course']}[/]")
         if len(open_steps) > 1:
-            lines.append('\n[bold #A1A1AA]THEN[/]')
+            lines.append(f"\n[bold #A1A1AA]{strings['plan_then']}[/]")
             for number, step in enumerate(open_steps[1:], start=2):
                 lines.append(f'  [{TEXT_MUTED}]{number:>2}.[/] {skill_label(step["skill"])}{meta(step)}')
     elif total_steps:
-        lines.append(f'\n[bold {GREEN}]Every step is marked.[/] [{TEXT_MUTED}]See the vacancies: careerflow vacancies[/]')
+        lines.append(
+            f"\n[bold {GREEN}]{cli['roadmap_all_done_head']}[/] "
+            f"[{TEXT_MUTED}]{cli['roadmap_all_done_tail']}[/]"
+        )
     learned = [step for step in steps if step['key'] in done_set]
     if learned:
-        lines.append('\n[bold #A1A1AA]LEARNED[/]  ' + ', '.join(f'[{GREEN}]✓[/] {skill_label(step["skill"])}' for step in learned))
-    reminder = 'on' if progress.get('remindWeekly') else 'off'
-    lines.append(f'\n[{TEXT_MUTED}]Pace: {f"{weekly} h a week" if weekly else "not set"} · Monday Telegram reminder: {reminder}[/]')
+        lines.append(
+            f"\n[bold #A1A1AA]{strings['plan_learned']}[/]  "
+            + ', '.join(f'[{GREEN}]✓[/] {skill_label(step["skill"])}' for step in learned)
+        )
+    reminder = cli['roadmap_remind_on'] if progress.get('remindWeekly') else cli['roadmap_remind_off']
+    pace_str = cli['roadmap_pace_val'].format(weekly=weekly) if weekly else cli['roadmap_pace_unset']
+    lines.append(f"\n[{TEXT_MUTED}]{cli['roadmap_settings'].format(pace=pace_str, reminder=reminder)}[/]")
     lines.append(f'[{TEXT_MUTED}]careerflow roadmap --done <skill> | --undone <skill> | --pace 3|5|10|0 | --remind / --no-remind[/]')
-    console.print(Panel('\n'.join(lines), title='Learning plan', border_style='#27272A'))
+    console.print(Panel('\n'.join(lines), title=cli['roadmap_panel_title'], border_style='#27272A'))
     if remind:
-        console.print(f'[{TEXT_MUTED}]The reminder needs a linked chat: careerflow telegram link[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['roadmap_remind_hint']}[/]")
     return 0
 
 
@@ -615,9 +659,10 @@ async def run_courses(
     client: CareerFlowClient,
     lang: str,
 ) -> int:
+    cli = tr_cli(lang)
     skill = args.skill.strip()
     if not skill:
-        console.print(f'[bold {RED}]Error:[/] Provide a skill name, e.g. `careerflow courses "power bi"`.')
+        console.print(f"[bold {RED}]{cli['error']}:[/] {cli['courses_missing_skill']}")
         return 2
     filters = {'price': 'free'} if args.free else {}
     data = await client.filter_courses([skill], lang=lang, filters=filters)
@@ -627,18 +672,22 @@ async def run_courses(
         print(json.dumps({'skill': skill, 'courses': courses}, ensure_ascii=False, indent=2))
         return 0
     if not courses:
-        console.print(f'[{TEXT_MUTED}]No courses found for "{skill}".[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['courses_empty'].format(skill=skill)}[/]")
         return 0
-    tbl = Table(title=f'Courses for {skill_label(skill)}', border_style='#27272A', header_style='bold #A1A1AA')
-    tbl.add_column('Course', max_width=50)
-    tbl.add_column('Platform', max_width=18)
-    tbl.add_column('Price')
-    tbl.add_column('Rating', justify='right')
+    tbl = Table(
+        title=cli['courses_title'].format(skill=skill_label(skill)),
+        border_style='#27272A',
+        header_style='bold #A1A1AA',
+    )
+    tbl.add_column(cli['courses_col_course'], max_width=50)
+    tbl.add_column(cli['courses_col_platform'], max_width=18)
+    tbl.add_column(cli['courses_col_price'])
+    tbl.add_column(cli['courses_col_rating'], justify='right')
     for course in courses[:10]:
         title = str(course.get('title') or '')
         url = str(course.get('course_url') or '')
         cell = Text(title, style=f'link {url}') if url else Text(title)
-        price = str(course.get('price_type') or '—')
+        price = fmt_course_price(course.get('price_type'), lang)
         rating = f"{float(course['rating']):.1f}" if course.get('rating') else '—'
         tbl.add_row(cell, str(course.get('platform') or '—'), price, rating)
     console.print(tbl)
@@ -701,7 +750,9 @@ async def run_telegram(
     args: argparse.Namespace,
     console: Console,
     client: CareerFlowClient,
+    lang: str = 'en',
 ) -> int:
+    cli = tr_cli(lang)
     action = getattr(args, 'tg_action', None) or 'status'
     if action == 'link':
         data = await client.telegram_link_start()
@@ -711,7 +762,7 @@ async def run_telegram(
         url = str(data['url'])
         mins = max(1, int(data.get('expires_in', 900)) // 60)
         console.print(
-            f'Open this link and press [bold #FAFAFA]Start[/] in Telegram (expires in {mins} min):\n'
+            f"{cli['tg_link_prompt'].format(mins=mins)}\n"
             f'  [underline {GREEN} link={url}]{url}[/]'
         )
         if not args.no_browser:
@@ -724,7 +775,7 @@ async def run_telegram(
         if args.as_json:
             print(json.dumps({'linked': False}, indent=2))
             return 0
-        console.print(f'[bold {GREEN}]Unlinked[/] Telegram reminders from your account.')
+        console.print(cli['tg_unlinked'].format(green=GREEN))
         return 0
 
     data = await client.telegram_link_status(fresh=True)
@@ -732,10 +783,10 @@ async def run_telegram(
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
     if not data.get('available'):
-        console.print(f'[{TEXT_MUTED}]Telegram reminders bot is not configured on this server.[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['tg_not_configured']}[/]")
         return 0
     if data.get('linked'):
-        console.print(f'Telegram reminders: [bold {GREEN}]linked[/]. Run `careerflow telegram unlink` to disconnect.')
+        console.print(cli['tg_status_linked'].format(green=GREEN))
     else:
-        console.print(f'Telegram reminders: [{TEXT_MUTED}]not linked[/]. Run [bold #FAFAFA]careerflow telegram link[/] to connect.')
+        console.print(cli['tg_status_unlinked'].format(muted=TEXT_MUTED))
     return 0

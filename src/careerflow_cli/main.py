@@ -453,7 +453,7 @@ async def _run_subcommand(
         return await run_logout(console, client)
 
     if args.command == 'whoami':
-        return await run_whoami(args, console, client)
+        return await run_whoami(args, console, client, lang)
 
     if args.command in {'applications', 'apps'}:
         return await run_applications(args, console, client, lang)
@@ -474,7 +474,7 @@ async def _run_subcommand(
         return await run_ask(args, console, client, cfg, lang)
 
     if args.command == 'telegram':
-        return await run_telegram(args, console, client)
+        return await run_telegram(args, console, client, lang)
 
     if args.command == 'match':
         if args.skills is not None:
