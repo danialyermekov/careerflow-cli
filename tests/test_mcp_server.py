@@ -189,10 +189,79 @@ async def test_tool_compare_professions() -> None:
     client, _ = _make_mock_client()
     async with client:
         res = await tool_compare_professions(client, professions=['da', 'ds'], place='kz')
+    assert res['updated'] == '2026-12-18'
     assert [p['profession'] for p in res['professions']] == ['Data Analyst', 'Data Scientist']
     assert res['professions'][0]['junior_open'] == 8
-    assert res['professions'][0]['salaries'][0]['median'] == 750000
+    assert res['professions'][0]['with_salary'] == 12
+    assert res['professions'][0]['salaries'][0] == {
+        'currency': 'KZT',
+        'period': 'month',
+        'p25': 500000,
+        'median': 750000,
+        'p75': 1000000,
+        'count': 10,
+    }
     assert res['professions'][0]['top_skills'] == ['SQL', 'Python']
+
+
+async def test_mcp_salary_period_and_multi_profession_queries() -> None:
+    seen_profs: list[str | None] = []
+    hourly_item = {
+        'source': 'himalayas',
+        'source_id': 'him-1',
+        'title': 'Backend Engineer',
+        'company': 'micro1',
+        'url': 'https://himalayas.app/jobs/1',
+        'is_remote': True,
+        'worldwide': True,
+        'eligibility': 'worldwide',
+        'salary_min': 60,
+        'salary_max': 110,
+        'salary_currency': 'USD',
+        'salary_period': 'hourly',
+        'skills': ['python', 'sql'],
+    }
+    hh_item = {
+        'source': 'hh',
+        'source_id': 'hh-9',
+        'title': 'ML Engineer',
+        'company': 'Bank',
+        'url': 'https://hh.kz/vacancy/9',
+        'salary_min': 900000,
+        'salary_currency': 'KZT',
+        'salary_period': 'month',
+        'skills': ['python', 'pytorch'],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/vacancies':
+            prof = request.url.params.get('profession')
+            seen_profs.append(prof)
+            if prof == 'Data Scientist':
+                return httpx.Response(200, json={'total': 1, 'items': [hourly_item]})
+            if prof == 'Machine Learning Engineer':
+                return httpx.Response(200, json={'total': 2, 'items': [hourly_item, hh_item]})
+            return httpx.Response(200, json={'total': 0, 'items': []})
+        if request.url.path == '/market/salaries':
+            return httpx.Response(200, json={'profession': 'Data Analyst', 'open': 85, 'with_salary': 7, 'groups': []})
+        return httpx.Response(404)
+
+    client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+    async with client:
+        res = await tool_search_vacancies(client, profession='ds, ml', salary_only=True)
+        match_res = await tool_match_skills_to_vacancies(client, skills=['python', 'sql'], profession='ds, ml', missing_max=None)
+        sal_res = await tool_salary_stats(client, profession='da')
+
+    assert set(seen_profs) == {'Data Scientist', 'Machine Learning Engineer'}
+    assert res['returned'] == 2
+    him = next(i for i in res['items'] if i['source'] == 'himalayas')
+    hh = next(i for i in res['items'] if i['source'] == 'hh')
+    assert him['salary'] == '$60–110/hr'
+    assert him['salary_period'] == 'hourly'
+    # HH rows still strictly omit salary_period and salary
+    assert set(hh.keys()) == {'title', 'company', 'url', 'source'}
+    assert match_res['scanned'] == 2
+    assert sal_res['total_open'] == 85
 
 
 async def test_tool_match_skills_to_vacancies_respects_hh_restriction() -> None:

@@ -33,7 +33,13 @@ from careerflow_cli.export import (
     format_vacancy_salary,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, top_missing_skills
-from careerflow_cli.professions import ProfessionNotFoundError, normalize_place, resolve_profession
+from careerflow_cli.professions import (
+    ProfessionNotFoundError,
+    normalize_place,
+    profession_value,
+    resolve_profession,
+    resolve_professions,
+)
 
 MCP_INSTALL_HINT = (
     'The optional `mcp` package is required for `careerflow mcp`.\n'
@@ -78,6 +84,8 @@ def _compact_vacancy(item: dict[str, Any]) -> dict[str, Any]:
     sal = format_vacancy_salary(item)
     if sal != '—':
         out['salary'] = sal
+        if item.get('salary_period'):
+            out['salary_period'] = str(item['salary_period']).strip().lower()
     if item.get('published_at'):
         out['published_at'] = str(item['published_at'])
     skills = [skill_label(str(s)) for s in (item.get('skills') or [])[:8] if str(s).strip()]
@@ -153,7 +161,7 @@ async def tool_market_overview(
 async def tool_search_vacancies(
     client: CareerFlowClient,
     *,
-    profession: str | None = None,
+    profession: str | list[str] | None = None,
     city: str | None = None,
     work_format: str | None = None,
     eligibility: str | None = None,
@@ -165,7 +173,7 @@ async def tool_search_vacancies(
     limit: int = 20,
 ) -> dict[str, Any]:
     """Search live IT vacancies open to candidates in Kazakhstan with compact, description-free output."""
-    resolved_prof = resolve_profession(profession) if profession and profession.strip() else None
+    resolved_prof = profession_value(resolve_professions(profession))
     resolved_place = normalize_place(place) if place and place.strip() else None
     resolved_city = normalize_city(city)
     resolved_fmt = _normalize_optional_choice(work_format, WORK_FORMATS, 'work_format')
@@ -175,7 +183,7 @@ async def tool_search_vacancies(
     clamped = max(1, min(int(limit), 50))
     clean_q = query.strip()[:100] if query and query.strip() else None
 
-    data = await client.market_vacancies(
+    data = await client.market_vacancies_all(
         profession=resolved_prof,
         place=resolved_place,
         level=resolved_level,
@@ -274,7 +282,7 @@ async def tool_salary_stats(
         'profession': resolved_prof,
         'place': resolved_place,
         'level': resolved_level,
-        'total_open': int(data.get('total') or 0),
+        'total_open': int(data.get('open') or data.get('total') or 0),
         'with_salary': int(data.get('with_salary') or 0),
         'groups': groups,
     }
@@ -328,8 +336,16 @@ async def tool_compare_professions(
             'new_7d': _sum_new_recent(list(hist.get('series') or []), days=7),
             'junior_open': int(jrow.get('junior') or 0),
             'junior_share_pct': round(float(jrow.get('share') or 0.0) * 100.0, 1),
+            'with_salary': int(sal.get('with_salary') or 0),
             'salaries': [
-                {'currency': g.get('currency'), 'median': g.get('median'), 'count': int(g.get('count') or 0)}
+                {
+                    'currency': g.get('currency'),
+                    'period': str(g.get('period') or 'month'),
+                    'p25': g.get('p25'),
+                    'median': g.get('median'),
+                    'p75': g.get('p75'),
+                    'count': int(g.get('count') or 0),
+                }
                 for g in (sal.get('groups') or [])
             ],
             'sources': {
@@ -339,7 +355,9 @@ async def tool_compare_professions(
             },
             'top_skills': [skill_label(str(s.get('skill') or '')) for s in (hist.get('skills') or [])[:5]],
         })
+    updated = next((h.get('updated') for h in histories if h.get('updated')), None)
     return {
+        'updated': updated,
         'place': resolved_place,
         'level': resolved_level,
         'professions': rows,
@@ -350,7 +368,7 @@ async def tool_match_skills_to_vacancies(
     client: CareerFlowClient,
     *,
     skills: list[str],
-    profession: str | None = None,
+    profession: str | list[str] | None = None,
     place: str | None = None,
     city: str | None = None,
     work_format: str | None = None,
@@ -366,7 +384,7 @@ async def tool_match_skills_to_vacancies(
     if missing_max is not None and missing_max < 0:
         raise ValueError('missing_max must be >= 0.')
 
-    resolved_prof = resolve_profession(profession) if profession and profession.strip() else None
+    resolved_prof = profession_value(resolve_professions(profession))
     resolved_place = normalize_place(place) if place and place.strip() else None
     resolved_city = normalize_city(city)
     resolved_fmt = _normalize_optional_choice(work_format, WORK_FORMATS, 'work_format')
@@ -495,11 +513,12 @@ def create_mcp_server(
         name='search_vacancies',
         description=(
             'Search live IT vacancies open to candidates in Kazakhstan. Supports filtering by '
-            'profession (name or alias like "da", "ds", "ml", "be"), Kazakhstan city '
-            '(e.g. "astana", "almaty"), work_format ("office", "hybrid", "remote"), '
-            'level ("junior", "junior-1-3", "middle", "senior", "lead"), free-text query, '
-            'salary_only flag, place ("kz" or "remote"), source ("hh", "freehire", "himalayas", '
-            '"remoteok"), and limit (1-50). Returns compact metadata without full descriptions.'
+            'profession (single or comma-separated names/aliases like "da", "ds, ml", "be"), '
+            'Kazakhstan city (e.g. "astana", "almaty"), work_format ("office", "hybrid", "remote"), '
+            'eligibility ("kz", "worldwide", "kz_listed"), level ("junior", "junior-1-3", "middle", '
+            '"senior", "lead"), free-text query, salary_only flag, place ("kz" or "remote"), '
+            'source ("hh", "freehire", "himalayas", "remoteok"), and limit (1-50). '
+            'Returns compact metadata including salary_period (month/year/hourly) without descriptions.'
         ),
     )
     async def search_vacancies(
@@ -570,9 +589,9 @@ def create_mcp_server(
         name='compare_professions',
         description=(
             'Compare 2 to 6 IT professions side by side on Kazakhstan market demand: open vacancies, '
-            'KZ vs remote split, new postings in the last 7 days, junior share, median monthly '
-            'salaries, sources, and top 5 skills. Pass professions as a list of names or aliases '
-            '(e.g. ["da", "ds", "de"]) plus optional place and level.'
+            'KZ vs remote split, new postings in the last 7 days, junior share, monthly salary '
+            'percentiles (p25, median, p75, count, with_salary), sources, updated date, and top 5 skills. '
+            'Pass professions as a list of names or aliases (e.g. ["da", "ds", "de"]) plus optional place and level.'
         ),
     )
     async def compare_professions(
@@ -590,8 +609,9 @@ def create_mcp_server(
         description=(
             'Match a list of candidate skills (e.g. ["python", "sql", "docker"]) against live open '
             'vacancies for Kazakhstan. Returns readiness counts, most frequently missing skills, '
-            'and top matching vacancies filtered by optional profession, place, city, work_format, '
-            'level, missing_max (default 1 = ready to apply), and limit (1-25).'
+            'and top matching vacancies filtered by optional profession (single or comma-separated '
+            'like "ds, ml"), place, city, work_format, eligibility, level, missing_max '
+            '(default 1 = ready to apply; pass null to inspect all), and limit (1-25).'
         ),
     )
     async def match_skills_to_vacancies(

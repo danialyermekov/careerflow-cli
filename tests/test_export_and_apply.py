@@ -86,6 +86,10 @@ def test_formatters_place_salary_age_and_since() -> None:
     assert format_vacancy_salary({'salary_min': 4700, 'salary_max': 8200, 'salary_currency': 'USD'}) == '$4.7–8.2k'
     assert format_vacancy_salary({'salary_min': 800000, 'salary_currency': 'KZT'}) == '800k+ KZT'
     assert format_vacancy_salary({'salary_max': 500000, 'salary_currency': 'KZT'}) == '≤500k KZT'
+    assert format_vacancy_salary({'salary_min': 60, 'salary_max': 110, 'salary_currency': 'USD', 'salary_period': 'hourly'}) == '$60–110/hr'
+    assert format_vacancy_salary({'salary_min': 35, 'salary_max': 35, 'salary_currency': 'EUR', 'salary_period': 'hour'}) == '€35/hr'
+    assert format_vacancy_salary({'salary_min': 60000, 'salary_max': 125000, 'salary_currency': 'EUR', 'salary_period': 'year'}) == '€60–125k/yr'
+    assert format_vacancy_salary({'salary_min': 500000, 'salary_max': 700000, 'salary_currency': 'KZT', 'salary_period': 'month'}) == '500–700k KZT'
     assert format_vacancy_salary({}) == '—'
 
     assert format_vacancy_age(now.isoformat(), 'en', now=now) == 'today'

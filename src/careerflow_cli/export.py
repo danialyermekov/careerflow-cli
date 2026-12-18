@@ -128,8 +128,17 @@ def _compact_amount(val: float) -> str:
     return str(round(val))
 
 
+def _salary_period_suffix(raw_period: Any) -> str:
+    period = str(raw_period or '').strip().lower()
+    if period in {'hour', 'hourly'}:
+        return '/hr'
+    if period in {'annual', 'year', 'yearly'}:
+        return '/yr'
+    return ''
+
+
 def format_vacancy_salary(item: dict[str, Any]) -> str:
-    """Compact salary display for tables and exports (e.g. `300–500k KZT`, `$4.7–14.4k`, `—`)."""
+    """Compact salary display for tables and exports (e.g. `300–500k KZT`, `$60–110/hr`, `€60–125k/yr`, `—`)."""
     lo_raw = item.get('salary_min')
     hi_raw = item.get('salary_max')
     lo = float(lo_raw) if isinstance(lo_raw, (int, float)) and lo_raw > 0 else None
@@ -139,19 +148,20 @@ def format_vacancy_salary(item: dict[str, Any]) -> str:
     cur = str(item.get('salary_currency') or '').upper()
     prefix = {'USD': '$', 'EUR': '€'}.get(cur, '')
     suffix = '' if prefix else (f' {cur}' if cur else '')
+    period_suffix = _salary_period_suffix(item.get('salary_period'))
 
     if lo is not None and hi is not None and round(lo) != round(hi):
         lo_s = _compact_amount(lo)
         hi_s = _compact_amount(hi)
         if lo_s.endswith('k') and hi_s.endswith('k') or lo_s.endswith('M') and hi_s.endswith('M'):
             lo_s = lo_s[:-1]
-        return f'{prefix}{lo_s}–{hi_s}{suffix}'
+        return f'{prefix}{lo_s}–{hi_s}{suffix}{period_suffix}'
     if lo is not None and hi is not None:
-        return f'{prefix}{_compact_amount(lo)}{suffix}'
+        return f'{prefix}{_compact_amount(lo)}{suffix}{period_suffix}'
     if lo is not None:
-        return f'{prefix}{_compact_amount(lo)}+{suffix}'
+        return f'{prefix}{_compact_amount(lo)}+{suffix}{period_suffix}'
     assert hi is not None
-    return f'≤{prefix}{_compact_amount(hi)}{suffix}'
+    return f'≤{prefix}{_compact_amount(hi)}{suffix}{period_suffix}'
 
 
 def salary_sort_key(item: dict[str, Any]) -> float:
@@ -164,6 +174,8 @@ def salary_sort_key(item: dict[str, Any]) -> float:
     period = str(item.get('salary_period') or '').lower()
     if period in {'annual', 'year', 'yearly'}:
         mid /= 12.0
+    elif period in {'hour', 'hourly'}:
+        mid *= 160.0
     currency = str(item.get('salary_currency') or '').upper()
     mult = _CURRENCY_TO_KZT.get(currency, 1.0)
     return float(mid) * mult
@@ -206,6 +218,8 @@ def _vacancy_monthly_upper_kzt(item: dict[str, Any]) -> float | None:
     period = str(item.get('salary_period') or '').strip().lower()
     if period in {'annual', 'year', 'yearly'}:
         upper /= 12.0
+    elif period in {'hour', 'hourly'}:
+        upper *= 160.0
     currency = str(item.get('salary_currency') or '').strip().upper() or 'KZT'
     return upper * _CURRENCY_TO_KZT.get(currency, 1.0)
 
