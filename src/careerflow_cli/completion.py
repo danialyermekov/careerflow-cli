@@ -86,7 +86,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'courses': ('--free', '--json'),
     'ask': ('--provider', '--session', '--deep', '--json'),
     'telegram': ('status', 'link', 'unlink', '--no-browser', '--json'),
-    'config': ('--lang', '--place', '--skills', '--api-url', '--reset'),
+    'config': ('--lang', '--place', '--skills', '--add-skills', '--rm-skills', '--sync-skills', '--api-url', '--reset', '--json'),
     'completion': SHELLS,
     'update': ('--check', '-y', '--yes', '--json'),
     'upgrade': ('--check', '-y', '--yes', '--json'),
