@@ -1,86 +1,139 @@
-# CareerFlow CLI
+<p align="center">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/logo.svg" width="112" alt="CareerFlow CLI logo">
+</p>
 
-Terminal dashboard and CLI for Kazakhstan's IT job market, backed by [careerflow.live](https://careerflow.live).
+<h1 align="center">CareerFlow CLI</h1>
+
+<p align="center">
+  Kazakhstan's IT job market in your terminal: open vacancies, skills in demand, salaries,<br>
+  entry-level roles and a skill match, counted daily by <a href="https://careerflow.live">careerflow.live</a>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/danialyermekov/careerflow-cli/actions/workflows/ci.yml"><img src="https://github.com/danialyermekov/careerflow-cli/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/careerflow-cli/"><img src="https://img.shields.io/pypi/v/careerflow-cli?color=22c55e" alt="PyPI"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-a1a1aa" alt="Python 3.11+">
+  <a href="https://github.com/danialyermekov/careerflow-cli/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-a1a1aa" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif" width="960" alt="CareerFlow CLI: market dashboard, entry-level roles, vacancies and skill match">
+</p>
 
 ## Install
 
-Once merged to `main`, install directly without cloning:
-
 ```bash
-uv tool install "git+https://github.com/danialyermekov/careerflow#subdirectory=cli"
+pipx install careerflow-cli      # or: uv tool install careerflow-cli
+careerflow
 ```
 
-Or run locally from `cli/`:
+Try it without installing: `uvx --from careerflow-cli careerflow`.
+
+Before the first PyPI release, install from GitHub:
 
 ```bash
-uv sync --extra dev
-uv run careerflow
+uv tool install "git+https://github.com/danialyermekov/careerflow-cli"
 ```
 
-Global flags:
-- `--no-splash` — skip the full-screen pixel `CF` logo splash
-- `--lang en|ru|kk` — interface and recommendation language
-- `--api-url URL` — point at a local server (e.g. `http://127.0.0.1:8000`) instead of `careerflow.live`
-- `--no-color` — disable ANSI colors (also honours standard `NO_COLOR=1`)
+Needs Python 3.11+ and a terminal of at least 100 × 30. Works on Linux, macOS and Windows Terminal.
 
-## Non-interactive commands
+## What you get
+
+`careerflow` with no arguments opens a full-screen dashboard with five tabs:
+
+| Tab | What it shows |
+|---|---|
+| **1 Market** | open vacancies today, the daily trend, top skills, sources and salaries, filterable by profession, place and level |
+| **2 Juniors** | roles open to people without experience, where entry is easier, junior skills, salaries and employers |
+| **3 Vacancies** | every open posting with salary, skills and a link to the original; add one to your tracker with `a` |
+| **4 Match** | type your skills and see the 20 professions ranked by fit, the missing skills and free courses for each |
+| **5 Applications** | your tracked applications and their status (after `careerflow login`) |
+
+The numbers are the same as on careerflow.live: postings open to candidates in Kazakhstan, on-site or remote, from hh.kz, freehire.me, Himalayas and Remote OK.
+
+## Commands
+
+Every view is also a plain command for scripts, with `--json` or `--csv` where it makes sense.
 
 ```bash
-careerflow market
+careerflow market                       # snapshot, trend and top skills
 careerflow market "data analyst" --place kz
-careerflow market da --level junior
-careerflow professions
-careerflow profession "аналитик данных"
-careerflow juniors
 careerflow juniors --experience 1-3 --json
+careerflow professions                  # the 20 professions with live counts and aliases
+careerflow profession da                # one profession: demand, salaries, skills
 careerflow vacancies --profession qa --place kz --salary-only --limit 15
 careerflow vacancies --level junior --csv > junior_jobs.csv
 careerflow vacancies --profession ml --watch 300
-careerflow match "python, sql, fastapi, docker" --save
-careerflow match --from-profile
-careerflow learn
+careerflow match "python, sql, power bi" --save
 careerflow courses "power bi" --free
+careerflow learn                        # SQL and Python practice in the browser
 careerflow config --lang ru --place kz
+```
 
-# Account & personal commands (after `careerflow login`)
-careerflow login
+With an account (sign in once in the browser, no password in the terminal):
+
+```bash
+careerflow login                        # device code: confirm it on careerflow.live/cli
 careerflow whoami
-careerflow logout
 careerflow applications
-careerflow applications update <id-prefix> --status interview --note "HR call"
+careerflow applications update <id> --status interview --note "HR call"
 careerflow apply "https://hh.kz/vacancy/..."
 careerflow history
 careerflow roadmap --done sql
-GEMINI_API_KEY=... careerflow ask "Which skill should I learn next?"
-careerflow telegram
-careerflow telegram link
+careerflow telegram link                # reminders from @careerflow_live_bot
+careerflow logout
 ```
 
-Profession names are matched case-insensitively across English, Russian, Kazakh, slugs, and short aliases (`da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c`). `--place` accepts `kz`, `kazakhstan`, `country`, or `remote`.
+`careerflow ask "Which skill should I learn next?"` asks the assistant with your own key from `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`.
 
-## TUI hotkeys
+Profession names match in English, Russian and Kazakh, by slug or by short alias: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c`. `--place` takes `kz` or `remote`.
 
-- `1`–`5`: switch between Market, Juniors, Vacancies, Match, and Applications
-- `j` / `k` or arrows: move row cursor in the active table
-- `Enter`: select profession immediately or submit skills
-- `/`: jump to the search / skills input
-- `Esc`: leave input back to the table (or close help/splash)
-- `o`: open selected posting, profession page, or top course in your browser
-- `p`: open searchable profession filter picker (on Vacancies tab)
-- `v`: jump straight to Vacancies for the selected profession (from Match, Market, or Juniors)
-- `a`: add the selected vacancy to your Applications tracker (on Vacancies tab)
-- `e`: toggle `Juniors only / Plus 1-3 yrs` (on Juniors tab)
-- `t`: open `@careerflow_live_bot?start=juniors` in Telegram (on Juniors tab)
-- `l`: switch language (`en` / `ru` / `kk`) and save to config
-- `r`: clear cache and refresh live data from `careerflow.live`
-- `?`: open keyboard help modal
-- `q`: quit
+Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL` for a local server.
 
-## Configuration
+## Keys
 
-Defaults live in `~/.config/careerflow/config.toml` (or `%APPDATA%\careerflow\config.toml` on Windows) and store `lang`, `default_place`, `api_url`, and saved `skills`. CLI tokens are stored in your OS keyring (with an owner-only `credentials.json` fallback when keyring is unavailable). AI keys for `careerflow ask` are read only from `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in the environment and are never saved to disk.
+| Key | Action |
+|---|---|
+| `1`–`5` | switch tab |
+| `j` / `k`, arrows | move in the table |
+| `/` | search or type skills |
+| `Enter` | pick a profession or run the match |
+| `Esc` | back to the table, close a dialog |
+| `p` | profession picker (Vacancies) |
+| `v` | vacancies for the selected profession |
+| `a` | add the vacancy to your applications |
+| `o` | open the posting, profession page or course in the browser |
+| `e` | juniors only / plus 1–3 years (Juniors) |
+| `t` | open the Telegram bot (Juniors) |
+| `u` | sign in |
+| `l` | language: en, ru, kk |
+| `r` | refresh |
+| `?` | help |
+| `q` | quit |
 
-## Packaging (uvx / Scoop)
+## Privacy
 
-- **PyPI / uvx:** once published as `careerflow-cli`, users run `uvx careerflow` or `pipx install careerflow-cli`.
-- **Scoop (Windows):** build a single-file binary with PyInstaller (`pyinstaller --onefile --name careerflow src/careerflow_cli/main.py`) in GitHub Releases and point a Scoop bucket manifest (`careerflow.json`) at the release zip.
+- Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills.
+- The sign-in token is kept in the OS keyring, with an owner-only `credentials.json` fallback. `careerflow logout` revokes it on the server.
+- AI keys are read from the environment only and never written to disk.
+- Without signing in, the CLI only reads public market data.
+
+## Development
+
+```bash
+git clone https://github.com/danialyermekov/careerflow-cli
+cd careerflow-cli
+uv sync --extra dev
+uv run careerflow                       # against careerflow.live
+uv run careerflow --api-url http://127.0.0.1:8000
+uv run pytest -q
+uv run ruff check .
+```
+
+The API and the website live in [danialyermekov/careerflow](https://github.com/danialyermekov/careerflow). That repository's CI checks that the responses this CLI reads keep their shape.
+
+Releases: bump `version` in `pyproject.toml` and `src/careerflow_cli/__init__.py`, then push a `v*` tag. The release workflow builds the package and publishes it to PyPI.
+
+## License
+
+[MIT](https://github.com/danialyermekov/careerflow-cli/blob/main/LICENSE)
