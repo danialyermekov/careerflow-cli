@@ -29,9 +29,78 @@ SOURCE_NAMES = {
     'remoteok': 'Remote OK',
 }
 VACANCY_SOURCES = ('hh', 'freehire', 'himalayas', 'remoteok')
+VACANCY_LEVELS = ('junior', 'junior-1-3', 'middle', 'senior', 'lead')
+WORK_FORMATS = ('office', 'hybrid', 'remote')
+KZ_CITIES = (
+    'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
+    'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
+    'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan',
+)
+_CITY_ALIASES: dict[str, str] = {
+    'astana': 'astana', 'астана': 'astana', 'nur-sultan': 'astana', 'нур-султан': 'astana',
+    'almaty': 'almaty', 'алматы': 'almaty', 'alma-ata': 'almaty', 'алма-ата': 'almaty',
+    'shymkent': 'shymkent', 'шымкент': 'shymkent',
+    'karaganda': 'karaganda', 'karagandy': 'karaganda', 'караганда': 'karaganda', 'қарағанды': 'karaganda',
+    'atyrau': 'atyrau', 'атырау': 'atyrau',
+    'aktau': 'aktau', 'актау': 'aktau', 'ақтау': 'aktau',
+    'aktobe': 'aktobe', 'актобе': 'aktobe', 'ақтөбе': 'aktobe',
+    'kostanay': 'kostanay', 'костанай': 'kostanay', 'қостанай': 'kostanay',
+    'pavlodar': 'pavlodar', 'павлодар': 'pavlodar',
+    'oskemen': 'oskemen', 'усть-каменогорск': 'oskemen', 'өскемен': 'oskemen',
+    'oral': 'oral', 'uralsk': 'oral', 'уральск': 'oral', 'орал': 'oral',
+    'semey': 'semey', 'семей': 'semey',
+    'taraz': 'taraz', 'тараз': 'taraz',
+    'petropavl': 'petropavl', 'петропавловск': 'petropavl', 'петропавл': 'petropavl',
+    'kokshetau': 'kokshetau', 'кокшетау': 'kokshetau', 'көкшетау': 'kokshetau',
+    'kyzylorda': 'kyzylorda', 'кызылорда': 'kyzylorda', 'қызылорда': 'kyzylorda',
+    'taldykorgan': 'taldykorgan', 'талдыкорган': 'taldykorgan', 'талдықорған': 'taldykorgan',
+    'turkestan': 'turkestan', 'туркестан': 'turkestan', 'түркістан': 'turkestan',
+    'zhezkazgan': 'zhezkazgan', 'жезказган': 'zhezkazgan', 'жезқазған': 'zhezkazgan',
+}
+CITY_LABELS: dict[str, dict[str, str]] = {
+    'en': {
+        'astana': 'Astana', 'almaty': 'Almaty', 'shymkent': 'Shymkent', 'karaganda': 'Karaganda',
+        'atyrau': 'Atyrau', 'aktau': 'Aktau', 'aktobe': 'Aktobe', 'kostanay': 'Kostanay',
+        'pavlodar': 'Pavlodar', 'oskemen': 'Oskemen', 'oral': 'Oral', 'semey': 'Semey',
+        'taraz': 'Taraz', 'petropavl': 'Petropavl', 'kokshetau': 'Kokshetau',
+        'kyzylorda': 'Kyzylorda', 'taldykorgan': 'Taldykorgan', 'turkestan': 'Turkestan',
+        'zhezkazgan': 'Zhezkazgan',
+    },
+    'ru': {
+        'astana': 'Астана', 'almaty': 'Алматы', 'shymkent': 'Шымкент', 'karaganda': 'Караганда',
+        'atyrau': 'Атырау', 'aktau': 'Актау', 'aktobe': 'Актобе', 'kostanay': 'Костанай',
+        'pavlodar': 'Павлодар', 'oskemen': 'Усть-Каменогорск', 'oral': 'Уральск', 'semey': 'Семей',
+        'taraz': 'Тараз', 'petropavl': 'Петропавловск', 'kokshetau': 'Кокшетау',
+        'kyzylorda': 'Кызылорда', 'taldykorgan': 'Талдыкорган', 'turkestan': 'Туркестан',
+        'zhezkazgan': 'Жезказган',
+    },
+    'kk': {
+        'astana': 'Астана', 'almaty': 'Алматы', 'shymkent': 'Шымкент', 'karaganda': 'Қарағанды',
+        'atyrau': 'Атырау', 'aktau': 'Ақтау', 'aktobe': 'Ақтөбе', 'kostanay': 'Қостанай',
+        'pavlodar': 'Павлодар', 'oskemen': 'Өскемен', 'oral': 'Орал', 'semey': 'Семей',
+        'taraz': 'Тараз', 'petropavl': 'Петропавл', 'kokshetau': 'Көкшетау',
+        'kyzylorda': 'Қызылорда', 'taldykorgan': 'Талдықорған', 'turkestan': 'Түркістан',
+        'zhezkazgan': 'Жезқазған',
+    },
+}
 MAX_VACANCIES_PAGE = 50
 MAX_VACANCIES_LIMIT = 200
 MAX_QUERY_LEN = 100
+
+
+def normalize_city(raw: str | None) -> str | None:
+    if not raw or not raw.strip():
+        return None
+    cleaned = ' '.join(raw.strip().lower().replace('ё', 'е').split())
+    return _CITY_ALIASES.get(cleaned, cleaned)
+
+
+def city_label(slug: str | None, lang: str = 'en') -> str:
+    if not slug:
+        return ''
+    key = slug.strip().lower()
+    labels = CITY_LABELS.get(lang, CITY_LABELS['en'])
+    return labels.get(key, key.capitalize())
 
 
 def source_name(source: str | None) -> str:
@@ -254,8 +323,34 @@ class CareerFlowClient:
     async def market_juniors(self, *, experience: str | None = None, fresh: bool = False) -> dict[str, Any]:
         return await self._get('/market/juniors', {'experience': experience}, fresh=fresh)
 
-    async def market_salaries(self, profession: str, *, fresh: bool = False) -> dict[str, Any]:
-        return await self._get('/market/salaries', {'profession': profession}, fresh=fresh)
+    async def market_salaries(
+        self,
+        profession: str,
+        *,
+        place: str | None = None,
+        level: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/salaries',
+            {'profession': profession, 'place': place, 'level': level},
+            fresh=fresh,
+        )
+
+    async def market_skills_history(
+        self,
+        *,
+        profession: str | None = None,
+        days: int = 30,
+        skills: str | None = None,
+        limit: int = 10,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/skills/history',
+            {'profession': profession, 'days': days, 'skills': skills, 'limit': limit},
+            fresh=fresh,
+        )
 
     async def market_vacancies(
         self,
@@ -263,6 +358,9 @@ class CareerFlowClient:
         profession: str | None = None,
         place: str | None = None,
         level: str | None = None,
+        city: str | None = None,
+        work_format: str | None = None,
+        published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
         source: str | None = None,
@@ -272,12 +370,17 @@ class CareerFlowClient:
     ) -> dict[str, Any]:
         clean_q = q.strip()[:MAX_QUERY_LEN] if q and q.strip() else None
         clean_src = source.strip().lower() if source and source.strip() else None
+        clean_city = normalize_city(city)
+        clean_fmt = work_format.strip().lower() if work_format and work_format.strip() else None
         return await self._get(
             '/market/vacancies',
             {
                 'profession': profession,
                 'place': place,
                 'level': level,
+                'city': clean_city,
+                'work_format': clean_fmt,
+                'published_after': published_after,
                 'q': clean_q,
                 'has_salary': 'true' if has_salary else None,
                 'source': clean_src,
@@ -293,6 +396,9 @@ class CareerFlowClient:
         profession: str | None = None,
         place: str | None = None,
         level: str | None = None,
+        city: str | None = None,
+        work_format: str | None = None,
+        published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
         source: str | None = None,
@@ -310,6 +416,9 @@ class CareerFlowClient:
                 profession=profession,
                 place=place,
                 level=level,
+                city=city,
+                work_format=work_format,
+                published_after=published_after,
                 q=q,
                 has_salary=has_salary,
                 source=source,

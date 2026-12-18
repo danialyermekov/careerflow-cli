@@ -94,7 +94,7 @@ Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Termin
 |---|---|
 | **1 Market** | open vacancies today, the daily trend, top skills, sources and salaries, filterable by profession, place and level |
 | **2 Juniors** | roles open to people without experience, where entry is easier, junior skills, salaries and employers |
-| **3 Vacancies** | server-side search (`/`), source filter (`s`), `Ready ≤1` filter (`f`), saved searches picker (`S`), salary/age/place (`KZ`/`Remote`/`Worldwide`), profile **Fit**, applied badges, and quick tracking (`a`) |
+| **3 Vacancies** | server-side search (`/`), city (`c`), format (`w`), source (`s`), full level filter, `Ready ≤1` (`f`), saved searches (`S`), salary/age/place (`Astana · Office`, `Almaty · Hybrid`, `Worldwide`), **Fit**, applied badges, and quick tracking (`a`) |
 | **4 Match** | type your skills and see the 20 professions ranked by fit with an ordered learning plan (next step, free course, `+N vacancies`, hours and ready-vacancies summary); press `d` to mark a step done when signed in |
 | **5 Applications** | your tracked applications and their status (after `careerflow login`) |
 
@@ -102,9 +102,10 @@ The numbers are the same as on careerflow.live: postings open to candidates in K
 
 ## Vacancy search, export & profile fit
 
-Search and filter postings on the server (`-q`, `--source`, `--salary-only`, `--place`, `--level`, `--limit` up to 200 with automatic pagination), narrow by freshness (`--since 7d`), sort by date/salary/fit (`--sort`), hide already-tracked postings (`--hide-applied`), export to `.csv`/`.json`/`.jsonl`/`.md` (with `--append` deduplication across multiple searches), and open or track any numbered row directly:
+Search and filter postings on the server (`-q`, `--city astana|almaty`, `--format office|hybrid|remote`, `--level junior|junior-1-3|middle|senior|lead`, `--source`, `--salary-only`, `--place`, `--since`, `--limit` up to 200 with automatic pagination), sort by date/salary/fit (`--sort`), hide already-tracked postings (`--hide-applied`), export to `.csv`/`.json`/`.jsonl`/`.md` (with `--append` deduplication across multiple searches), and open or track any numbered row directly:
 
 ```bash
+careerflow vacancies --city astana --format office --level junior
 careerflow vacancies -q "golang" --source hh --salary-only --since 7d --sort salary
 careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1 --limit 20
 careerflow vacancies --profession da --place kz -o shortlist.csv
@@ -156,11 +157,11 @@ Get a one-screen morning summary (`digest`), compare professions side by side (`
 
 ```bash
 careerflow digest                       # market today, saved searches (+ready count), stale applications
-careerflow compare da ds de             # side-by-side: open, new (7d), juniors, median salary, sources, top 5 skills
-careerflow companies da --place kz      # top hiring companies with open count, salary count & top skills
+careerflow compare da ds de --place kz  # side-by-side: open, new (7d), juniors, KZ median salary, sources, top 5 skills
+careerflow companies da --city almaty   # top hiring companies with open count, salary count & top skills
 careerflow skills                       # top skills across Kazakhstan's IT market
-careerflow skills ml --limit 10 --md
-careerflow salaries ml                  # p25, median, p75 separated by currency
+careerflow skills da --trend --days 30  # daily skill demand sparklines & change in percentage points
+careerflow salaries ml --place kz --level middle  # p25, median, p75 filtered by place & level
 ```
 
 Example output (`careerflow compare da ds de` & `careerflow salaries ml`):
@@ -252,6 +253,8 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `Enter` | pick a profession or run the match |
 | `Esc` | back to the table, close a dialog |
 | `p` | profession picker (Vacancies) |
+| `c` | cycle city filter: All / Astana / Almaty / Shymkent (Vacancies) |
+| `w` | cycle work format: All / Office / Hybrid / Remote (Vacancies) |
 | `s` | cycle source filter: All / hh.kz / freehire.me / Himalayas / Remote OK (Vacancies) |
 | `f` | toggle `Ready ≤1` filter: postings missing at most 1 skill (Vacancies) |
 | `S` | open Saved Searches picker modal (Vacancies) |

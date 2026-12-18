@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from careerflow_cli.api import source_name
+from careerflow_cli.api import city_label, source_name
 from careerflow_cli.charts import skill_label
 from careerflow_cli.fit import VacancyFit
 from careerflow_cli.i18n import fmt_app_status, tr_cli
@@ -27,10 +27,50 @@ _EXT_TO_FORMAT = {
 }
 
 
-def format_vacancy_place(item: dict[str, Any]) -> str:
-    """Return KZ, Remote, or Worldwide based on is_remote, worldwide, and location_country."""
-    if item.get('is_remote'):
-        return 'Worldwide' if item.get('worldwide') else 'Remote'
+_WORK_FORMAT_LABELS: dict[str, dict[str, str]] = {
+    'en': {'office': 'Office', 'hybrid': 'Hybrid', 'remote': 'Remote'},
+    'ru': {'office': 'Офис', 'hybrid': 'Гибрид', 'remote': 'Удалённо'},
+    'kk': {'office': 'Кеңсе', 'hybrid': 'Гибрид', 'remote': 'Қашықтан'},
+}
+
+
+def format_work_format(fmt: str | None, lang: str = 'en') -> str:
+    if not fmt:
+        return ''
+    key = fmt.strip().lower()
+    return _WORK_FORMAT_LABELS.get(lang, _WORK_FORMAT_LABELS['en']).get(key, key.capitalize())
+
+
+def format_vacancy_level(item: dict[str, Any]) -> str:
+    """Compact seniority code for tables: Jun / Mid / Sen / Lead / —."""
+    raw = str(item.get('seniority') or '').strip().lower()
+    if raw in {'intern', 'entry-level', 'junior'}:
+        return 'Jun'
+    if raw in {'mid-level', 'middle'}:
+        return 'Mid'
+    if raw == 'senior':
+        return 'Sen'
+    if raw in {'manager', 'director', 'lead', 'staff', 'principal'}:
+        return 'Lead'
+    return '—'
+
+
+def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en') -> str:
+    """Return city + format when known (e.g. `Astana · Office`, `Almaty · Hybrid`), else `Worldwide`/`Remote`/`KZ`."""
+    city = city_label(item.get('location_city'), lang)
+    raw_fmt = str(item.get('work_format') or '').strip().lower()
+    if item.get('is_remote') and item.get('worldwide'):
+        return 'Worldwide'
+    if city:
+        if raw_fmt in {'office', 'hybrid', 'remote'}:
+            return f'{city} · {format_work_format(raw_fmt, lang)}'
+        return city
+    if raw_fmt == 'hybrid':
+        return f"KZ · {format_work_format('hybrid', lang)}" if item.get('location_country') == 'KZ' else format_work_format('hybrid', lang)
+    if raw_fmt == 'office':
+        return f"KZ · {format_work_format('office', lang)}" if item.get('location_country') == 'KZ' else format_work_format('office', lang)
+    if item.get('is_remote') or raw_fmt == 'remote':
+        return 'Remote'
     if item.get('location_country') == 'KZ':
         return 'KZ'
     return 'Remote'
@@ -146,6 +186,13 @@ def parse_since(raw: str) -> timedelta:
     return timedelta(weeks=amount)
 
 
+def since_to_published_after(raw: str, *, now: datetime | None = None) -> str:
+    """Convert a `--since` period (e.g. `3d`) into an ISO UTC timestamp for server-side `published_after`."""
+    delta = parse_since(raw)
+    ref = (now or datetime.now(UTC)).astimezone(UTC)
+    return (ref - delta).isoformat()
+
+
 def filter_since(
     items: list[dict[str, Any]],
     since: timedelta,
@@ -220,7 +267,10 @@ def _csv_columns(has_fit: bool, has_applied: bool) -> list[str]:
         'title',
         'company',
         'profession',
+        'seniority',
         'place',
+        'location_city',
+        'work_format',
         'source',
         'salary',
         'salary_min',
@@ -250,7 +300,10 @@ def _csv_row_dict(
         'title': str(item.get('title') or ''),
         'company': str(item.get('company') or ''),
         'profession': str(item.get('profession') or ''),
+        'seniority': str(item.get('seniority') or ''),
         'place': format_vacancy_place(item),
+        'location_city': str(item.get('location_city') or ''),
+        'work_format': str(item.get('work_format') or ''),
         'source': source_name(item.get('source')),
         'salary': format_vacancy_salary(item),
         'salary_min': str(item['salary_min']) if item.get('salary_min') is not None else '',

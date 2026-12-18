@@ -17,7 +17,15 @@ from textual.timer import Timer
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Static
 
 from careerflow_cli import __version__
-from careerflow_cli.api import VACANCY_SOURCES, ApiError, CareerFlowClient, source_name
+from careerflow_cli.api import (
+    VACANCY_LEVELS,
+    VACANCY_SOURCES,
+    WORK_FORMATS,
+    ApiError,
+    CareerFlowClient,
+    city_label,
+    source_name,
+)
 from careerflow_cli.art import render_splash_logo
 from careerflow_cli.auth_store import clear_token, save_token
 from careerflow_cli.charts import (
@@ -41,6 +49,7 @@ from careerflow_cli.export import (
     format_vacancy_age,
     format_vacancy_place,
     format_vacancy_salary,
+    format_work_format,
     salary_sort_key,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, normalize_skill
@@ -67,6 +76,7 @@ PRESETS: dict[str, str] = {
     'preset-qa': 'manual testing, sql, postman, selenium, jira, git',
 }
 VAC_SORTS = ('date', 'salary', 'match')
+TUI_CITIES = ('', 'astana', 'almaty', 'shymkent')
 
 
 def _kpi_markup(label: str, value: str, sub: str = '', *, accent: str = TEXT, compact: bool = False) -> Text:
@@ -432,6 +442,8 @@ class CareerFlowApp(App[None]):
         Binding('slash', 'focus_search', 'Search'),
         Binding('o', 'open_selected', 'Open URL'),
         Binding('p', 'pick_profession', 'Role'),
+        Binding('c', 'cycle_city', 'City'),
+        Binding('w', 'cycle_format', 'Format'),
         Binding('s', 'cycle_source', 'Source'),
         Binding('f', 'toggle_ready_only', 'Ready ≤1'),
         Binding('S', 'pick_saved_search', 'Saved'),
@@ -494,6 +506,8 @@ class CareerFlowApp(App[None]):
         # Vacancies tab state (decoupled from Market selection!)
         self._vac_profession: str | None = None
         self._vac_place: str = self._config.default_place
+        self._vac_city: str = ''
+        self._vac_format: str = ''
         self._vac_level: str = ''
         self._vac_salary_only: bool = False
         self._vac_ready_only: bool = False
@@ -543,7 +557,7 @@ class CareerFlowApp(App[None]):
             except (NoMatches, IndexError):
                 return False
             return pane == 'pane-vacancies'
-        if action in {'pick_profession', 'cycle_source', 'toggle_ready_only', 'pick_saved_search'}:
+        if action in {'pick_profession', 'cycle_source', 'cycle_city', 'cycle_format', 'toggle_ready_only', 'pick_saved_search'}:
             try:
                 pane = self._base().query_one('#switcher', ContentSwitcher).current
             except (NoMatches, IndexError):
@@ -639,6 +653,8 @@ class CareerFlowApp(App[None]):
                     yield Input(placeholder='Search vacancies via server... (Enter / Esc)', id='vac-search')
                     yield Button('Role: All (p)', id='vf-prof-clear', classes='pill pill-muted')
                     yield Button('✕', id='vf-prof-reset', classes='pill -hidden')
+                    yield Button('City: All (c)', id='vf-city-btn', classes='pill pill-muted')
+                    yield Button('Format: All (w)', id='vf-format-btn', classes='pill pill-muted')
                     yield Button('Saved (S)', id='vf-saved-btn', classes='pill pill-muted')
                     yield Button('Load more', id='vac-more-btn', classes='pill')
                 with Horizontal(classes='toolbar'):
@@ -880,6 +896,9 @@ class CareerFlowApp(App[None]):
                     ast_btn.label = new_label
                     ast_btn.refresh(layout=True)
         self._update_vac_prof_pill()
+        self._update_vac_city_pill()
+        self._update_vac_format_pill()
+        self._update_vac_level_pill()
         self._update_vac_source_pill()
         self._update_vac_ready_pill()
         self._update_vac_sort_pill()
@@ -1080,6 +1099,29 @@ class CareerFlowApp(App[None]):
         self._active_table().focus()
         self._load_vacancies(reset=True)
 
+    def action_cycle_city(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
+            return
+        idx = (TUI_CITIES.index(self._vac_city) + 1) % len(TUI_CITIES) if self._vac_city in TUI_CITIES else 0
+        self._vac_city = TUI_CITIES[idx]
+        self._update_vac_city_pill()
+        self._active_table().focus()
+        self._load_vacancies(reset=True)
+
+    def action_cycle_format(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
+            return
+        choices = ('', *WORK_FORMATS)
+        idx = (choices.index(self._vac_format) + 1) % len(choices)
+        self._vac_format = choices[idx]
+        self._update_vac_format_pill()
+        self._active_table().focus()
+        self._load_vacancies(reset=True)
+
     def action_toggle_ready_only(self) -> None:
         if isinstance(self.focused, Input):
             return
@@ -1110,6 +1152,8 @@ class CareerFlowApp(App[None]):
     def _apply_saved_search(self, name: str, spec: dict[str, Any]) -> None:
         self._vac_profession = str(spec['profession']) if spec.get('profession') else None
         self._vac_place = str(spec.get('place') or '')
+        self._vac_city = str(spec.get('city') or '')
+        self._vac_format = str(spec.get('work_format') or '')
         self._vac_level = str(spec.get('level') or '')
         self._vac_source = str(spec.get('source') or '')
         self._vac_salary_only = bool(spec.get('salary_only'))
@@ -1126,9 +1170,11 @@ class CareerFlowApp(App[None]):
             vp = {'country': 'vf-place-kz', 'remote': 'vf-place-remote'}.get(self._vac_place, 'vf-place-all')
             for pid in ('vf-place-all', 'vf-place-kz', 'vf-place-remote'):
                 self.query_one(f'#{pid}', Button).set_class(pid == vp, '-selected')
-            self.query_one('#vf-level-junior', Button).set_class(self._vac_level == 'junior', '-selected')
             self.query_one('#vf-salary-only', Button).set_class(self._vac_salary_only, '-selected')
         self._update_vac_prof_pill()
+        self._update_vac_city_pill()
+        self._update_vac_format_pill()
+        self._update_vac_level_pill()
         self._update_vac_source_pill()
         self._update_vac_ready_pill()
         self._update_vac_sort_pill()
@@ -1594,6 +1640,51 @@ class CareerFlowApp(App[None]):
             btn.add_class('-hidden')
         btn.refresh(layout=True)
 
+    def _update_vac_city_pill(self) -> None:
+        strings = tr(self._lang)
+        with contextlib.suppress(NoMatches):
+            btn = self._base().query_one('#vf-city-btn', Button)
+            if self._vac_city:
+                new_label = str(strings['city_btn']).format(city=city_label(self._vac_city, self._lang))
+                btn.add_class('-selected')
+            else:
+                new_label = str(strings['city_all'])
+                btn.remove_class('-selected')
+            if str(btn.label) != new_label:
+                btn.label = new_label
+                btn.refresh(layout=True)
+
+    def _update_vac_format_pill(self) -> None:
+        strings = tr(self._lang)
+        with contextlib.suppress(NoMatches):
+            btn = self._base().query_one('#vf-format-btn', Button)
+            if self._vac_format:
+                new_label = str(strings['format_btn']).format(fmt=format_work_format(self._vac_format, self._lang))
+                btn.add_class('-selected')
+            else:
+                new_label = str(strings['format_all'])
+                btn.remove_class('-selected')
+            if str(btn.label) != new_label:
+                btn.label = new_label
+                btn.refresh(layout=True)
+
+    def _update_vac_level_pill(self) -> None:
+        strings = tr(self._lang)
+        with contextlib.suppress(NoMatches):
+            btn = self._base().query_one('#vf-level-junior', Button)
+            if not self._vac_level:
+                new_label = str(strings['junior'])
+                btn.remove_class('-selected')
+            elif self._vac_level == 'junior':
+                new_label = str(strings['junior'])
+                btn.add_class('-selected')
+            else:
+                new_label = str(strings['level_btn']).format(lvl=self._vac_level)
+                btn.add_class('-selected')
+            if str(btn.label) != new_label:
+                btn.label = new_label
+                btn.refresh(layout=True)
+
     def _update_vac_source_pill(self) -> None:
         strings = tr(self._lang)
         btn = self.query_one('#vf-source-btn', Button)
@@ -1639,6 +1730,8 @@ class CareerFlowApp(App[None]):
                 profession=self._vac_profession,
                 place=self._vac_place or None,
                 level=self._vac_level or None,
+                city=self._vac_city or None,
+                work_format=self._vac_format or None,
                 q=self._vac_query or None,
                 has_salary=True if self._vac_salary_only else None,
                 source=self._vac_source or None,
@@ -1686,11 +1779,11 @@ class CareerFlowApp(App[None]):
             raw_comp = str(item.get('company') or '—')
             title = raw_title if len(raw_title) <= title_w else raw_title[:title_w - 1] + '…'
             comp = raw_comp if len(raw_comp) <= comp_w else raw_comp[:comp_w - 1] + '…'
-            raw_place = format_vacancy_place(item)
+            raw_place = format_vacancy_place(item, lang=self._lang)
             if self._narrow:
-                place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place)
+                place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place[:10])
             else:
-                place = raw_place
+                place = raw_place[:14]
             src = source_name(item.get('source'))
             prefix = ''
             if applied_status_for(item, self._applied_map):
@@ -1728,7 +1821,7 @@ class CareerFlowApp(App[None]):
         self._vac_selected = item
         out = Text()
         out.append(str(item.get('title') or '') + '\n', style='bold #FAFAFA')
-        place_label = format_vacancy_place(item)
+        place_label = format_vacancy_place(item, lang=self._lang)
         if place_label == 'KZ':
             place_label = 'Kazakhstan'
         meta = [
@@ -2340,10 +2433,16 @@ class CareerFlowApp(App[None]):
             self._active_table().focus()
             self._load_vacancies(reset=True)
         elif bid == 'vf-level-junior':
-            self._vac_level = '' if self._vac_level == 'junior' else 'junior'
-            event.button.set_class(self._vac_level == 'junior', '-selected')
+            choices = ('', *VACANCY_LEVELS)
+            idx = (choices.index(self._vac_level) + 1) % len(choices) if self._vac_level in choices else 0
+            self._vac_level = choices[idx]
+            self._update_vac_level_pill()
             self._active_table().focus()
             self._load_vacancies(reset=True)
+        elif bid == 'vf-city-btn':
+            self.action_cycle_city()
+        elif bid == 'vf-format-btn':
+            self.action_cycle_format()
         elif bid == 'vf-salary-only':
             self._vac_salary_only = not self._vac_salary_only
             event.button.set_class(self._vac_salary_only, '-selected')
