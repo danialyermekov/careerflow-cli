@@ -488,6 +488,16 @@ DataTable > .datatable--cursor {
     padding: 0 2;
 }
 
+#update-banner {
+    dock: bottom;
+    height: 1;
+    background: #18181B;
+    color: #D97706;
+    padding: 0 1;
+    content-align: left middle;
+    overflow: hidden;
+}
+
 Footer {
     background: #111113;
     color: #A1A1AA;

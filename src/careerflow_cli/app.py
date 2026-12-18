@@ -46,6 +46,7 @@ from careerflow_cli.personal import (
     step_dates,
 )
 from careerflow_cli.professions import ALIASES, PROFESSIONS, local_profession, profession_slug
+from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
 
 ALL_PROFESSIONS = '__all__'
 TELEGRAM_JUNIORS_URL = 'https://t.me/careerflow_live_bot?start=juniors'
@@ -445,6 +446,7 @@ class CareerFlowApp(App[None]):
         self._apps_status_filter: str = ''
         self._apps_selected: dict[str, Any] | None = None
         self._apps_loaded: bool = False
+        self._available_update: str | None = None
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in {'toggle_experience', 'open_telegram'}:
@@ -629,6 +631,7 @@ class CareerFlowApp(App[None]):
                                 yield Button('No reply', id='ast-no_response', classes='pill')
                         yield Button('Open original posting (o)', id='apps-open-btn', classes='action-btn -hidden')
 
+        yield Static('', id='update-banner', classes='-hidden')
         yield Footer()
 
     def on_mount(self) -> None:
@@ -640,6 +643,7 @@ class CareerFlowApp(App[None]):
             self._splash = SplashScreen()
             self.push_screen(self._splash)
         self._load_initial()
+        self._run_update_check()
 
     async def on_unmount(self) -> None:
         if self._owns_client:
@@ -767,6 +771,25 @@ class CareerFlowApp(App[None]):
                 self.query_one(f'#ast-{suffix}', Button).label = str(strings[key])
         self._update_vac_prof_pill()
         self._update_vac_sort_pill()
+        self._render_update_banner()
+
+    def _render_update_banner(self) -> None:
+        with contextlib.suppress(NoMatches):
+            banner = self._base().query_one('#update-banner', Static)
+            if self._available_update:
+                banner.update(format_update_notice(self._available_update, lang=self._lang))
+                banner.remove_class('-hidden')
+            else:
+                banner.add_class('-hidden')
+
+    @work(exclusive=True, group='update-check')
+    async def _run_update_check(self) -> None:
+        if update_check_disabled():
+            return
+        latest = await check_for_update()
+        if latest:
+            self._available_update = latest
+            self._render_update_banner()
 
     def _sync_default_place_pills(self) -> None:
         if not self._market_place:
