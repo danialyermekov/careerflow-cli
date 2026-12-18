@@ -61,6 +61,7 @@ from careerflow_cli.export import (
     format_vacancies_csv,
     format_vacancies_markdown,
     format_vacancy_age,
+    format_vacancy_eligibility,
     format_vacancy_level,
     format_vacancy_place,
     format_vacancy_salary,
@@ -689,12 +690,15 @@ def _print_vacancies_table(
     start_index: int = 1,
 ) -> None:
     cli = tr_cli(lang)
+    has_eligibility = any(bool(format_vacancy_eligibility(i, lang)) for i in items)
     tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
     tbl.add_column('Title', max_width=36 if fits is not None else 42)
     tbl.add_column('Company', max_width=18 if fits is not None else 22)
     tbl.add_column(cli['vac_col_level'], style=TEXT_MUTED)
     tbl.add_column('Place')
+    if has_eligibility:
+        tbl.add_column(cli['vac_col_eligibility'], style=TEXT_MUTED)
     tbl.add_column(cli['vac_col_salary'], justify='right')
     tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
     if fits is not None:
@@ -722,9 +726,10 @@ def _print_vacancies_table(
             str(item.get('company') or '—'),
             level_str,
             place,
-            salary_cell,
-            age_str,
         ]
+        if has_eligibility:
+            row.append(format_vacancy_eligibility(item, lang) or '—')
+        row.extend([salary_cell, age_str])
         if fits is not None:
             fit = fits[idx]
             missing_str = ', '.join(skill_label(s) for s in fit.missing[:4])

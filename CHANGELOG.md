@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- Display optional vacancy `eligibility` reason (`kz` -> `KZ`, `worldwide` -> `World`, `kz_listed` -> `KZ listed`, localized in `en`/`ru`/`kk`) across CLI tables, TUI, and `--json`/`--csv`/`--md`/file exports; gracefully omitted on older API responses.
+
 ## [0.4.2] - 2026-12-18
 
 - Interactive self-update prompt on `careerflow` startup: update immediately and restart, skip once, or skip until the next release (`en`/`ru`/`kk`).

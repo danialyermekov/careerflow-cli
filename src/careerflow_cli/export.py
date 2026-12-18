@@ -33,6 +33,22 @@ _WORK_FORMAT_LABELS: dict[str, dict[str, str]] = {
     'kk': {'office': 'Кеңсе', 'hybrid': 'Гибрид', 'remote': 'Қашықтан'},
 }
 
+_ELIGIBILITY_LABELS: dict[str, dict[str, str]] = {
+    'en': {'kz': 'KZ', 'worldwide': 'World', 'kz_listed': 'KZ listed'},
+    'ru': {'kz': 'КЗ', 'worldwide': 'Мир', 'kz_listed': 'КЗ в списке'},
+    'kk': {'kz': 'ҚЗ', 'worldwide': 'Әлем', 'kz_listed': 'ҚЗ тізімде'},
+}
+_ELIGIBILITY_HEADERS = frozenset({'Access', 'Доступ', 'Қолжетім.'})
+
+
+def format_vacancy_eligibility(item: dict[str, Any], lang: str = 'en') -> str:
+    """Short localized eligibility reason (`kz` / `worldwide` / `kz_listed`), or '' if absent."""
+    raw = item.get('eligibility')
+    if not isinstance(raw, str) or not raw.strip():
+        return ''
+    key = raw.strip().lower()
+    return _ELIGIBILITY_LABELS.get(lang, _ELIGIBILITY_LABELS['en']).get(key, raw.strip())
+
 
 def format_work_format(fmt: str | None, lang: str = 'en') -> str:
     if not fmt:
@@ -262,7 +278,7 @@ def infer_export_format(path: Path, *, explicit: str | None = None) -> str:
     )
 
 
-def _csv_columns(has_fit: bool, has_applied: bool) -> list[str]:
+def _csv_columns(has_fit: bool, has_applied: bool, has_eligibility: bool = False) -> list[str]:
     cols = [
         'title',
         'company',
@@ -271,6 +287,10 @@ def _csv_columns(has_fit: bool, has_applied: bool) -> list[str]:
         'place',
         'location_city',
         'work_format',
+    ]
+    if has_eligibility:
+        cols.append('eligibility')
+    cols.extend([
         'source',
         'salary',
         'salary_min',
@@ -280,7 +300,7 @@ def _csv_columns(has_fit: bool, has_applied: bool) -> list[str]:
         'skills',
         'url',
         'id',
-    ]
+    ])
     if has_fit:
         cols.extend(['fit_matched', 'fit_total', 'missing_skills'])
     if has_applied:
@@ -295,6 +315,8 @@ def _csv_row_dict(
 ) -> dict[str, str]:
     skills_raw = item.get('skills') or []
     skills_str = ', '.join(str(s) for s in skills_raw) if isinstance(skills_raw, list) else str(skills_raw)
+    elig_raw = item.get('eligibility')
+    elig_str = elig_raw.strip() if isinstance(elig_raw, str) else ''
     row: dict[str, str] = {
         'id': vacancy_id(item),
         'title': str(item.get('title') or ''),
@@ -304,6 +326,7 @@ def _csv_row_dict(
         'place': format_vacancy_place(item),
         'location_city': str(item.get('location_city') or ''),
         'work_format': str(item.get('work_format') or ''),
+        'eligibility': elig_str,
         'source': source_name(item.get('source')),
         'salary': format_vacancy_salary(item),
         'salary_min': str(item['salary_min']) if item.get('salary_min') is not None else '',
@@ -330,7 +353,8 @@ def format_vacancies_csv(
 ) -> str:
     """Serialize vacancies to RFC 4180 CSV text."""
     has_applied = bool(applied_map and any(applied_status_for(i, applied_map) for i in items))
-    header = _csv_columns(fits is not None, has_applied)
+    has_eligibility = any(bool(format_vacancy_eligibility(i)) for i in items)
+    header = _csv_columns(fits is not None, has_applied, has_eligibility)
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=header, extrasaction='ignore')
     writer.writeheader()
@@ -351,6 +375,7 @@ def _md_row_line(
     *,
     fit: VacancyFit | None = None,
     include_fit_cols: bool = False,
+    include_eligibility_col: bool = False,
     applied_status: str | None = None,
     lang: str = 'en',
 ) -> str:
@@ -360,11 +385,14 @@ def _md_row_line(
     if applied_status:
         title_cell += f' `[{fmt_app_status(applied_status, lang)}]`'
     company = _md_escape(str(item.get('company') or '—'))
-    place = format_vacancy_place(item)
+    place = format_vacancy_place(item, lang=lang)
     salary = _md_escape(format_vacancy_salary(item))
     age = format_vacancy_age(item.get('published_at'), lang)
     src = _md_escape(source_name(item.get('source')))
-    cells = [str(num), title_cell, company, place, salary, age]
+    cells = [str(num), title_cell, company, place]
+    if include_eligibility_col:
+        cells.append(_md_escape(format_vacancy_eligibility(item, lang) or '—'))
+    cells.extend([salary, age])
     if include_fit_cols:
         if fit is not None:
             missing = ', '.join(skill_label(s) for s in fit.missing[:4])
@@ -388,8 +416,14 @@ def format_vacancies_markdown(
     """Format vacancies as a GitHub-flavored Markdown table."""
     cli = tr_cli(lang)
     include_fit = fits is not None
-    headers = ['#', 'Title', 'Company', 'Place', 'Salary', 'Age']
-    aligns = ['---:', '---', '---', '---', '---:', '---:']
+    include_eligibility = any(bool(format_vacancy_eligibility(i, lang)) for i in items)
+    headers = ['#', 'Title', 'Company', 'Place']
+    aligns = ['---:', '---', '---', '---']
+    if include_eligibility:
+        headers.append(cli['vac_col_eligibility'])
+        aligns.append('---')
+    headers.extend(['Salary', 'Age'])
+    aligns.extend(['---:', '---:'])
     if include_fit:
         headers.extend([cli['vac_col_fit'], cli['vac_col_missing']])
         aligns.extend(['---:', '---'])
@@ -408,6 +442,7 @@ def format_vacancies_markdown(
                 item,
                 fit=fit,
                 include_fit_cols=include_fit,
+                include_eligibility_col=include_eligibility,
                 applied_status=status,
                 lang=lang,
             )
@@ -477,8 +512,9 @@ def _export_csv(
                     seen_keys.add(url_key)
 
     has_applied = bool(applied_map and any(applied_status_for(i, applied_map) for i in items))
-    target_cols = list(existing_cols) if existing_cols else _csv_columns(fits is not None, has_applied)
-    for col in _csv_columns(fits is not None, has_applied):
+    has_eligibility = any(bool(format_vacancy_eligibility(i)) for i in items)
+    target_cols = list(existing_cols) if existing_cols else _csv_columns(fits is not None, has_applied, has_eligibility)
+    for col in _csv_columns(fits is not None, has_applied, has_eligibility):
         if col not in target_cols:
             target_cols.append(col)
 
@@ -675,7 +711,8 @@ def _export_md(
 
     header_line = table_lines[0]
     header_cols = [c.strip() for c in header_line.strip().strip('|').split('|')]
-    include_fit = len(header_cols) >= 9
+    include_eligibility = any(c in _ELIGIBILITY_HEADERS for c in header_cols)
+    include_fit = (len(header_cols) - int(include_eligibility)) >= 9
     existing_data_rows = table_lines[2:]
     seen_urls: set[str] = set()
     for row_line in existing_data_rows:
@@ -700,6 +737,7 @@ def _export_md(
                 item,
                 fit=fit,
                 include_fit_cols=include_fit,
+                include_eligibility_col=include_eligibility,
                 applied_status=status,
                 lang=lang,
             )
