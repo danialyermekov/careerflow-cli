@@ -82,7 +82,21 @@ pipx install careerflow-cli
 careerflow
 ```
 
-To upgrade later: `uv tool upgrade careerflow-cli`, `scoop update careerflow`, or `pipx upgrade careerflow-cli`.
+### Update
+
+`careerflow` tells you when a newer version is out. Check what you have with `careerflow --version`, then update with the same tool you installed it with:
+
+| Installed with | Update command |
+|---|---|
+| `uv tool install` | `uv tool upgrade careerflow-cli` |
+| `uvx` (no install) | `uvx --from careerflow-cli@latest careerflow` (runs the newest release; plain `uvx` may reuse a cached one) |
+| Scoop | `scoop update` then `scoop update careerflow` (the first command refreshes the bucket, so Scoop sees the new version) |
+| `pipx` | `pipx upgrade careerflow-cli` |
+| `pip` in a virtual environment | `python -m pip install --upgrade careerflow-cli` |
+
+Not sure which one you used? Run `uv tool list`, `scoop list careerflow` or `pipx list`: the tool that lists `careerflow-cli` is the one to update with. If an update reports nothing to do right after a release, wait a few minutes for PyPI to refresh and try again; `uv tool upgrade careerflow-cli --refresh` skips uv's cache.
+
+To remove it: `uv tool uninstall careerflow-cli`, `scoop uninstall careerflow` or `pipx uninstall careerflow-cli`. Run `careerflow logout` first if you signed in. Your saved searches and settings stay in `~/.config/careerflow/` (`%APPDATA%\careerflow\` on Windows); delete that folder too for a clean removal.
 
 Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Terminal.
 
