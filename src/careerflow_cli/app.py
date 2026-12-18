@@ -35,7 +35,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, load_config, save_config
-from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, tr
+from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, format_api_error, tr
 from careerflow_cli.personal import (
     STATUS_STYLES,
     default_device_name,
@@ -1066,9 +1066,10 @@ class CareerFlowApp(App[None]):
                 self.client.market_juniors(experience=self._juniors_experience or None, fresh=fresh),
             )
         except ApiError as error:
+            err_text = format_api_error(error, self._lang, default_url=self.client.base_url)
             if self._splash:
-                self._splash.set_status(f'error: {error} [press any key]')
-            self._base().query_one('#hud-ticker', Static).update(f'[#EF4444]{error}[/]')
+                self._splash.set_status(f'error: {err_text} [press any key]')
+            self._base().query_one('#hud-ticker', Static).update(f'[#EF4444]{err_text}[/]')
             return
 
         self._all_professions = list(history.get('professions') or [])
@@ -1178,7 +1179,7 @@ class CareerFlowApp(App[None]):
                     self._market_professions = list(history.get('professions') or [])
                     self._populate_professions_table()
         except ApiError as error:
-            self.notify(str(error), severity='error')
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
         self._render_market_data(history, salary=salary)
 
@@ -1283,7 +1284,7 @@ class CareerFlowApp(App[None]):
         try:
             data = await self.client.market_juniors(experience=self._juniors_experience or None)
         except ApiError as error:
-            self.notify(str(error), severity='error')
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
         self._render_juniors_data(data)
 
@@ -1412,7 +1413,7 @@ class CareerFlowApp(App[None]):
                 fresh=fresh,
             )
         except ApiError as error:
-            self.notify(str(error), severity='error')
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
         self._vac_total = int(data.get('total', 0))
         items = list(data.get('items') or [])
@@ -1556,7 +1557,9 @@ class CareerFlowApp(App[None]):
         try:
             result = await self.client.recommend(skills, lang=self._lang)
         except ApiError as error:
-            self.query_one('#match-gap-body', Static).update(f'[#EF4444]{error}[/]')
+            self.query_one('#match-gap-body', Static).update(
+                f'[#EF4444]{format_api_error(error, self._lang, default_url=self.client.base_url)}[/]'
+            )
             return
         self._match_result = result
         self._match_session_id = str(result.get('session_id') or '') or None
@@ -1819,7 +1822,7 @@ class CareerFlowApp(App[None]):
         try:
             saved = await self.client.save_roadmap_progress(session_id, payload)
         except ApiError as error:
-            self.notify(str(error), severity='error')
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
 
         returned = saved.get('progress')
@@ -1887,7 +1890,7 @@ class CareerFlowApp(App[None]):
         try:
             saved, created = await self.client.add_application(payload)
         except ApiError as error:
-            self.notify(str(error), severity='error')
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
         self._apps_loaded = False
         msg = f"Added to applications: {saved.get('title')}" if created else f"Already tracked: {saved.get('title')}"
@@ -1908,7 +1911,9 @@ class CareerFlowApp(App[None]):
         try:
             data = await self.client.list_applications(fresh=fresh)
         except ApiError as error:
-            base.query_one('#apps-detail-body', Static).update(f'[{RED}]{error}[/]')
+            base.query_one('#apps-detail-body', Static).update(
+                f'[{RED}]{format_api_error(error, self._lang, default_url=self.client.base_url)}[/]'
+            )
             return
         self._apps_loaded = True
         self._apps_items = list(data.get('items') or [])
@@ -2004,7 +2009,7 @@ class CareerFlowApp(App[None]):
         try:
             updated = await self.client.update_application(app_id, {'status': new_status})
         except ApiError as error:
-            self.notify(str(error), severity='error')
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
         self.notify(f"Status updated: {updated.get('status')}")
         self._load_applications(fresh=True)

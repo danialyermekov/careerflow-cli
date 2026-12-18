@@ -184,6 +184,14 @@ TEXT: dict[str, dict[str, object]] = {
             'tg_status_unlinked': 'Telegram reminders: [{muted}]not linked[/]. Run [bold #FAFAFA]careerflow telegram link[/] to connect.',
             # update check
             'update_available': 'Update available: careerflow-cli {current} → {latest} (uv tool upgrade careerflow-cli)',
+            # network / API errors
+            'err_unreachable': 'Cannot reach {url}. Check your internet connection or try again shortly.',
+            'err_cold_start_timeout': 'Timed out waiting for {url}. The server may be waking up from a cold start; wait 20-30 seconds and try again.',
+            'err_cold_start_http': '{url} is waking up or temporarily unavailable (HTTP {status}). Wait 20-30 seconds and try again.',
+            'err_invalid_response': 'Unexpected response from {url}. The server may be restarting; try again in a moment.',
+            'err_rate_limit': 'Rate limit reached. Try again in a minute.',
+            'err_auth': 'Authentication required or token expired. Run `careerflow login`.',
+            'err_cancelled': 'Cancelled.',
         },
     },
     'ru': {
@@ -368,6 +376,14 @@ TEXT: dict[str, dict[str, object]] = {
             'tg_status_unlinked': 'Напоминания в Telegram: [{muted}]не привязаны[/]. Подключить: [bold #FAFAFA]careerflow telegram link[/].',
             # update check
             'update_available': 'Доступна новая версия: careerflow-cli {current} → {latest} (uv tool upgrade careerflow-cli)',
+            # network / API errors
+            'err_unreachable': 'Нет доступа к {url}. Проверь интернет-соединение или попробуй чуть позже.',
+            'err_cold_start_timeout': 'Превышено время ожидания ответа от {url}. Сервер может просыпаться после холодного старта; подожди 20-30 секунд и повтори.',
+            'err_cold_start_http': 'Сервер {url} запускается или временно недоступен (HTTP {status}). Подожди 20-30 секунд и повтори.',
+            'err_invalid_response': 'Неожиданный ответ от {url}. Сервер может перезапускаться; попробуй снова через несколько секунд.',
+            'err_rate_limit': 'Слишком много запросов. Повтори через минуту.',
+            'err_auth': 'Требуется вход или токен истёк. Запусти `careerflow login`.',
+            'err_cancelled': 'Отменено.',
         },
     },
     'kk': {
@@ -552,6 +568,14 @@ TEXT: dict[str, dict[str, object]] = {
             'tg_status_unlinked': 'Telegram еске салғыштар: [{muted}]байланбаған[/]. Қосу: [bold #FAFAFA]careerflow telegram link[/].',
             # update check
             'update_available': 'Жаңа нұсқа бар: careerflow-cli {current} → {latest} (uv tool upgrade careerflow-cli)',
+            # network / API errors
+            'err_unreachable': '{url} серверіне қосылу мүмкін болмады. Интернет байланысын тексеріңіз немесе сәлден соң қайталаңыз.',
+            'err_cold_start_timeout': '{url} жауабын күту уақыты асып кетті. Сервер суық іске қосылудан оянып жатуы мүмкін; 20-30 секундтан кейін қайталаңыз.',
+            'err_cold_start_http': '{url} сервері іске қосылып жатыр немесе уақытша қолжетімсіз (HTTP {status}). 20-30 секунд күтіп қайталаңыз.',
+            'err_invalid_response': '{url} серверінен күтпеген жауап келді. Сервер қайта жүктеліп жатуы мүмкін; сәлден соң қайталаңыз.',
+            'err_rate_limit': 'Сұраулар тым көп. Бір минуттан кейін қайталаңыз.',
+            'err_auth': 'Кіру қажет немесе токен мерзімі бітті. `careerflow login` іске қосыңыз.',
+            'err_cancelled': 'Тоқтатылды.',
         },
     },
 }
@@ -575,6 +599,27 @@ def fmt_course_price(price: str | None, lang: str = 'en') -> str:
     if not price:
         return '—'
     return tr_cli(lang).get(f'price_{price.lower()}', price)
+
+
+def format_api_error(error: Exception, lang: str = 'en', *, default_url: str = 'https://careerflow.live') -> str:
+    """Return a clean user-facing message for ApiError or httpx.HTTPError in `lang`."""
+    cli = tr_cli(lang)
+    kind = getattr(error, 'kind', None)
+    url = getattr(error, 'base_url', '') or default_url
+    status = getattr(error, 'status_code', None)
+    if kind == 'unreachable':
+        return cli['err_unreachable'].format(url=url)
+    if kind == 'cold_start_timeout':
+        return cli['err_cold_start_timeout'].format(url=url)
+    if kind == 'cold_start_http':
+        return cli['err_cold_start_http'].format(url=url, status=status or 503)
+    if kind == 'invalid_response':
+        return cli['err_invalid_response'].format(url=url)
+    if kind == 'rate_limit':
+        return cli['err_rate_limit']
+    if kind == 'auth':
+        return cli['err_auth']
+    return str(error)
 
 
 def fmt_vacancies_gain(count: int, lang: str = 'en') -> str:

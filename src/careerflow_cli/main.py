@@ -9,6 +9,7 @@ import os
 import sys
 from typing import Any
 
+import httpx
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -30,7 +31,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
-from careerflow_cli.i18n import fmt_short_day
+from careerflow_cli.i18n import fmt_short_day, format_api_error, tr_cli
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
@@ -561,13 +562,25 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
                 sys.stderr.write(format_update_notice(latest, lang=lang) + '\n')
         return rc
 
+    cli = tr_cli(lang)
     try:
         return asyncio.run(runner())
+    except KeyboardInterrupt:
+        console.print(f"[{TEXT_MUTED}]{cli['err_cancelled']}[/]")
+        return 130
     except (ProfessionNotFoundError, ValueError) as error:
-        console.print(f'[bold #EF4444]Error:[/] {error}')
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {error}")
         return 2
     except ApiError as error:
-        console.print(f'[bold #EF4444]Error:[/] {error}')
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {format_api_error(error, lang, default_url=api_url or DEFAULT_API_URL)}")
+        return 1
+    except httpx.TimeoutException:
+        msg = cli['err_cold_start_timeout'].format(url=api_url or DEFAULT_API_URL)
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
+        return 1
+    except httpx.HTTPError:
+        msg = cli['err_unreachable'].format(url=api_url or DEFAULT_API_URL)
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
         return 1
 
 
