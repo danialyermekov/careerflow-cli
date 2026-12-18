@@ -422,11 +422,7 @@ async def run_roadmap(
         if args.profession
         else progress.get('selectedProfession') or results.get('top_profession') or ''
     )
-    by_prof = (results.get('roadmaps_by_profession') or {}).get(profession) or {}
-    roadmap = by_prof.get('roadmap_with_courses') or results.get('roadmap_with_courses') or {}
-    if not roadmap:
-        full_map = by_prof.get('gap') or by_prof.get('full') or results.get('full_roadmap') or {}
-        roadmap = {cat: {s: {'courses': []} for s in (skills or [])} for cat, skills in full_map.items()}
+    roadmap = extract_roadmap(results, str(profession))
 
     done_skills: list[str] = list(progress.get('doneSkills') or [])
     changed = False
@@ -563,6 +559,18 @@ async def run_roadmap(
     if remind:
         console.print(f'[{TEXT_MUTED}]The reminder needs a linked chat: careerflow telegram link[/]')
     return 0
+
+
+def extract_roadmap(results: dict[str, Any], profession: str) -> dict[str, Any]:
+    """Return the profession's roadmap_with_courses map, falling back to gap/full skill groups."""
+    by_prof = (results.get('roadmaps_by_profession') or {}).get(profession) or {}
+    roadmap = by_prof.get('roadmap_with_courses') or {}
+    if not roadmap and (not results.get('top_profession') or profession == results.get('top_profession')):
+        roadmap = results.get('roadmap_with_courses') or {}
+    if not roadmap:
+        full_map = by_prof.get('gap') or by_prof.get('full') or results.get('full_roadmap') or {}
+        roadmap = {cat: {s: {'courses': []} for s in (skills or [])} for cat, skills in full_map.items()}
+    return roadmap
 
 
 def order_steps(roadmap: dict[str, Any], path_steps: list[dict[str, Any]], priority: list[str]) -> list[dict[str, Any]]:
