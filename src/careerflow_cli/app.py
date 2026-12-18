@@ -454,6 +454,7 @@ class CareerFlowApp(App[None]):
         Binding('e', 'toggle_experience', '1-3 yrs'),
         Binding('t', 'open_telegram', 'Telegram'),
         Binding('u', 'open_account', 'Login'),
+        Binding('U', 'run_update', 'Update', show=False),
         Binding('l', 'cycle_lang', 'Lang'),
         Binding('question_mark', 'show_help', 'Help'),
         Binding('r', 'refresh_data', 'Refresh'),
@@ -470,6 +471,7 @@ class CareerFlowApp(App[None]):
         initial_tab: str = 'pane-market',
         lang: str | None = None,
         config: UserConfig | None = None,
+        skip_update_check: bool = False,
     ) -> None:
         super().__init__()
         self._config = config or load_config()
@@ -543,6 +545,7 @@ class CareerFlowApp(App[None]):
         self._applied_map: dict[str, str] = {}
         self._applied_map_checked: bool = False
         self._available_update: str | None = None
+        self._skip_update_check: bool = skip_update_check
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in {'toggle_experience', 'open_telegram'}:
@@ -581,6 +584,8 @@ class CareerFlowApp(App[None]):
             except (NoMatches, IndexError):
                 return False
             return pane == 'pane-match' and self.client.is_authenticated and bool(self._match_learned_steps)
+        if action == 'run_update':
+            return bool(self._available_update)
         return True
 
     def compose(self) -> ComposeResult:
@@ -909,19 +914,24 @@ class CareerFlowApp(App[None]):
         with contextlib.suppress(NoMatches):
             banner = self._base().query_one('#update-banner', Static)
             if self._available_update:
-                banner.update(format_update_notice(self._available_update, lang=self._lang))
+                banner.update(format_update_notice(self._available_update, lang=self._lang, tui=True))
                 banner.remove_class('-hidden')
             else:
                 banner.add_class('-hidden')
 
     @work(exclusive=True, group='update-check')
     async def _run_update_check(self) -> None:
-        if update_check_disabled():
+        if self._skip_update_check or update_check_disabled():
             return
         latest = await check_for_update()
         if latest:
             self._available_update = latest
             self._render_update_banner()
+            self.refresh_bindings()
+
+    def action_run_update(self) -> None:
+        if self._available_update:
+            self.exit(('update', self._available_update))
 
     def _sync_default_place_pills(self) -> None:
         if not self._market_place:

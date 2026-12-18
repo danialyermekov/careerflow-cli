@@ -84,6 +84,7 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 | `t` | Juniors | Open the Telegram juniors digest bot |
 | `o` | Global | Open selected posting, profession page, or next step's free course in browser |
 | `u` | Global | Sign in via device-code modal (or open Applications if signed in) |
+| `U` | Global | Install available CLI update and restart (active when update banner is shown) |
 | `l` | Global | Cycle interface language (`en` → `ru` → `kk`) and save to `config.toml` |
 | `r` | Global | Clear in-memory cache and refresh live data |
 | `?` | Global | Show keyboard shortcuts modal |
@@ -455,6 +456,17 @@ careerflow config --api-url http://127.0.0.1:8000
 careerflow config --reset
 ```
 
+### `careerflow update` (alias `upgrade`)
+
+Check PyPI for a newer release, auto-detect how `careerflow-cli` was installed (`uv tool`, Scoop, `pipx`, `pip`, or editable), and upgrade in place. Launching `careerflow` interactively also shows a startup update prompt when a newer version is available (with options to update immediately and restart, skip once, or skip until the next release).
+
+```bash
+careerflow update                       # check PyPI and prompt to upgrade
+careerflow update --yes                 # upgrade without confirmation prompt
+careerflow update --check               # check only, do not install
+careerflow update --check --json        # machine-readable version & installer info
+```
+
 ### `careerflow completion powershell | bash | zsh`
 
 Generate native tab-completion scripts covering all subcommands, flags, profession aliases, sources, and saved search names (read dynamically from `searches.json`).
@@ -480,7 +492,7 @@ Files stored in the config directory:
 | `last_vacancies.json` | Numbered cache from the last `vacancies` / `new` listing for `careerflow open <N>` and `careerflow apply <N>` |
 | `searches.json` | Named saved searches from `careerflow search save` |
 | `seen_vacancies.json` | Seen vacancy IDs per saved search (max 2000 per search) |
-| `update_check.json` | 24-hour cache of the latest PyPI release version |
+| `update_check.json` | 24-hour cache of the latest PyPI release version and optional skipped version |
 | `credentials.json` | Owner-only fallback token store if OS keyring is unavailable |
 
 ---

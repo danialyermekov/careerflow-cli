@@ -112,7 +112,19 @@ from careerflow_cli.searches import (
     update_seen,
     vacancy_id,
 )
-from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
+from careerflow_cli.update_check import (
+    STARTUP_CHECK_TIMEOUT,
+    check_for_update,
+    format_update_notice,
+    update_check_disabled,
+)
+from careerflow_cli.updater import (
+    detect_install_method,
+    prompt_startup_update,
+    relaunch_careerflow,
+    run_update_command,
+    run_upgrade,
+)
 from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
 
 
@@ -324,6 +336,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_comp_sh = sub.add_parser('completion', help='print shell tab-completion script (powershell, bash, zsh)')
     p_comp_sh.add_argument('shell', choices=SHELLS, help='target shell: powershell | bash | zsh')
+
+    p_upd = sub.add_parser('update', aliases=['upgrade'], help='check PyPI and upgrade careerflow-cli in place')
+    p_upd.add_argument('--check', action='store_true', help='check for a new version without installing')
+    p_upd.add_argument('-y', '--yes', action='store_true', dest='assume_yes', help='install without confirmation prompt')
+    p_upd.add_argument('--json', action='store_true', dest='as_json')
 
     return parser
 
@@ -1250,6 +1267,19 @@ def _should_use_spinner(args: argparse.Namespace) -> bool:
     )
 
 
+def _build_relaunch_argv(args: argparse.Namespace) -> list[str]:
+    relaunch: list[str] = []
+    if args.api_url:
+        relaunch.extend(['--api-url', args.api_url])
+    if args.lang:
+        relaunch.extend(['--lang', args.lang])
+    if args.no_splash:
+        relaunch.append('--no-splash')
+    if args.no_color:
+        relaunch.append('--no-color')
+    return relaunch
+
+
 def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1263,6 +1293,21 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     if args.command is None:
         if no_color:
             os.environ['NO_COLOR'] = '1'
+        relaunch_argv = _build_relaunch_argv(args)
+        console = Console(no_color=no_color)
+        skip_tui_update_check = False
+        if client is None and not update_check_disabled():
+            latest = asyncio.run(check_for_update(timeout=STARTUP_CHECK_TIMEOUT, respect_skipped=True))
+            if latest:
+                method = detect_install_method()
+                if method.kind != 'editable':
+                    choice = prompt_startup_update(latest, console=console, lang=lang, method=method)
+                    if choice == 'update':
+                        rc = run_upgrade(method, latest=latest, console=console, lang=lang)
+                        if rc == 0:
+                            return relaunch_careerflow(relaunch_argv, console=console, lang=lang)
+                        return rc
+                    skip_tui_update_check = True
         app = CareerFlowApp(
             client=client,
             api_url=api_url,
@@ -1270,13 +1315,32 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             show_splash=not args.no_splash,
             lang=lang,
             config=cfg,
+            skip_update_check=skip_tui_update_check,
         )
-        app.run()
+        result = app.run()
+        if isinstance(result, tuple) and len(result) == 2 and result[0] == 'update':
+            latest_from_tui = str(result[1])
+            rc = run_upgrade(detect_install_method(), latest=latest_from_tui, console=console, lang=lang)
+            if rc == 0:
+                return relaunch_careerflow(relaunch_argv, console=console, lang=lang)
+            return rc
         return 0
 
     if args.command == 'completion':
         sys.stdout.write(generate_completion(args.shell))
         return 0
+
+    if args.command in {'update', 'upgrade'}:
+        console = Console(no_color=no_color)
+        return asyncio.run(
+            run_update_command(
+                check_only=bool(args.check),
+                assume_yes=bool(args.assume_yes),
+                as_json=bool(args.as_json),
+                console=console,
+                lang=lang,
+            )
+        )
 
     console = Console(no_color=no_color)
     cli = tr_cli(lang)
