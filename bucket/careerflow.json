@@ -1,11 +1,11 @@
 {
-    "version": "0.4.1",
+    "version": "0.4.2",
     "description": "Terminal dashboard and CLI for Kazakhstan's IT job market powered by careerflow.live",
     "homepage": "https://careerflow.live",
     "license": "MIT",
     "depends": "uv",
-    "url": "https://github.com/danialyermekov/careerflow-cli/releases/download/v0.4.1/careerflow_cli-0.4.1-py3-none-any.whl",
-    "hash": "42e0bb3c4b4c782e695bc33b0f23082abe3c4e5b39ca2d65e219c5019d843c4b",
+    "url": "https://github.com/danialyermekov/careerflow-cli/releases/download/v0.4.2/careerflow_cli-0.4.2-py3-none-any.whl",
+    "hash": "4da53617ba786b0e35cf41de7f6d3452a0db554faa21d4f630b0d3567fb0d7d1",
     "installer": {
         "script": [
             "uv venv \"$dir\\venv\" --python \">=3.11\" --quiet",
