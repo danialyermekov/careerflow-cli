@@ -52,6 +52,7 @@ from careerflow_cli.charts import (
     pixel_line_chart,
     skill_label,
 )
+from careerflow_cli.commands_help import run_commands_help
 from careerflow_cli.completion import SHELLS, generate_completion
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
 from careerflow_cli.doctor import run_doctor
@@ -376,6 +377,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_doc = sub.add_parser('doctor', help='check CLI version, API reachability, auth status, config, and MCP extra')
     p_doc.add_argument('--json', action='store_true', dest='as_json')
+
+    p_cmds = sub.add_parser('commands', aliases=['cmds', 'help'], help='list all available commands and flags, or inspect one command in detail')
+    p_cmds.add_argument('target', nargs='?', default=None, help='optional command name or alias (e.g. vacancies, search, apps)')
+    p_cmds.add_argument('--all', action='store_true', dest='show_all', help='show every flag in the overview table')
+    p_cmds.add_argument('--json', action='store_true', dest='as_json')
 
     return parser
 
@@ -1404,6 +1410,17 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     if args.command == 'completion':
         sys.stdout.write(generate_completion(args.shell))
         return 0
+
+    if args.command in {'commands', 'cmds', 'help'}:
+        console = Console(no_color=no_color)
+        return run_commands_help(
+            parser,
+            target=args.target,
+            show_all=bool(args.show_all),
+            as_json=bool(args.as_json),
+            console=console,
+            lang=lang,
+        )
 
     if args.command == 'mcp':
         return run_mcp_stdio(api_url=api_url)

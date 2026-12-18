@@ -39,6 +39,9 @@ SUBCOMMANDS = (
     'upgrade',
     'mcp',
     'doctor',
+    'commands',
+    'cmds',
+    'help',
 )
 
 GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--no-splash', '--no-color', '--help')
@@ -86,6 +89,9 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'upgrade': ('--check', '-y', '--yes', '--json'),
     'mcp': (),
     'doctor': ('--json',),
+    'commands': ('--all', '--json'),
+    'cmds': ('--all', '--json'),
+    'help': ('--all', '--json'),
 }
 
 SEARCH_SAVE_FLAGS = (
