@@ -5,8 +5,9 @@
 <h1 align="center">CareerFlow CLI</h1>
 
 <p align="center">
-  Kazakhstan's IT job market in your terminal: open vacancies, skills in demand, salaries,<br>
-  entry-level roles and a skill match, counted daily by <a href="https://careerflow.live">careerflow.live</a>.
+  The IT job market of Kazakhstan and Russia in your terminal: open vacancies, skills in demand, salaries,<br>
+  entry-level roles and a skill match, counted daily by <a href="https://careerflow.live">careerflow.live</a>.<br>
+  Free and open source. No API key, no account needed, no telemetry.
 </p>
 
 <p align="center">
@@ -120,7 +121,7 @@ Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Termin
 | **4 Match** | type your skills and see the 20 professions ranked by fit with an ordered learning plan (next step, free course, `+N vacancies`, hours and ready-vacancies summary); press `d` to mark a step done when signed in |
 | **5 Applications** | your tracked applications and their status (after `careerflow login`) |
 
-The numbers are the same as on careerflow.live: postings open to candidates in Kazakhstan, on-site or remote, from hh.kz, freehire.me, Himalayas and Remote OK.
+The numbers are the same as on careerflow.live: postings open to candidates in Kazakhstan (default) or Russia (`--country ru`, `g` in the dashboard), on-site or remote, from hh.kz, hh.ru, freehire.me, Himalayas and Remote OK.
 
 ## Vacancy search, export & profile fit
 
@@ -414,7 +415,8 @@ Full methodology, verbatim prompts, reproducible runner script, raw JSONL teleme
 - Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills. Local caches (`update_check.json`, `last_vacancies.json`, `searches.json`, `seen_vacancies.json`) live in the same folder.
 - The sign-in token is kept in the OS keyring, with an owner-only `credentials.json` fallback. `careerflow logout` revokes it on the server.
 - AI keys are read from the environment only and never written to disk.
-- Without signing in, the CLI only reads public market data.
+- Without signing in, the CLI only reads public market data. No API key is needed; an account only for tracking applications and learning-plan progress.
+- No telemetry: the CLI sends no usage data. Its requests carry only the version in `User-Agent`; the daily update check asks PyPI for the latest version.
 
 ## Development
 
