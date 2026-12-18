@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif" width="960" alt="CareerFlow CLI: market dashboard, entry-level roles, vacancies and skill match">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif" width="960" alt="CareerFlow CLI: terminal commands and interactive TUI dashboard for market trends, junior roles, vacancies and skill match">
 </p>
 
 ## Install
