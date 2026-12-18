@@ -1,5 +1,5 @@
 """Generate native shell completion scripts for PowerShell, Bash, and Zsh."""
-from careerflow_cli.api import KZ_CITIES, VACANCY_LEVELS, VACANCY_SOURCES, WORK_FORMATS
+from careerflow_cli.api import ELIGIBILITY_VALUES, KZ_CITIES, VACANCY_LEVELS, VACANCY_SOURCES, WORK_FORMATS
 from careerflow_cli.config import LANGS
 from careerflow_cli.personal import APPLICATION_STATUSES, REJECTION_REASONS
 
@@ -55,11 +55,11 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'compare': ('--place', '--level', '--csv', '--md', '--json'),
     'skills': ('--place', '--level', '--trend', '--days', '--skills', '--limit', '--csv', '--md', '--json'),
     'salaries': ('--place', '--level', '--csv', '--md', '--json'),
-    'companies': ('--place', '--city', '--format', '--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
+    'companies': ('--place', '--city', '--format', '--eligibility', '--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
     'digest': ('--stale-days', '--mark-seen', '--json'),
-    'me': ('--skills', '--profession', '--place', '--city', '--format', '--level', '--days', '--missing-max', '--limit', '--md', '--json'),
+    'me': ('--skills', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--days', '--missing-max', '--limit', '--md', '--json'),
     'vacancies': (
-        '-q', '--query', '--profession', '--place', '--city', '--format', '--level', '--source', '--salary-only',
+        '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
         '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
         '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
     ),
@@ -87,7 +87,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
 }
 
 SEARCH_SAVE_FLAGS = (
-    '-q', '--query', '--profession', '--place', '--city', '--format', '--level', '--source', '--salary-only',
+    '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
     '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied', '--limit',
 )
 
@@ -96,6 +96,7 @@ FLAG_VALUES: dict[str, tuple[str, ...]] = {
     '--place': ('kz', 'remote'),
     '--city': KZ_CITIES,
     '--format': WORK_FORMATS,
+    '--eligibility': ELIGIBILITY_VALUES,
     '--level': VACANCY_LEVELS,
     '--source': VACANCY_SOURCES,
     '--sort': ('date', 'salary', 'fit'),

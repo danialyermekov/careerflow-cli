@@ -31,6 +31,7 @@ SOURCE_NAMES = {
 VACANCY_SOURCES = ('hh', 'freehire', 'himalayas', 'remoteok')
 VACANCY_LEVELS = ('junior', 'junior-1-3', 'middle', 'senior', 'lead')
 WORK_FORMATS = ('office', 'hybrid', 'remote')
+ELIGIBILITY_VALUES = ('kz', 'worldwide', 'kz_listed')
 KZ_CITIES = (
     'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
     'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
@@ -360,6 +361,7 @@ class CareerFlowClient:
         level: str | None = None,
         city: str | None = None,
         work_format: str | None = None,
+        eligibility: str | None = None,
         published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
@@ -372,6 +374,7 @@ class CareerFlowClient:
         clean_src = source.strip().lower() if source and source.strip() else None
         clean_city = normalize_city(city)
         clean_fmt = work_format.strip().lower() if work_format and work_format.strip() else None
+        clean_elig = eligibility.strip().lower() if eligibility and eligibility.strip() else None
         return await self._get(
             '/market/vacancies',
             {
@@ -380,6 +383,7 @@ class CareerFlowClient:
                 'level': level,
                 'city': clean_city,
                 'work_format': clean_fmt,
+                'eligibility': clean_elig,
                 'published_after': published_after,
                 'q': clean_q,
                 'has_salary': 'true' if has_salary else None,
@@ -398,6 +402,7 @@ class CareerFlowClient:
         level: str | None = None,
         city: str | None = None,
         work_format: str | None = None,
+        eligibility: str | None = None,
         published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
@@ -418,6 +423,7 @@ class CareerFlowClient:
                 level=level,
                 city=city,
                 work_format=work_format,
+                eligibility=eligibility,
                 published_after=published_after,
                 q=q,
                 has_salary=has_salary,

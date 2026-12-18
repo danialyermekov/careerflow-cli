@@ -28,6 +28,7 @@ from careerflow_cli.analytics import (
 )
 from careerflow_cli.api import (
     DEFAULT_API_URL,
+    ELIGIBILITY_VALUES,
     MAX_VACANCIES_LIMIT,
     VACANCY_LEVELS,
     VACANCY_SOURCES,
@@ -57,6 +58,7 @@ from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
     export_vacancies_to_file,
+    filter_by_eligibility,
     filter_since,
     format_vacancies_csv,
     format_vacancies_markdown,
@@ -137,6 +139,7 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--place', default=None, help='kz (or country) | remote')
     parser.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, shymkent)')
     parser.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    parser.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
     parser.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
     parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
@@ -212,6 +215,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
     p_comp.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty)')
     p_comp.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_comp.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
     p_comp.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_comp.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_comp.add_argument('--limit', type=int, default=100, help=f'number of postings to sample (1-{MAX_VACANCIES_LIMIT})')
@@ -231,6 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
     p_me.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
     p_me.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_me.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
     p_me.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
     p_me.add_argument('--days', type=int, default=DEFAULT_ME_DAYS, help=f'window in days for new postings (1-30, default {DEFAULT_ME_DAYS})')
     p_me.add_argument('--missing-max', type=int, default=DEFAULT_ME_MISSING_MAX, metavar='N', help=f'max missing skills to count as matching (default {DEFAULT_ME_MISSING_MAX})')
@@ -404,8 +409,11 @@ def _apply_post_filters_and_sort(
     missing_max: int | None,
     hide_applied: bool,
     applied_map: dict[str, str],
+    eligibility: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
     items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
+    if eligibility:
+        items = filter_by_eligibility(items, eligibility)
     if hide_applied and applied_map:
         items = [item for item in items if not applied_status_for(item, applied_map)]
     if user_skills:
@@ -445,6 +453,8 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
         parts.append(city_label(str(spec['city']), lang))
     if spec.get('work_format'):
         parts.append(format_work_format(str(spec['work_format']), lang))
+    if spec.get('eligibility'):
+        parts.append(format_vacancy_eligibility({'eligibility': spec['eligibility']}, lang))
     if spec.get('level'):
         parts.append(str(spec['level']))
     if spec.get('source'):
@@ -481,6 +491,7 @@ async def _fetch_for_search_spec(
         level=spec.get('level'),
         city=spec.get('city'),
         work_format=spec.get('work_format'),
+        eligibility=spec.get('eligibility'),
         published_after=pub_after,
         q=spec.get('query'),
         has_salary=True if spec.get('salary_only') else None,
@@ -500,6 +511,7 @@ async def _fetch_for_search_spec(
         missing_max=spec.get('missing_max'),
         hide_applied=bool(spec.get('hide_applied')),
         applied_map=applied_map or {},
+        eligibility=spec.get('eligibility'),
     )
     return items, total_count, fits
 
@@ -1027,6 +1039,7 @@ async def _run_subcommand(
                 'place': place,
                 'city': normalize_city(args.city),
                 'work_format': args.work_format,
+                'eligibility': args.eligibility,
                 'level': args.level,
                 'query': args.query.strip()[:100] if args.query and args.query.strip() else None,
                 'source': args.source,
@@ -1119,6 +1132,7 @@ async def _run_subcommand(
             level=args.level,
             city=normalize_city(args.city),
             work_format=args.work_format,
+            eligibility=args.eligibility,
             published_after=pub_after,
             q=args.query,
             has_salary=True if args.salary_only else None,
@@ -1136,6 +1150,7 @@ async def _run_subcommand(
             missing_max=args.missing_max,
             hide_applied=bool(args.hide_applied),
             applied_map=applied_map,
+            eligibility=args.eligibility,
         )
         save_last_vacancies(items)
 
