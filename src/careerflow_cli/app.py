@@ -35,8 +35,16 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, load_config, save_config
-from careerflow_cli.i18n import fmt_short_day, tr
-from careerflow_cli.personal import STATUS_STYLES, default_device_name, extract_profile_skills
+from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, tr
+from careerflow_cli.personal import (
+    STATUS_STYLES,
+    default_device_name,
+    extract_profile_skills,
+    extract_roadmap,
+    main_course,
+    order_steps,
+    step_dates,
+)
 from careerflow_cli.professions import ALIASES, PROFESSIONS, local_profession, profession_slug
 
 ALL_PROFESSIONS = '__all__'
@@ -351,6 +359,8 @@ class CareerFlowApp(App[None]):
         Binding('p', 'pick_profession', 'Role'),
         Binding('v', 'view_vacancies', 'Vacancies'),
         Binding('a', 'track_vacancy', 'Track'),
+        Binding('d', 'mark_step_done', 'Done'),
+        Binding('D', 'unmark_step_done', 'Undo step', show=False),
         Binding('e', 'toggle_experience', '1-3 yrs'),
         Binding('t', 'open_telegram', 'Telegram'),
         Binding('u', 'open_account', 'Login'),
@@ -420,6 +430,13 @@ class CareerFlowApp(App[None]):
         self._match_professions: list[tuple[str, float]] = []
         self._match_selected_prof: str | None = None
         self._match_primary_url: str | None = None
+        self._match_session_id: str | None = None
+        self._match_progress: dict[str, Any] = {}
+        self._match_paths: dict[tuple[str, str], dict[str, Any] | None] = {}
+        self._match_impacts: dict[str, dict[str, Any]] = {}
+        self._match_open_steps: list[dict[str, Any]] = []
+        self._match_learned_steps: list[dict[str, Any]] = []
+        self._match_current_roadmap: dict[str, Any] = {}
         self._profile_skills_checked: bool = False
 
         # Applications tab state
@@ -454,6 +471,18 @@ class CareerFlowApp(App[None]):
             except (NoMatches, IndexError):
                 return False
             return pane in {'pane-match', 'pane-market', 'pane-juniors'}
+        if action == 'mark_step_done':
+            try:
+                pane = self._base().query_one('#switcher', ContentSwitcher).current
+            except (NoMatches, IndexError):
+                return False
+            return pane == 'pane-match' and self.client.is_authenticated and bool(self._match_open_steps)
+        if action == 'unmark_step_done':
+            try:
+                pane = self._base().query_one('#switcher', ContentSwitcher).current
+            except (NoMatches, IndexError):
+                return False
+            return pane == 'pane-match' and self.client.is_authenticated and bool(self._match_learned_steps)
         return True
 
     def compose(self) -> ComposeResult:
@@ -562,8 +591,9 @@ class CareerFlowApp(App[None]):
                         mrank_zone.border_title = 'RANKED PROFESSIONS'
                         yield DataTable(id='match-table', cursor_type='row')
                     with VerticalScroll(id='match-gap-zone', classes='zone col-half-r') as mgap_zone:
-                        mgap_zone.border_title = 'SKILL GAP & FREE COURSES'
+                        mgap_zone.border_title = 'LEARNING PLAN'
                         yield Static(str(tr(self._lang)['match_hint']), id='match-gap-body')
+                        yield Button('Mark done (d)', id='match-done-btn', classes='action-btn -hidden')
                         yield Button('View vacancies (v)', id='match-vac-btn', classes='action-btn action-btn-primary -hidden')
 
             # ─── TAB 5: APPLICATIONS ──────────────────────────────────
@@ -639,6 +669,10 @@ class CareerFlowApp(App[None]):
                     self._render_juniors_data(self._latest_juniors)
                 if self._vac_items:
                     self._render_vacancies_table()
+                if self._match_result is not None:
+                    self._populate_match_table()
+                    if self._match_selected_prof:
+                        self._render_match_plan(self._match_selected_prof)
 
     def _update_hud_chrome(self) -> None:
         base = self._base()
@@ -712,6 +746,7 @@ class CareerFlowApp(App[None]):
         self.query_one('#apps-login-btn', Button).label = str(strings['login_btn'])
         self.query_one('#apps-logout-btn', Button).label = str(strings['logout_btn'])
         self._update_match_vac_btn()
+        self._update_match_done_btn()
         self._sync_apps_auth_ui()
         if not self._apps_loaded:
             compact_kpi = self._short or self._narrow
@@ -845,6 +880,10 @@ class CareerFlowApp(App[None]):
             self._render_juniors_data(self._latest_juniors)
         if self._vac_items:
             self._render_vacancies_table()
+        if self._match_result is not None:
+            self._populate_match_table()
+            if self._match_selected_prof:
+                self._select_match_profession(self._match_selected_prof)
         self.notify(f'Language: {self._lang.upper()}')
 
     def action_refresh_data(self) -> None:
@@ -940,6 +979,8 @@ class CareerFlowApp(App[None]):
             self._sync_apps_auth_ui()
             self.notify('Signed in to CareerFlow.')
             self._load_applications(fresh=True)
+            if self._match_result is not None and self._match_selected_prof:
+                self._render_match_plan(self._match_selected_prof)
             if not self._saved_skills:
                 self._load_profile_skills_for_match()
 
@@ -958,6 +999,8 @@ class CareerFlowApp(App[None]):
         self._apps_selected = None
         self._sync_apps_auth_ui()
         self._load_applications(fresh=True)
+        if self._match_result is not None and self._match_selected_prof:
+            self._render_match_plan(self._match_selected_prof)
         self.notify('Signed out.')
 
     def _sync_apps_auth_ui(self) -> None:
@@ -1315,6 +1358,17 @@ class CareerFlowApp(App[None]):
             btn.add_class('-hidden')
         btn.refresh(layout=True)
 
+    def _update_match_done_btn(self) -> None:
+        btn = self.query_one('#match-done-btn', Button)
+        strings = tr(self._lang)
+        if self.client.is_authenticated and self._match_open_steps:
+            first_skill = skill_label(self._match_open_steps[0]['skill'])
+            btn.label = str(strings['plan_mark_done_btn']).format(skill=first_skill)
+            btn.remove_class('-hidden')
+        else:
+            btn.add_class('-hidden')
+        btn.refresh(layout=True)
+
     def _update_vac_sort_pill(self) -> None:
         strings = tr(self._lang)
         key = {'date': 'sort_date', 'salary': 'sort_salary', 'match': 'sort_match'}[self._vac_sort]
@@ -1446,6 +1500,23 @@ class CareerFlowApp(App[None]):
         self.query_one('#vac-detail-body', Static).update(out)
 
     # ─── Match tab ────────────────────────────────────────────────────
+    def _populate_match_table(self) -> None:
+        table = self.query_one('#match-table', DataTable)
+        table.clear()
+        bar_cells = 6 if self._narrow else 10
+        max_name = 17 if self._narrow else 24
+        row_keys: list[str] = []
+        for rank, (name, score) in enumerate(self._match_professions, start=1):
+            display = local_profession(name, self._lang)
+            trimmed = display if len(display) <= max_name else display[:max_name - 1] + '…'
+            pct = round(score * 100)
+            bars = max(0, min(bar_cells, round(score * bar_cells)))
+            bar = Text('█' * bars + '░' * (bar_cells - bars), style=GREEN if rank <= 3 else '#A1A1AA')
+            table.add_row(str(rank), trimmed, f'{pct}%', bar, key=name)
+            row_keys.append(name)
+        if self._match_selected_prof and self._match_selected_prof in row_keys:
+            table.move_cursor(row=row_keys.index(self._match_selected_prof))
+
     @work(exclusive=True, group='match')
     async def _run_match(self, raw_skills: str) -> None:
         skills = [s.strip() for s in raw_skills.replace(';', ',').split(',') if s.strip()]
@@ -1458,102 +1529,305 @@ class CareerFlowApp(App[None]):
             save_config(self._config)
         except OSError:
             pass
-        self.query_one('#match-gap-body', Static).update('Matching against live vacancies on careerflow.live...')
+        self.query_one('#match-gap-body', Static).update(str(tr(self._lang)['plan_loading']))
         try:
             result = await self.client.recommend(skills, lang=self._lang)
         except ApiError as error:
             self.query_one('#match-gap-body', Static).update(f'[#EF4444]{error}[/]')
             return
         self._match_result = result
+        self._match_session_id = str(result.get('session_id') or '') or None
+        self._match_progress = {}
+        self._match_paths = {}
+        self._match_impacts = {}
+        if self.client.is_authenticated and self._match_session_id:
+            with contextlib.suppress(ApiError):
+                state = await self.client.recommendation_state(self._match_session_id, fresh=True)
+                if isinstance(state.get('progress'), dict):
+                    self._match_progress = dict(state['progress'])
+
         scores = result.get('final_scores') or {}
         ranked = sorted(scores.items(), key=lambda kv: -float(kv[1]))
         self._match_professions = [(name, float(score)) for name, score in ranked]
-        table = self.query_one('#match-table', DataTable)
-        table.clear()
-        bar_cells = 6 if self._narrow else 10
-        max_name = 17 if self._narrow else 24
-        for rank, (name, score) in enumerate(self._match_professions, start=1):
-            display = local_profession(name, self._lang)
-            trimmed = display if len(display) <= max_name else display[:max_name - 1] + '…'
-            pct = round(score * 100)
-            bars = max(0, min(bar_cells, round(score * bar_cells)))
-            bar = Text('█' * bars + '░' * (bar_cells - bars), style=GREEN if rank <= 3 else '#A1A1AA')
-            table.add_row(str(rank), trimmed, f'{pct}%', bar, key=name)
-        if self._match_professions:
-            self._show_match_gap(self._match_professions[0][0])
+        self._match_selected_prof = self._match_professions[0][0] if self._match_professions else None
+        self._populate_match_table()
+        if self._match_selected_prof:
+            top_prof = self._match_selected_prof
+            path: dict[str, Any] | None = None
+            with contextlib.suppress(ApiError):
+                fetched = await self.client.learning_path(top_prof, skills, lang=self._lang)
+                if isinstance(fetched, dict) and fetched.get('profession') == top_prof:
+                    path = fetched
+            self._match_paths[(top_prof, self._lang)] = path
+            self._render_match_plan(top_prof)
 
-    def _show_match_gap(self, profession: str) -> None:
+    def _select_match_profession(self, profession: str) -> None:
+        if not self._match_result:
+            return
+        self._match_selected_prof = profession
+        self._render_match_plan(profession)
+        if (profession, self._lang) not in self._match_paths:
+            self._load_match_path(profession, self._lang)
+
+    @work(exclusive=True, group='match-path')
+    async def _load_match_path(self, profession: str, lang: str) -> None:
+        path: dict[str, Any] | None = None
+        with contextlib.suppress(ApiError):
+            fetched = await self.client.learning_path(profession, list(self._saved_skills), lang=lang)
+            if isinstance(fetched, dict) and fetched.get('profession') == profession:
+                path = fetched
+        self._match_paths[(profession, lang)] = path
+        if self._match_selected_prof == profession and self._lang == lang:
+            self._render_match_plan(profession)
+
+    def _render_match_plan(self, profession: str) -> None:
         if not self._match_result:
             return
         self._match_selected_prof = profession
         self._match_primary_url = None
+        strings = tr(self._lang)
+
         roadmaps = self._match_result.get('roadmaps_by_profession') or {}
         entry = roadmaps.get(profession) or {}
         gap_groups = entry.get('gap') or {}
         full_groups = entry.get('full') or {}
-        courses_map = entry.get('roadmap_with_courses') or (
-            self._match_result.get('roadmap_with_courses') if profession == self._match_result.get('top_profession') else {}
-        ) or {}
-
-        missing: list[tuple[str, str]] = [
-            (cat, skill) for cat, items in gap_groups.items() for skill in (items or [])
-        ]
-        missing_set = {s.lower() for _, s in missing}
+        missing_set = {str(s).lower() for items in gap_groups.values() for s in (items or [])}
         matched = [
-            skill for items in full_groups.values() for skill in (items or []) if skill.lower() not in missing_set
+            str(skill) for items in full_groups.values() for skill in (items or []) if str(skill).lower() not in missing_set
         ]
+
+        roadmap = extract_roadmap(self._match_result, profession)
+        self._match_current_roadmap = roadmap
+        path_cached = (profession, self._lang) in self._match_paths
+        path = self._match_paths.get((profession, self._lang))
+        priority = list(self._match_progress.get('priority') or [])
+        steps = order_steps(roadmap, (path or {}).get('steps') or [], priority)
+
+        done_set = set(self._match_progress.get('doneSkills') or [])
+        open_steps = [step for step in steps if step['key'] not in done_set]
+        learned = [step for step in steps if step['key'] in done_set]
+        self._match_open_steps = open_steps
+        self._match_learned_steps = learned
+
+        weekly = self._match_progress.get('weeklyHours') if isinstance(self._match_progress.get('weeklyHours'), int) else None
+        dates = step_dates(open_steps, weekly)
+        impact = self._match_impacts.get(profession)
 
         score = float((self._match_result.get('final_scores') or {}).get(profession, 0.0))
         demand = (self._match_result.get('demand_scores') or {}).get(profession) or {}
+
         out = Text()
-        out.append(f'{local_profession(profession, self._lang)}\n', style='bold #FAFAFA')
-        out.append(f'Match score: {round(score * 100)}%', style=f'bold {GREEN}')
+        out.append(f'{local_profession(profession, self._lang)}  ', style='bold #FAFAFA')
+        out.append(f'{round(score * 100)}%', style=f'bold {GREEN}')
         if demand.get('vacancies') is not None:
-            out.append(f" · {fmt_count(demand['vacancies'])} open (30d)", style=TEXT_SOFT)
-        out.append('\n\n')
+            out.append(f" · {fmt_count(demand['vacancies'])} {strings['plan_open_short']}", style=TEXT_SOFT)
+        if steps and (self.client.is_authenticated or learned):
+            done_text = str(strings['plan_done_count']).format(done=len(learned), total=len(steps))
+            out.append(f' · {done_text}', style=GREEN)
+        out.append('\n')
+
+        if path and path.get('steps'):
+            hours = sum(int((step['path'] or {}).get('hours') or 0) for step in open_steps)
+            before = path.get('ready_before', 0)
+            total = path.get('total', 0)
+            after = path['steps'][-1].get('ready_after', before)
+            summary_tpl = str(strings['plan_summary'])
+            out.append(summary_tpl.format(before=before, total=total, after=after, hours=hours) + '\n', style=TEXT_SOFT)
+        elif path_cached and path is None and steps:
+            out.append(str(strings['plan_fallback_order']) + '\n', style=TEXT_MUTED)
+
+        if impact and impact.get('ready_vacancies_after') is not None:
+            out.append(
+                str(strings['plan_impact']).format(
+                    before=impact.get('ready_vacancies_before', 0),
+                    after=impact['ready_vacancies_after'],
+                ) + '\n',
+                style=f'bold {GREEN}',
+            )
+
+        if weekly and dates and open_steps:
+            end_day = fmt_short_day(dates[open_steps[-1]['key']], self._lang)
+            out.append(str(strings['plan_pace_end']).format(weekly=weekly, day=end_day) + '\n', style=TEXT_MUTED)
+
+        def step_meta(step: dict[str, Any], *, include_unlocks: bool) -> str:
+            info = step['path'] or {}
+            parts: list[str] = []
+            if info.get('gain'):
+                parts.append(fmt_vacancies_gain(int(info['gain']), self._lang))
+            elif info.get('share'):
+                parts.append(str(strings['plan_asked_in']).format(pct=round(float(info['share']) * 100)))
+            if include_unlocks and info.get('unlocks'):
+                parts.append(str(strings['plan_only_gap']).format(n=info['unlocks']))
+            if info.get('hours'):
+                parts.append(str(strings['plan_hours']).format(h=info['hours']))
+            if step['key'] in dates:
+                parts.append(str(strings['plan_by_date']).format(day=fmt_short_day(dates[step['key']], self._lang)))
+            return ' · '.join(parts)
+
+        if open_steps:
+            first = open_steps[0]
+            out.append('\n' + str(strings['plan_next_step']).format(total=len(open_steps)) + '\n', style=f'bold {GREEN}')
+            out.append(f"  {skill_label(first['skill'])}", style='bold #FAFAFA')
+            first_meta = step_meta(first, include_unlocks=not self._narrow)
+            if first_meta:
+                out.append(f'  {first_meta}', style=TEXT_MUTED)
+            out.append('\n')
+
+            course = main_course(first['info'])
+            if course:
+                raw_title = str(course.get('title') or '')
+                max_title = 30 if self._narrow else 46
+                title = raw_title if len(raw_title) <= max_title else raw_title[:max_title - 1].rstrip() + '…'
+                url = str(course.get('course_url') or '')
+                plat = str(course.get('platform') or '')
+                out.append('  → ', style=TEXT_MUTED)
+                out.append(title, style=f'underline {TEXT} link {url}' if url else TEXT)
+                if plat:
+                    out.append(f' ({plat})', style=TEXT_MUTED)
+                out.append('\n')
+                if url:
+                    self._match_primary_url = url
+            elif first['skill'].lower() == 'sql':
+                practice_url = f'{self.client.base_url}/learn'
+                out.append('  → ', style=TEXT_MUTED)
+                out.append('SQL Practice', style=f'underline {GREEN} link {practice_url}')
+                out.append('\n')
+                self._match_primary_url = practice_url
+            elif first['skill'].lower() == 'python':
+                practice_url = f'{self.client.base_url}/learn/python'
+                out.append('  → ', style=TEXT_MUTED)
+                out.append('Python Practice', style=f'underline {GREEN} link {practice_url}')
+                out.append('\n')
+                self._match_primary_url = practice_url
+            else:
+                out.append('  ' + str(strings['plan_no_free_course']) + '\n', style=TEXT_MUTED)
+
+            if len(open_steps) > 1:
+                out.append('\n' + str(strings['plan_then']) + '\n', style='bold #A1A1AA')
+                for number, step in enumerate(open_steps[1:], start=2):
+                    out.append(f'  {number:>2}. ', style=TEXT_MUTED)
+                    out.append(skill_label(step['skill']), style=TEXT)
+                    meta_str = step_meta(step, include_unlocks=False)
+                    if meta_str:
+                        out.append(f'  {meta_str}', style=TEXT_MUTED)
+                    out.append('\n')
+        elif steps:
+            out.append('\n' + str(strings['plan_all_done']) + '\n', style=f'bold {GREEN}')
+        else:
+            out.append('\n' + str(strings['plan_all_covered']) + '\n', style=GREEN)
+
+        if learned:
+            out.append('\n' + str(strings['plan_learned']) + '  ', style='bold #A1A1AA')
+            for i, step in enumerate(learned):
+                if i:
+                    out.append(', ', style=TEXT_MUTED)
+                out.append('✓ ', style=GREEN)
+                out.append(skill_label(step['skill']), style=TEXT_SOFT)
+            out.append('\n')
 
         if matched:
-            out.append('Matched: ', style=f'bold {GREEN}')
-            out.append(', '.join(skill_label(s) for s in dict.fromkeys(matched)) + '\n\n', style=TEXT)
+            out.append('\n' + str(strings['plan_matched']) + ': ', style=f'bold {GREEN}')
+            out.append(', '.join(skill_label(s) for s in dict.fromkeys(matched)) + '\n', style=TEXT_SOFT)
 
-        if missing:
-            out.append(f'Missing skills ({len(missing)}):\n', style=f'bold {AMBER}')
-            for cat, skill in missing[:10]:
-                out.append(f'  ● {skill_label(skill)}', style=AMBER)
-                if skill.lower() == 'sql':
-                    practice_url = f'{self.client.base_url}/learn'
-                    out.append('  ->  ', style=TEXT_MUTED)
-                    out.append('SQL Practice', style=f'underline {GREEN} link {practice_url}')
-                    if not self._match_primary_url:
-                        self._match_primary_url = practice_url
-                elif skill.lower() == 'python':
-                    practice_url = f'{self.client.base_url}/learn/python'
-                    out.append('  ->  ', style=TEXT_MUTED)
-                    out.append('Python Practice', style=f'underline {GREEN} link {practice_url}')
-                    if not self._match_primary_url:
-                        self._match_primary_url = practice_url
-                else:
-                    skill_courses = ((courses_map.get(cat) or {}).get(skill) or {}).get('courses') or []
-                    free = [c for c in skill_courses if (c.get('price_type') or '').lower() == 'free']
-                    best = (free or skill_courses)[0] if (free or skill_courses) else None
-                    if best:
-                        raw_title = str(best.get('title') or 'Course')
-                        title = raw_title if len(raw_title) <= 44 else raw_title[:43].rstrip() + '…'
-                        plat = str(best.get('platform') or '')
-                        url = str(best.get('course_url') or '')
-                        out.append('  ->  ', style=TEXT_MUTED)
-                        out.append(title, style=f'underline {TEXT} link {url}' if url else TEXT)
-                        if plat:
-                            out.append(f' ({plat})', style=TEXT_MUTED)
-                        if not self._match_primary_url and url:
-                            self._match_primary_url = url
-                out.append('\n')
-            if self._match_primary_url:
-                out.append('\nClick any linked course or press (o) to open the first one.', style=TEXT_MUTED)
-        else:
-            out.append('You already cover all tracked core skills for this profession.', style=GREEN)
+        hints: list[str] = []
+        if self._match_primary_url:
+            hints.append(str(strings['plan_hint_course']))
+        if self.client.is_authenticated and (open_steps or learned):
+            hints.append(str(strings['plan_hint_done']))
+        if hints:
+            out.append('\n' + ' · '.join(hints), style=TEXT_MUTED)
+
         self.query_one('#match-gap-body', Static).update(out)
+        self._update_match_done_btn()
         self._update_match_vac_btn()
+        self.refresh_bindings()
+
+    def action_mark_step_done(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-match':
+            return
+        if not self.client.is_authenticated or not self._match_open_steps:
+            return
+        self._toggle_match_step(self._match_open_steps[0], mark_done=True)
+
+    def action_unmark_step_done(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-match':
+            return
+        if not self.client.is_authenticated or not self._match_learned_steps:
+            return
+        self._toggle_match_step(self._match_learned_steps[-1], mark_done=False)
+
+    @work(exclusive=True, group='match-progress')
+    async def _toggle_match_step(self, step: dict[str, Any], *, mark_done: bool) -> None:
+        profession = self._match_selected_prof
+        if not profession:
+            return
+        strings = tr(self._lang)
+        session_id = self._match_session_id
+        if not session_id:
+            with contextlib.suppress(ApiError):
+                history = await self.client.recommendation_history(limit=1, fresh=True)
+                items = history.get('items') or []
+                if items:
+                    session_id = str(items[0]['id'])
+                    self._match_session_id = session_id
+        if not session_id:
+            self.notify(str(strings['plan_no_session']), severity='warning')
+            return
+
+        done_skills = list(self._match_progress.get('doneSkills') or [])
+        key = str(step['key'])
+        if mark_done:
+            if key not in done_skills:
+                done_skills.append(key)
+        else:
+            if key in done_skills:
+                done_skills.remove(key)
+
+        payload: dict[str, Any] = {
+            'doneSkills': done_skills,
+            'categoryOrder': list(self._match_progress.get('categoryOrder') or list(self._match_current_roadmap.keys())),
+            'skillOrders': dict(self._match_progress.get('skillOrders') or {}),
+            'selectedProfession': profession,
+        }
+        try:
+            saved = await self.client.save_roadmap_progress(session_id, payload)
+        except ApiError as error:
+            self.notify(str(error), severity='error')
+            return
+
+        returned = saved.get('progress')
+        if isinstance(returned, dict):
+            self._match_progress = {**self._match_progress, **returned}
+        else:
+            self._match_progress = {**self._match_progress, **payload}
+
+        impact: dict[str, Any] | None = None
+        if mark_done and done_skills:
+            with contextlib.suppress(ApiError):
+                impact = await self.client.progress_impact(profession, list(self._saved_skills), done_skills)
+            if impact:
+                self._match_impacts[profession] = impact
+        elif not done_skills:
+            self._match_impacts.pop(profession, None)
+
+        self._render_match_plan(profession)
+        label = skill_label(step['skill'])
+        if mark_done and impact and impact.get('ready_vacancies_after') is not None:
+            self.notify(
+                str(strings['plan_marked_impact_notify']).format(
+                    skill=label,
+                    before=impact.get('ready_vacancies_before', 0),
+                    after=impact['ready_vacancies_after'],
+                )
+            )
+        elif mark_done:
+            self.notify(str(strings['plan_marked_notify']).format(skill=label))
+        else:
+            self.notify(str(strings['plan_unmarked_notify']).format(skill=label))
 
     @work(exclusive=True, group='profile-skills')
     async def _load_profile_skills_for_match(self) -> None:
@@ -1797,6 +2071,8 @@ class CareerFlowApp(App[None]):
                 self._update_application_status(str(self._apps_selected['id']), bid[4:])
         elif bid == 'match-run-btn':
             self._run_match(self.query_one('#match-input', Input).value)
+        elif bid == 'match-done-btn':
+            self.action_mark_step_done()
         elif bid == 'match-vac-btn':
             if self._match_selected_prof:
                 self._open_vacancies_for(self._match_selected_prof)
@@ -1862,7 +2138,7 @@ class CareerFlowApp(App[None]):
     def _on_match_pick(self, event: DataTable.RowSelected | DataTable.RowHighlighted) -> None:
         key = event.row_key.value
         if key is not None:
-            self._show_match_gap(str(key))
+            self._select_match_profession(str(key))
 
     @on(DataTable.RowSelected, '#apps-table')
     @on(DataTable.RowHighlighted, '#apps-table')

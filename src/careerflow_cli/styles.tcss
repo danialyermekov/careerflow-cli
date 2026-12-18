@@ -458,7 +458,7 @@ DataTable > .datatable--cursor {
     text-style: bold;
 }
 
-#vac-open-btn, #vac-track-btn, #apps-open-btn, #apps-login-btn, #match-vac-btn {
+#vac-open-btn, #vac-track-btn, #apps-open-btn, #apps-login-btn, #match-done-btn, #match-vac-btn {
     margin-top: 1;
     width: 100%;
 }

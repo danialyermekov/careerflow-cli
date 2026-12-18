@@ -7,7 +7,7 @@ TEXT: dict[str, dict[str, object]] = {
         'tabs_short': {'market': 'Mkt', 'juniors': 'Jun', 'vacancies': 'Vac', 'match': 'Mat', 'applications': 'App'},
         'keys': {
             'market': 'Market', 'juniors': 'Juniors', 'vacancies': 'Vacancies', 'match': 'Match', 'applications': 'Apps',
-            'open': 'Open URL', 'track': 'Track', 'exp': '1-3 yrs', 'telegram': 'Telegram', 'search': 'Search',
+            'open': 'Open URL', 'track': 'Track', 'done': 'Mark done', 'exp': '1-3 yrs', 'telegram': 'Telegram', 'search': 'Search',
             'lang': 'Lang', 'help': 'Help', 'refresh': 'Refresh', 'quit': 'Quit',
         },
         'all_professions': 'All professions',
@@ -37,7 +37,7 @@ TEXT: dict[str, dict[str, object]] = {
             'juniors_meta': 'SALARIES & EMPLOYERS',
             'vac_detail': 'POSTING INSPECTOR',
             'match_rank': 'RANKED PROFESSIONS',
-            'match_gap': 'SKILL GAP & FREE COURSES',
+            'match_gap': 'LEARNING PLAN',
             'apps_list': 'APPLICATIONS',
             'apps_detail': 'APPLICATION INSPECTOR',
         },
@@ -55,6 +55,32 @@ TEXT: dict[str, dict[str, object]] = {
         'apps_total': 'Tracked', 'apps_interviews': 'Interviews', 'apps_offers': 'Offers', 'apps_answer_rate': 'Answer rate',
         'no_vacancies': 'No loaded postings match these filters.',
         'match_hint': 'Enter your skills above or pick a preset to run live matching via careerflow.live.',
+        'plan_summary': 'Now {before} of {total} → {after} after plan · ≈ {hours} h',
+        'plan_summary_short': '{before}/{total} → {after} after plan · ≈ {hours} h',
+        'plan_impact': 'With marked steps: {after} ready (was {before})',
+        'plan_pace_end': 'At {weekly} h/wk ends around {day}',
+        'plan_fallback_order': 'Order unavailable right now; showing skill groups.',
+        'plan_next_step': 'NEXT STEP · 1 of {total}',
+        'plan_then': 'THEN',
+        'plan_learned': 'LEARNED',
+        'plan_open_short': 'open',
+        'plan_asked_in': 'asked in {pct}%',
+        'plan_only_gap': 'only gap in {n}',
+        'plan_hours': '≈ {h} h',
+        'plan_by_date': 'by {day}',
+        'plan_no_free_course': 'No free course yet: check official docs or free videos.',
+        'plan_all_done': 'Every step is marked. Press v for vacancies.',
+        'plan_all_covered': 'You already cover all tracked core skills for this profession.',
+        'plan_matched': 'Matched',
+        'plan_done_count': '{done}/{total} done',
+        'plan_mark_done_btn': 'Mark done: {skill} (d)',
+        'plan_hint_course': 'o: course',
+        'plan_hint_done': 'd: done · D: undo',
+        'plan_marked_notify': 'Marked {skill} done',
+        'plan_marked_impact_notify': 'Marked {skill} done ({before} → {after} ready vacancies)',
+        'plan_unmarked_notify': 'Unmarked {skill}',
+        'plan_no_session': 'Run a match while signed in to save step progress.',
+        'plan_loading': 'Building learning plan...',
         'help_title': 'CAREERFLOW TERMINAL · KEYBOARD SHORTCUTS',
         'help_body': (
             '  1..5              Tabs: Market, Juniors, Vacancies, Match, Applications\n'
@@ -66,6 +92,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Open vacancies for selected role (Match/Market/Juniors)\n'
             '  p                 Filter vacancies by profession (on Vacancies)\n'
             '  a                 Add selected vacancy to Applications (on Vacancies)\n'
+            '  d / D             Mark next plan step done / undo (on Match, signed in)\n'
             '  u                 Sign in to CareerFlow account (or open Apps)\n'
             '  e / t             1-3 yrs toggle / Telegram digest (on Juniors)\n'
             '  l / r / ? / q     Language / Refresh / Help / Quit\n\n'
@@ -81,7 +108,7 @@ TEXT: dict[str, dict[str, object]] = {
         'tabs_short': {'market': 'Рын', 'juniors': 'Джун', 'vacancies': 'Вак', 'match': 'Подб', 'applications': 'Откл'},
         'keys': {
             'market': 'Рынок', 'juniors': 'Джуниоры', 'vacancies': 'Вакансии', 'match': 'Подбор', 'applications': 'Отклики',
-            'open': 'Открыть', 'track': 'В отклики', 'exp': '1-3 года', 'telegram': 'Telegram', 'search': 'Поиск',
+            'open': 'Открыть', 'track': 'В отклики', 'done': 'Готово', 'exp': '1-3 года', 'telegram': 'Telegram', 'search': 'Поиск',
             'lang': 'Язык', 'help': 'Справка', 'refresh': 'Обновить', 'quit': 'Выход',
         },
         'all_professions': 'Все профессии',
@@ -111,7 +138,7 @@ TEXT: dict[str, dict[str, object]] = {
             'juniors_meta': 'ЗАРПЛАТЫ И РАБОТОДАТЕЛИ',
             'vac_detail': 'КАРТОЧКА ВАКАНСИИ',
             'match_rank': 'ПОДХОДЯЩИЕ ПРОФЕССИИ',
-            'match_gap': 'ПРОБЕЛЫ И БЕСПЛАТНЫЕ КУРСЫ',
+            'match_gap': 'ПЛАН ОБУЧЕНИЯ',
             'apps_list': 'ОТКЛИКИ',
             'apps_detail': 'КАРТОЧКА ОТКЛИКА',
         },
@@ -129,6 +156,32 @@ TEXT: dict[str, dict[str, object]] = {
         'apps_total': 'Всего', 'apps_interviews': 'Интервью', 'apps_offers': 'Офферы', 'apps_answer_rate': 'Ответы',
         'no_vacancies': 'Среди загруженных вакансий совпадений нет.',
         'match_hint': 'Введите навыки выше или выберите пресет для подбора на живых вакансиях careerflow.live.',
+        'plan_summary': 'Сейчас {before} из {total} → {after} после плана · ≈ {hours} ч',
+        'plan_summary_short': '{before}/{total} → {after} после плана · ≈ {hours} ч',
+        'plan_impact': 'С отмеченными: доступно {after} (было {before})',
+        'plan_pace_end': 'При {weekly} ч/нед план до {day}',
+        'plan_fallback_order': 'Порядок сейчас недоступен, шаги показаны по группам.',
+        'plan_next_step': 'СЛЕДУЮЩИЙ ШАГ · 1 из {total}',
+        'plan_then': 'ДАЛЕЕ',
+        'plan_learned': 'ИЗУЧЕНО',
+        'plan_open_short': 'откр.',
+        'plan_asked_in': 'в {pct}% вакансий',
+        'plan_only_gap': 'единств. в {n}',
+        'plan_hours': '≈ {h} ч',
+        'plan_by_date': 'к {day}',
+        'plan_no_free_course': 'Бесплатного курса пока нет: проверь официальную документацию.',
+        'plan_all_done': 'Все шаги отмечены. Нажми v, чтобы открыть вакансии.',
+        'plan_all_covered': 'Все ключевые навыки этой профессии уже закрыты.',
+        'plan_matched': 'Есть навыки',
+        'plan_done_count': '{done}/{total} готово',
+        'plan_mark_done_btn': 'Отметить: {skill} (d)',
+        'plan_hint_course': 'o: курс',
+        'plan_hint_done': 'd: отметить · D: отмена',
+        'plan_marked_notify': 'Отмечен шаг: {skill}',
+        'plan_marked_impact_notify': 'Отмечено: {skill} ({before} → {after} доступных вакансий)',
+        'plan_unmarked_notify': 'Снята отметка: {skill}',
+        'plan_no_session': 'Запусти подбор после входа, чтобы сохранять прогресс.',
+        'plan_loading': 'Считаем план обучения...',
         'help_title': 'CAREERFLOW TERMINAL · ГОРЯЧИЕ КЛАВИШИ',
         'help_body': (
             '  1..5              Вкладки: Рынок, Джуниоры, Вакансии, Подбор, Отклики\n'
@@ -140,6 +193,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Вакансии по выбранной профессии (Подбор/Рынок/Джуниоры)\n'
             '  p                 Выбрать профессию для фильтра (на вкладке Вакансии)\n'
             '  a                 Добавить выбранную вакансию в отклики (Вакансии)\n'
+            '  d / D             Отметить следующий шаг плана / отменить (Подбор, после входа)\n'
             '  u                 Войти в аккаунт CareerFlow (или открыть Отклики)\n'
             '  e / t             Опыт 1-3 года / Telegram-дайджест (Джуниоры)\n'
             '  l / r / ? / q     Язык / Обновить / Справка / Выход\n\n'
@@ -155,7 +209,7 @@ TEXT: dict[str, dict[str, object]] = {
         'tabs_short': {'market': 'Нар', 'juniors': 'Джун', 'vacancies': 'Орын', 'match': 'Ірік', 'applications': 'Өтін'},
         'keys': {
             'market': 'Нарық', 'juniors': 'Джуниор', 'vacancies': 'Орындар', 'match': 'Іріктеу', 'applications': 'Өтінім',
-            'open': 'Ашу', 'track': 'Тіркеу', 'exp': '1-3 жыл', 'telegram': 'Telegram', 'search': 'Іздеу',
+            'open': 'Ашу', 'track': 'Тіркеу', 'done': 'Орындалды', 'exp': '1-3 жыл', 'telegram': 'Telegram', 'search': 'Іздеу',
             'lang': 'Тіл', 'help': 'Анықтама', 'refresh': 'Жаңарту', 'quit': 'Шығу',
         },
         'all_professions': 'Барлық мамандықтар',
@@ -185,7 +239,7 @@ TEXT: dict[str, dict[str, object]] = {
             'juniors_meta': 'ЖАЛАҚЫ ЖӘНЕ ЖҰМЫС БЕРУШІЛЕР',
             'vac_detail': 'БОС ОРЫН КАРТОЧКАСЫ',
             'match_rank': 'СӘЙКЕС МАМАНДЫҚТАР',
-            'match_gap': 'ЖЕТІСПЕЙТІН ДАҒДЫЛАР ЖӘНЕ КУРСТАР',
+            'match_gap': 'ОҚУ ЖОСПАРЫ',
             'apps_list': 'ӨТІНІМДЕР',
             'apps_detail': 'ӨТІНІМ КАРТОЧКАСЫ',
         },
@@ -203,6 +257,32 @@ TEXT: dict[str, dict[str, object]] = {
         'apps_total': 'Барлығы', 'apps_interviews': 'Сұхбаттар', 'apps_offers': 'Офферлер', 'apps_answer_rate': 'Жауап үлесі',
         'no_vacancies': 'Жүктелген бос орындар ішінде сәйкестік жоқ.',
         'match_hint': 'Жоғарыда дағдыларыңызды жазыңыз немесе пресет таңдаңыз (careerflow.live).',
+        'plan_summary': 'Қазір {before}/{total} → {after} жоспардан кейін · ≈ {hours} сағ',
+        'plan_summary_short': '{before}/{total} → {after} жоспардан кейін · ≈ {hours} сағ',
+        'plan_impact': 'Белгіленгенмен: {after} қолжетімді (бұрын {before})',
+        'plan_pace_end': 'Аптасына {weekly} сағ болса, {day} дейін',
+        'plan_fallback_order': 'Реті қазір есептелмеді, топтар бойынша көрсетілді.',
+        'plan_next_step': 'КЕЛЕСІ ҚАДАМ · 1 / {total}',
+        'plan_then': 'КЕЙІН',
+        'plan_learned': 'МЕҢГЕРІЛДІ',
+        'plan_open_short': 'ашық',
+        'plan_asked_in': '{pct}% бос орында',
+        'plan_only_gap': '{n} орында жалғыз',
+        'plan_hours': '≈ {h} сағ',
+        'plan_by_date': '{day} дейін',
+        'plan_no_free_course': 'Тегін курс әзірге жоқ: ресми құжаттаманы қараңыз.',
+        'plan_all_done': 'Барлық қадам белгіленді. Бос орындар үшін v басыңыз.',
+        'plan_all_covered': 'Бұл мамандықтың негізгі дағдылары сізде бар.',
+        'plan_matched': 'Бар дағдылар',
+        'plan_done_count': '{done}/{total} дайын',
+        'plan_mark_done_btn': 'Белгілеу: {skill} (d)',
+        'plan_hint_course': 'o: курс',
+        'plan_hint_done': 'd: белгілеу · D: қайтару',
+        'plan_marked_notify': 'Белгіленді: {skill}',
+        'plan_marked_impact_notify': 'Белгіленді: {skill} ({before} → {after} бос орын)',
+        'plan_unmarked_notify': 'Белгі алынды: {skill}',
+        'plan_no_session': 'Прогресті сақтау үшін кіріп, іріктеуді іске қосыңыз.',
+        'plan_loading': 'Оқу жоспары есептелуде...',
         'help_title': 'CAREERFLOW TERMINAL · ПЕРНЕЛЕР',
         'help_body': (
             '  1..5              Бөлімдер: Нарық, Джуниор, Орындар, Іріктеу, Өтінім\n'
@@ -214,6 +294,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Таңдалған мамандықтың бос орындары (Іріктеу/Нарық)\n'
             '  p                 Мамандық бойынша сүзу (Бос орындар)\n'
             '  a                 Бос орынды өтінімдерге қосу (Бос орындар)\n'
+            '  d / D             Келесі қадамды белгілеу / қайтару (Іріктеу, кірген соң)\n'
             '  u                 CareerFlow аккаунтына кіру (немесе Өтінімдер)\n'
             '  e / t             1-3 жыл тәжірибе / Telegram дайджесті (Джуниорлар)\n'
             '  l / r / ? / q     Тіл / Жаңарту / Анықтама / Шығу\n\n'
@@ -229,6 +310,25 @@ TEXT: dict[str, dict[str, object]] = {
 
 def tr(lang: str) -> dict[str, object]:
     return TEXT.get(lang, TEXT['en'])
+
+
+def fmt_vacancies_gain(count: int, lang: str = 'en') -> str:
+    if lang == 'ru':
+        mod100 = abs(count) % 100
+        mod10 = abs(count) % 10
+        if 11 <= mod100 <= 14:
+            word = 'вакансий'
+        elif mod10 == 1:
+            word = 'вакансия'
+        elif 2 <= mod10 <= 4:
+            word = 'вакансии'
+        else:
+            word = 'вакансий'
+        return f'+{count} {word}'
+    if lang == 'kk':
+        return f'+{count} бос орын'
+    word = 'vacancy' if count == 1 else 'vacancies'
+    return f'+{count} {word}'
 
 
 def fmt_short_day(iso_day: str | None, lang: str = 'en') -> str:

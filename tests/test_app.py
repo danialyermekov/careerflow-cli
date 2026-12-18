@@ -267,3 +267,134 @@ def test_cli_subcommands_validation_aliases_csv_and_json(capsys):
 
     assert main(['learn'], client=mock_client()) == 0
     assert '/learn/python' in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('size', [(120, 32), (100, 32)])
+async def test_tui_match_ordered_learning_path_and_step_marking(monkeypatch, tmp_path, size):
+    from textual.widgets import Button, Static
+
+    monkeypatch.setattr('careerflow_cli.app.save_config', lambda cfg: tmp_path / 'config.toml')
+    session_id = 'sess-plan-0001'
+    stored_progress: dict[str, object] = {'doneSkills': [], 'selectedProfession': 'Data Analyst', 'weeklyHours': 5}
+    saved_payloads: list[dict[str, object]] = []
+
+    rec_data = {
+        'session_id': session_id,
+        'top_profession': 'Data Analyst',
+        'final_scores': {'Data Analyst': 0.86, 'Data Scientist': 0.65},
+        'demand_scores': {'Data Analyst': {'vacancies': 70}},
+        'roadmaps_by_profession': {
+            'Data Analyst': {
+                'full': {'core': ['sql', 'python'], 'bi': ['tableau', 'power bi'], 'stats': ['a/b testing']},
+                'gap': {'bi': ['tableau', 'power bi'], 'stats': ['a/b testing']},
+                'roadmap_with_courses': {
+                    'bi': {
+                        'tableau': {
+                            'courses': [
+                                {'title': 'Paid Tableau Pro', 'platform': 'Udemy', 'price_type': 'paid', 'course_url': 'https://example.com/paid'},
+                                {'title': 'Tableau Free Basics', 'platform': 'Coursera', 'price_type': 'free', 'course_url': 'https://example.com/tableau'},
+                            ]
+                        },
+                        'power bi': {
+                            'courses': [
+                                {'title': 'Power BI Free', 'platform': 'Stepik', 'price_type': 'free', 'course_url': 'https://example.com/pbi'},
+                            ]
+                        },
+                    },
+                    'stats': {'a/b testing': {'courses': []}},
+                },
+            }
+        },
+    }
+    path_data = {
+        'profession': 'Data Analyst',
+        'total': 70,
+        'ready_before': 20,
+        'steps': [
+            {'category': 'bi', 'skill': 'powerbi', 'hours': 15, 'share': 0.4, 'unlocks': 3, 'gain': 8, 'ready_after': 28},
+            {'category': 'bi', 'skill': 'tableau', 'hours': 15, 'share': 0.3, 'unlocks': 0, 'gain': 0, 'ready_after': 28},
+            {'category': 'stats', 'skill': 'a/b testing', 'hours': 20, 'share': 0.25, 'unlocks': 0, 'gain': 13, 'ready_after': 41},
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        p = request.url.path
+        body = json.loads(request.content.decode()) if request.content else None
+        if p == '/market/history':
+            return httpx.Response(200, json=MARKET_HISTORY)
+        if p == '/market/juniors':
+            return httpx.Response(200, json=JUNIORS_DATA)
+        if p == '/recommend':
+            return httpx.Response(200, json=rec_data)
+        if p == '/recommendation/learning-path':
+            return httpx.Response(200, json=path_data)
+        if p == f'/recommendation/{session_id}/state':
+            return httpx.Response(200, json={'results': rec_data, 'progress': dict(stored_progress), 'filters': {}})
+        if p == f'/recommendation/{session_id}/progress':
+            saved_payloads.append(body)
+            stored_progress.update(body)
+            return httpx.Response(200, json={'saved': True, 'progress': dict(stored_progress)})
+        if p == '/recommendation/progress-impact':
+            return httpx.Response(200, json={
+                'profession': 'Data Analyst',
+                'marked_count': len(body['done_skills']),
+                'ready_vacancies_before': 20,
+                'ready_vacancies_after': 28,
+            })
+        return httpx.Response(404)
+
+    # Signed-out user sees ordered path, summary, free course, and no mark-done button.
+    guest = CareerFlowClient('https://careerflow.live', retries=0, retry_delay=0.0, transport=httpx.MockTransport(handler))
+    guest_app = CareerFlowApp(client=guest, show_splash=False, config=UserConfig(lang='ru'))
+    async with guest_app.run_test(size=size) as pilot:
+        await pilot.pause(0.2)
+        await pilot.press('4')
+        await pilot.pause(0.15)
+        await pilot.click('#preset-data')
+        await pilot.pause(0.25)
+
+        plan_text = str(guest_app.query_one('#match-gap-body', Static).render())
+        assert 'Сейчас 20 из 70 → 41 после плана · ≈ 50 ч' in plan_text
+        assert 'Power BI' in plan_text and 'Tableau' in plan_text
+        assert plan_text.index('Power BI') < plan_text.index('Tableau') < plan_text.index('A/b testing')
+        assert '+8 вакансий' in plan_text and '≈ 15 ч' in plan_text
+        assert 'Power BI Free' in plan_text
+        assert guest_app.check_action('mark_step_done', ()) is False
+        assert '-hidden' in guest_app.query_one('#match-done-btn', Button).classes
+        assert guest_app.query_one('#match-gap-zone').region.width > 35
+        assert guest_app.query_one('#match-rank-zone').region.width > 35
+    await guest.aclose()
+
+    # Signed-in user can mark the next step done with `d` and undo with `D`.
+    authed = CareerFlowClient('https://careerflow.live', token='cf_cli_test_tok', retries=0, retry_delay=0.0, transport=httpx.MockTransport(handler))
+    authed_app = CareerFlowApp(client=authed, show_splash=False, config=UserConfig(lang='en'))
+    async with authed_app.run_test(size=size) as pilot:
+        await pilot.pause(0.2)
+        await pilot.press('4')
+        await pilot.pause(0.15)
+        await pilot.click('#preset-data')
+        await pilot.pause(0.25)
+
+        assert authed_app.check_action('mark_step_done', ()) is True
+        assert '-hidden' not in authed_app.query_one('#match-done-btn', Button).classes
+        assert authed_app._match_primary_url == 'https://example.com/pbi'
+
+        await pilot.press('d')
+        await pilot.pause(0.25)
+        assert saved_payloads[-1]['doneSkills'] == ['bi::power bi']
+        assert 'weeklyHours' not in saved_payloads[-1]
+        plan_after = str(authed_app.query_one('#match-gap-body', Static).render())
+        assert '1/3 done' in plan_after
+        assert 'With marked steps: 28 ready (was 20)' in plan_after
+        assert 'Tableau Free Basics' in plan_after
+        assert 'Paid Tableau Pro' not in plan_after
+        assert '✓ Power BI' in plan_after
+        assert authed_app._match_primary_url == 'https://example.com/tableau'
+
+        await pilot.press('D')
+        await pilot.pause(0.25)
+        assert saved_payloads[-1]['doneSkills'] == []
+        plan_undone = str(authed_app.query_one('#match-gap-body', Static).render())
+        assert '0/3 done' in plan_undone
+    await authed.aclose()
