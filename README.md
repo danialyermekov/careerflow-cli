@@ -17,25 +17,74 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif" width="960" alt="CareerFlow CLI: terminal commands and interactive TUI dashboard for market trends, junior roles, vacancies and skill match">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif?v=2" width="960" alt="CareerFlow CLI: terminal commands and interactive TUI dashboard for market trends, junior roles, vacancies and skill match">
 </p>
 
 ## Install
 
+### Recommended: `uv` (no pre-installed Python needed)
+
+Install `uv` first if you do not have it yet:
+
+```powershell
+# Windows (PowerShell)
+winget install --id astral-sh.uv -e
+# or: powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
 ```bash
-pipx install careerflow-cli      # or: uv tool install careerflow-cli
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Then install and run `careerflow`:
+
+```bash
+uv tool install careerflow-cli
+uv tool update-shell             # ensures ~/.local/bin is on PATH; reopen your terminal if needed
 careerflow
 ```
 
 Try it without installing: `uvx --from careerflow-cli careerflow`.
 
-Before the first PyPI release, install from GitHub:
+### Windows (Scoop)
 
-```bash
-uv tool install "git+https://github.com/danialyermekov/careerflow-cli"
+If you use [Scoop](https://scoop.sh) (install it with `irm get.scoop.sh | iex`):
+
+```powershell
+scoop bucket add careerflow https://github.com/danialyermekov/careerflow-cli
+scoop install careerflow
+careerflow
 ```
 
-Needs Python 3.11+ and a terminal of at least 100 × 30. Works on Linux, macOS and Windows Terminal.
+Scoop pulls `uv` automatically if needed, installs `careerflow` into an isolated environment, and adds the shim to `PATH` immediately.
+
+### `pipx` (requires Python 3.11+ on `PATH`)
+
+Install `pipx` first if you do not have it yet, then reopen your terminal:
+
+```bash
+# macOS
+brew install pipx && pipx ensurepath
+
+# Debian / Ubuntu
+sudo apt install pipx && pipx ensurepath
+
+# Windows (requires Python 3.11+ from python.org, not the Microsoft Store stub)
+python -m pip install --user pipx
+python -m pipx ensurepath
+```
+
+Then install `careerflow-cli`:
+
+```bash
+pipx install careerflow-cli
+careerflow
+```
+
+To upgrade later: `uv tool upgrade careerflow-cli`, `scoop update careerflow`, or `pipx upgrade careerflow-cli`.
+
+Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Terminal.
 
 ## What you get
 
@@ -132,7 +181,7 @@ uv run ruff check .
 
 The API and the website live in [danialyermekov/careerflow](https://github.com/danialyermekov/careerflow). That repository's CI checks that the responses this CLI reads keep their shape.
 
-Releases: bump `version` in `pyproject.toml` and `src/careerflow_cli/__init__.py`, then push a `v*` tag. The release workflow builds the package and publishes it to PyPI.
+Releases: bump `version` in `pyproject.toml`, `src/careerflow_cli/__init__.py` and `bucket/careerflow.json` (plus the wheel `hash`), then push a `v*` tag. The release workflow builds the package and publishes it to PyPI.
 
 ## License
 
