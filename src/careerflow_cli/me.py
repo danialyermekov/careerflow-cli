@@ -22,6 +22,8 @@ from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money
 from careerflow_cli.config import UserConfig
 from careerflow_cli.export import (
     filter_by_eligibility,
+    filter_exclude,
+    filter_min_salary,
     filter_since,
     format_vacancy_age,
     format_vacancy_eligibility,
@@ -29,6 +31,8 @@ from careerflow_cli.export import (
     format_vacancy_place,
     format_vacancy_salary,
     format_work_format,
+    parse_exclude_terms,
+    parse_min_salary,
     parse_published_at,
 )
 from careerflow_cli.fit import (
@@ -201,6 +205,10 @@ async def run_me(
     work_format = getattr(args, 'work_format', None)
     eligibility = getattr(args, 'eligibility', None)
     level = getattr(args, 'level', None)
+    min_salary_raw = getattr(args, 'min_salary', None)
+    min_salary_kzt = parse_min_salary(min_salary_raw) if min_salary_raw else None
+    exclude_raw = getattr(args, 'exclude', None)
+    exclude_terms = parse_exclude_terms(exclude_raw)
 
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
     window = timedelta(days=days)
@@ -215,6 +223,7 @@ async def run_me(
         city=city,
         work_format=work_format,
         eligibility=eligibility,
+        has_salary=True if min_salary_kzt is not None else None,
         limit=limit,
         fresh=False,
     )
@@ -225,6 +234,7 @@ async def run_me(
         city=city,
         work_format=work_format,
         eligibility=eligibility,
+        has_salary=True if min_salary_kzt is not None else None,
         published_after=cutoff_iso,
         limit=min(limit, 100),
         fresh=False,
@@ -235,6 +245,12 @@ async def run_me(
         filter_since(list(recent_data.get('items') or []), window, now=ref_now),
         eligibility,
     )
+    if min_salary_kzt is not None:
+        current_raw = filter_min_salary(current_raw, min_salary_kzt)
+        recent_raw = filter_min_salary(recent_raw, min_salary_kzt)
+    if exclude_terms:
+        current_raw = filter_exclude(current_raw, exclude_terms)
+        recent_raw = filter_exclude(recent_raw, exclude_terms)
     total_open = int(current_data.get('total') or len(current_raw))
     all_items = _merge_dedup(current_raw, recent_raw)
 

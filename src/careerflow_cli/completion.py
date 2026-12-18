@@ -57,10 +57,10 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'salaries': ('--place', '--level', '--csv', '--md', '--json'),
     'companies': ('--place', '--city', '--format', '--eligibility', '--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
     'digest': ('--stale-days', '--mark-seen', '--json'),
-    'me': ('--skills', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--days', '--missing-max', '--limit', '--md', '--json'),
+    'me': ('--skills', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--min-salary', '-x', '--exclude', '--days', '--missing-max', '--limit', '--md', '--json'),
     'vacancies': (
         '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
-        '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
+        '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
         '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
     ),
     'open': ('--print-url',),
@@ -88,7 +88,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
 
 SEARCH_SAVE_FLAGS = (
     '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
-    '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied', '--limit',
+    '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied', '--limit',
 )
 
 FLAG_VALUES: dict[str, tuple[str, ...]] = {

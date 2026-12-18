@@ -29,7 +29,11 @@ from careerflow_cli.charts import (
 from careerflow_cli.config import UserConfig
 from careerflow_cli.export import (
     filter_by_eligibility,
+    filter_exclude,
+    filter_min_salary,
     filter_since,
+    parse_exclude_terms,
+    parse_min_salary,
     parse_published_at,
     parse_since,
     since_to_published_after,
@@ -726,7 +730,7 @@ async def run_digest(
             eligibility=spec.get('eligibility'),
             published_after=pub_after,
             q=spec.get('query'),
-            has_salary=True if spec.get('salary_only') else None,
+            has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
             source=spec.get('source'),
             limit=int(spec.get('limit') or 50),
             fresh=False,
@@ -735,6 +739,11 @@ async def run_digest(
         if spec.get('since'):
             with contextlib.suppress(ValueError):
                 items = filter_since(items, parse_since(str(spec['since'])), now=ref_now)
+        if spec.get('min_salary'):
+            with contextlib.suppress(ValueError):
+                items = filter_min_salary(items, parse_min_salary(str(spec['min_salary'])))
+        if spec.get('exclude'):
+            items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
         spec_skills = (
             await resolve_user_skills(spec.get('skills'), client, cfg)
             if spec.get('skills')
