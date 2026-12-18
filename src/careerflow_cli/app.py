@@ -64,7 +64,7 @@ from careerflow_cli.personal import (
     order_steps,
     step_dates,
 )
-from careerflow_cli.professions import ALIASES, PROFESSIONS, local_profession, profession_slug
+from careerflow_cli.professions import ALIASES, PROFESSIONS, format_professions, local_profession, profession_slug
 from careerflow_cli.searches import load_searches
 from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
 
@@ -261,7 +261,7 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
 def _format_saved_search_summary(spec: dict[str, Any], lang: str) -> str:
     parts: list[str] = []
     if spec.get('profession'):
-        parts.append(local_profession(str(spec['profession']), lang))
+        parts.append(format_professions(spec['profession'], lang))
     if spec.get('query'):
         parts.append(f'q="{spec["query"]}"')
     if spec.get('place'):
@@ -1161,7 +1161,11 @@ class CareerFlowApp(App[None]):
         self.push_screen(SavedSearchPickerScreen(searches, lang=self._lang), callback=_apply_choice)
 
     def _apply_saved_search(self, name: str, spec: dict[str, Any]) -> None:
-        self._vac_profession = str(spec['profession']) if spec.get('profession') else None
+        raw_prof = spec.get('profession')
+        if isinstance(raw_prof, list):
+            self._vac_profession = str(raw_prof[0]) if raw_prof else None
+        else:
+            self._vac_profession = str(raw_prof) if raw_prof else None
         self._vac_place = str(spec.get('place') or '')
         self._vac_city = str(spec.get('city') or '')
         self._vac_format = str(spec.get('work_format') or '')

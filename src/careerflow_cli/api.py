@@ -11,7 +11,7 @@ import json
 import os
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Self
 
 import httpx
@@ -394,7 +394,7 @@ class CareerFlowClient:
             fresh=fresh,
         )
 
-    async def market_vacancies_all(
+    async def _market_vacancies_single(
         self,
         *,
         profession: str | None = None,
@@ -410,7 +410,6 @@ class CareerFlowClient:
         limit: int = 20,
         fresh: bool = False,
     ) -> dict[str, Any]:
-        """Fetch up to MAX_VACANCIES_LIMIT (200) vacancies using 50-item server pages."""
         target = max(1, min(limit, MAX_VACANCIES_LIMIT))
         items: list[dict[str, Any]] = []
         offset = 0
@@ -439,6 +438,86 @@ class CareerFlowClient:
                 break
             offset += len(page_items)
         return {'total': total, 'offset': 0, 'items': items[:target]}
+
+    async def market_vacancies_all(
+        self,
+        *,
+        profession: str | Sequence[str] | None = None,
+        place: str | None = None,
+        level: str | None = None,
+        city: str | None = None,
+        work_format: str | None = None,
+        eligibility: str | None = None,
+        published_after: str | None = None,
+        q: str | None = None,
+        has_salary: bool | None = None,
+        source: str | None = None,
+        limit: int = 20,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        """Fetch up to MAX_VACANCIES_LIMIT (200) vacancies using 50-item pages, merging multiple professions."""
+        target = max(1, min(limit, MAX_VACANCIES_LIMIT))
+        if isinstance(profession, str):
+            profs = [profession] if profession.strip() else []
+        elif profession is not None:
+            profs = list(dict.fromkeys(str(p).strip() for p in profession if str(p).strip()))
+        else:
+            profs = []
+
+        if len(profs) <= 1:
+            return await self._market_vacancies_single(
+                profession=profs[0] if profs else None,
+                place=place,
+                level=level,
+                city=city,
+                work_format=work_format,
+                eligibility=eligibility,
+                published_after=published_after,
+                q=q,
+                has_salary=has_salary,
+                source=source,
+                limit=target,
+                fresh=fresh,
+            )
+
+        results = await asyncio.gather(
+            *(
+                self._market_vacancies_single(
+                    profession=prof,
+                    place=place,
+                    level=level,
+                    city=city,
+                    work_format=work_format,
+                    eligibility=eligibility,
+                    published_after=published_after,
+                    q=q,
+                    has_salary=has_salary,
+                    source=source,
+                    limit=target,
+                    fresh=fresh,
+                )
+                for prof in profs
+            )
+        )
+        seen: set[str] = set()
+        merged: list[dict[str, Any]] = []
+        dups = 0
+        total_sum = 0
+        for res in results:
+            total_sum += int(res.get('total', 0))
+            for item in res.get('items') or []:
+                src = str(item.get('source') or '').strip().lower()
+                sid = str(item.get('source_id') or '').strip()
+                key = f'{src}:{sid}' if (src and sid) else str(item.get('url') or item.get('title') or '').strip()
+                if key and key in seen:
+                    dups += 1
+                    continue
+                if key:
+                    seen.add(key)
+                merged.append(item)
+        merged.sort(key=lambda item: str(item.get('published_at') or ''), reverse=True)
+        total = max(len(merged), total_sum - dups)
+        return {'total': total, 'offset': 0, 'items': merged[:target]}
 
     async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]

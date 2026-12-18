@@ -40,7 +40,14 @@ from careerflow_cli.export import (
 )
 from careerflow_cli.fit import apply_fit_and_filter, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import fmt_short_day, tr_cli
-from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
+from careerflow_cli.professions import (
+    format_professions,
+    local_profession,
+    normalize_place,
+    profession_value,
+    resolve_profession,
+    resolve_professions,
+)
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
 
@@ -540,7 +547,8 @@ async def run_companies(
         )
         return 2
     top_n = max(1, min(int(args.top), 50))
-    profession = resolve_profession(args.profession) if args.profession else None
+    professions = resolve_professions(args.profession)
+    profession = profession_value(professions)
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
 
     eligibility = getattr(args, 'eligibility', None)
@@ -670,7 +678,7 @@ async def run_companies(
         console.print(f"[{TEXT_MUTED}]{cli['companies_empty']}[/]")
         return 0
 
-    scope = local_profession(profession, lang) if profession else cli['skills_all_market']
+    scope = format_professions(profession, lang) if profession else cli['skills_all_market']
     tbl = Table(
         title=cli['companies_title'].format(scope=scope),
         border_style='#27272A',

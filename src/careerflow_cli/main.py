@@ -113,10 +113,13 @@ from careerflow_cli.professions import (
     ALIASES,
     PROFESSIONS,
     ProfessionNotFoundError,
+    format_professions,
     local_profession,
     normalize_place,
     profession_slug,
+    profession_value,
     resolve_profession,
+    resolve_professions,
 )
 from careerflow_cli.roi import DEFAULT_ROI_LIMIT, DEFAULT_ROI_TOP, run_roi
 from careerflow_cli.searches import (
@@ -146,7 +149,14 @@ from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacanc
 
 def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
-    parser.add_argument('--profession', default=None, help='profession name or alias')
+    parser.add_argument(
+        '--profession',
+        nargs='+',
+        action='extend',
+        default=None,
+        metavar='ROLE',
+        help='profession name(s) or alias(es), e.g. ds ml or ds,ml (repeatable)',
+    )
     parser.add_argument('--place', default=None, help='kz (or country) | remote')
     parser.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, shymkent)')
     parser.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
@@ -224,7 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_salaries.add_argument('--json', action='store_true', dest='as_json')
 
     p_comp = sub.add_parser('companies', help='rank hiring companies from open vacancies with top skills and salary count')
-    p_comp.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_comp.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
     p_comp.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
     p_comp.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty)')
     p_comp.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
@@ -244,7 +254,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_me = sub.add_parser('me', help='your weekly personal market snapshot without login (matching count, gaps, top 5 new, median salary)')
     p_me.add_argument('--skills', default=None, help='comma-separated skills (defaults to signed-in profile or config.toml)')
-    p_me.add_argument('--profession', default=None, help='optional profession name or alias')
+    p_me.add_argument(
+        '--profession',
+        nargs='+',
+        action='extend',
+        default=None,
+        metavar='ROLE',
+        help='optional profession name(s) or alias(es), e.g. ds ml',
+    )
     p_me.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
     p_me.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
     p_me.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
@@ -416,7 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument('--json', action='store_true', dest='as_json')
 
     p_roi = sub.add_parser('roi', help='rank missing skills by how many additional live vacancies each skill unlocks')
-    p_roi.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_roi.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
     p_roi.add_argument('--skills', default=None, help='comma-separated skills (defaults to signed-in profile or config.toml)')
     p_roi.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
     p_roi.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
@@ -430,7 +447,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_roi.add_argument('--json', action='store_true', dest='as_json')
 
     p_cities = sub.add_parser('cities', help='compare Kazakhstan cities and remote buckets (open count, office/hybrid/remote, salary, top skills)')
-    p_cities.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_cities.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
     p_cities.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
     p_cities.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_cities.add_argument('--limit', type=int, default=DEFAULT_CITIES_LIMIT, help=f'max postings to sample (1-{MAX_VACANCIES_LIMIT})')
@@ -529,7 +546,7 @@ def _fit_style(fit: VacancyFit) -> str:
 def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
     parts: list[str] = []
     if spec.get('profession'):
-        parts.append(local_profession(str(spec['profession']), lang))
+        parts.append(format_professions(spec['profession'], lang))
     if spec.get('query'):
         parts.append(f'q="{spec["query"]}"')
     if spec.get('place'):
@@ -1241,7 +1258,8 @@ async def _run_subcommand(
                 parse_since(args.since)
             if args.min_salary:
                 parse_min_salary(args.min_salary)
-            profession = resolve_profession(args.profession) if args.profession else None
+            professions = resolve_professions(args.profession)
+            profession = profession_value(professions)
             place = normalize_place(args.place) if args.place else None
             sort_mode = args.sort or ('fit' if args.fit else None)
             spec = {
@@ -1405,7 +1423,8 @@ async def _run_subcommand(
             else None
         )
 
-        profession = resolve_profession(args.profession) if args.profession else None
+        professions = resolve_professions(args.profession)
+        profession = profession_value(professions)
         place = normalize_place(args.place) if args.place else (cfg.default_place or None)
         sort_mode = args.sort or ('fit' if args.fit else 'date')
 

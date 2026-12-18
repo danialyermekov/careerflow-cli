@@ -27,7 +27,12 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import compute_fit, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import tr_cli
 from careerflow_cli.me import compute_salary_medians
-from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
+from careerflow_cli.professions import (
+    format_professions,
+    normalize_place,
+    profession_value,
+    resolve_professions,
+)
 
 DEFAULT_ROI_LIMIT = 200
 DEFAULT_ROI_TOP = 12
@@ -105,7 +110,7 @@ def _format_medians_cell(medians: list[dict[str, Any]]) -> str:
 
 def _scope_label(
     *,
-    profession: str | None,
+    profession: str | list[str] | None,
     place: str | None,
     city: str | None,
     work_format: str | None,
@@ -115,7 +120,7 @@ def _scope_label(
 ) -> str:
     parts: list[str] = []
     if profession:
-        parts.append(local_profession(profession, lang))
+        parts.append(format_professions(profession, lang))
     if place:
         parts.append('KZ' if place == 'country' else place.capitalize())
     if city:
@@ -155,7 +160,8 @@ async def run_roi(
         console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_no_skills']}")
         return 2
 
-    profession = resolve_profession(args.profession) if getattr(args, 'profession', None) else None
+    professions = resolve_professions(getattr(args, 'profession', None))
+    profession = profession_value(professions)
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     city = normalize_city(getattr(args, 'city', None))
     work_format = getattr(args, 'work_format', None)
