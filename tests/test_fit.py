@@ -156,6 +156,7 @@ async def test_tui_vacancies_fit_column_and_match_sort() -> None:
 
         # Cycle sort: Date -> Salary -> Match; BI Analyst (3/3) moves to row 0.
         await pilot.click('#vf-sort-btn')
+        await pilot.pause(0.25)
         await pilot.click('#vf-sort-btn')
         await pilot.pause(0.25)
         first_row = table.get_row_at(0)
