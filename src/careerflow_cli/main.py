@@ -148,6 +148,15 @@ from careerflow_cli.searches import (
     update_seen,
     vacancy_id,
 )
+from careerflow_cli.seen_store import (
+    DEFAULT_SEEN_BUCKET,
+    clear_seen,
+    filter_unseen,
+    list_seen_summary,
+    normalize_bucket,
+    unmark_seen,
+)
+from careerflow_cli.seen_store import mark_seen as store_mark_seen
 from careerflow_cli.update_check import (
     STARTUP_CHECK_TIMEOUT,
     check_for_update,
@@ -323,12 +332,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
+    p_vac.add_argument('--exclude-seen', action='store_true', help='skip vacancies already marked seen in --seen-bucket')
+    p_vac.add_argument('--mark-seen', action='store_true', help='mark returned vacancies as seen in --seen-bucket')
+    p_vac.add_argument('--seen-bucket', default=DEFAULT_SEEN_BUCKET, metavar='NAME', help=f'seen bucket name (default "{DEFAULT_SEEN_BUCKET}")')
     p_vac.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
     p_vac.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_vac.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_vac.add_argument('--json', action='store_true', dest='as_json')
     p_vac.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
     p_vac.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
+
+    p_seen = sub.add_parser('seen', help='inspect, mark, or clear locally seen vacancies (shared with MCP)')
+    p_seen.add_argument('--bucket', default=None, metavar='NAME', help='bucket name (omit for all buckets)')
+    p_seen.add_argument('--limit', type=int, default=50, help='max entries to show (default 50)')
+    p_seen.add_argument('--json', action='store_true', dest='as_json')
+    seen_sub = p_seen.add_subparsers(dest='seen_action')
+    p_seen_list = seen_sub.add_parser('list', help='list seen buckets and recent entries')
+    p_seen_list.add_argument('--bucket', default=None, metavar='NAME')
+    p_seen_list.add_argument('--limit', type=int, default=50)
+    p_seen_list.add_argument('--json', action='store_true', dest='as_json')
+    p_seen_mark = seen_sub.add_parser('mark', help='mark one or more vacancy URLs as seen')
+    p_seen_mark.add_argument('urls', nargs='+', help='vacancy URL(s) to mark seen')
+    p_seen_mark.add_argument('--bucket', default=DEFAULT_SEEN_BUCKET, metavar='NAME')
+    p_seen_mark.add_argument('--json', action='store_true', dest='as_json')
+    p_seen_rm = seen_sub.add_parser('rm', aliases=['unmark'], help='remove specific vacancy URL(s) from a seen bucket')
+    p_seen_rm.add_argument('urls', nargs='+', help='vacancy URL(s) to unmark')
+    p_seen_rm.add_argument('--bucket', default=DEFAULT_SEEN_BUCKET, metavar='NAME')
+    p_seen_rm.add_argument('--json', action='store_true', dest='as_json')
+    p_seen_clear = seen_sub.add_parser('clear', help='clear one seen bucket (or all buckets when --bucket is omitted)')
+    p_seen_clear.add_argument('--bucket', default=None, metavar='NAME')
+    p_seen_clear.add_argument('--json', action='store_true', dest='as_json')
 
     p_last = sub.add_parser('last', help='replay the last cached vacancy listing offline (zero API calls)')
     p_last.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
@@ -993,6 +1026,71 @@ def _parse_open_indices(
     return indices
 
 
+def _run_seen_command(args: argparse.Namespace, console: Console) -> int:
+    action = getattr(args, 'seen_action', None) or 'list'
+    try:
+        if action == 'list':
+            summary = list_seen_summary(bucket=getattr(args, 'bucket', None), limit=int(getattr(args, 'limit', 50)))
+            if getattr(args, 'as_json', False):
+                print(json.dumps(summary, ensure_ascii=False, indent=2))
+                return 0
+            if 'bucket' in summary:
+                bname = summary['bucket']
+                count = summary['count']
+                console.print(f'[bold #FAFAFA]Seen bucket "{bname}"[/] ({count})')
+                for entry in summary['items']:
+                    day = entry.get('seen_at') or ''
+                    console.print(f'  {entry["key"]}  [{TEXT_MUTED}]{day}[/]')
+                return 0
+            buckets = summary.get('buckets') or {}
+            if not buckets:
+                console.print(f'[{TEXT_MUTED}]No seen vacancies recorded yet.[/]')
+                return 0
+            tbl = Table(title=f'Seen vacancies ({summary["total"]} total)', border_style='#27272A', header_style='bold #A1A1AA')
+            tbl.add_column('Bucket')
+            tbl.add_column('Count', justify='right')
+            tbl.add_column('Last seen', style=TEXT_MUTED)
+            for bname, info in buckets.items():
+                tbl.add_row(bname, str(info['count']), str(info.get('last_seen_at') or '—'))
+            console.print(tbl)
+            return 0
+
+        if action == 'mark':
+            bucket = normalize_bucket(getattr(args, 'bucket', None))
+            added, total = store_mark_seen(list(args.urls), bucket=bucket)
+            if getattr(args, 'as_json', False):
+                print(json.dumps({'action': 'mark', 'bucket': bucket, 'added': added, 'total_in_bucket': total}, indent=2))
+                return 0
+            console.print(f'[bold #16A34A]Marked[/] {added} vacancy URL(s) in "{bucket}" ({total} total).')
+            return 0
+
+        if action in {'rm', 'unmark'}:
+            bucket = normalize_bucket(getattr(args, 'bucket', None))
+            removed, remaining = unmark_seen(list(args.urls), bucket=bucket)
+            if getattr(args, 'as_json', False):
+                print(json.dumps({'action': 'unmark', 'bucket': bucket, 'removed': removed, 'total_in_bucket': remaining}, indent=2))
+                return 0
+            console.print(f'[bold #16A34A]Removed[/] {removed} vacancy URL(s) from "{bucket}" ({remaining} remaining).')
+            return 0
+
+        if action == 'clear':
+            cleared = clear_seen(bucket=getattr(args, 'bucket', None))
+            total_cleared = sum(cleared.values())
+            if getattr(args, 'as_json', False):
+                print(json.dumps({'action': 'clear', 'cleared': cleared, 'total_cleared': total_cleared}, indent=2))
+                return 0
+            if not total_cleared:
+                console.print(f'[{TEXT_MUTED}]Nothing to clear.[/]')
+            else:
+                parts = ', '.join(f'{k}: {v}' for k, v in cleared.items())
+                console.print(f'[bold #16A34A]Cleared[/] {total_cleared} seen entries ({parts}).')
+            return 0
+    except ValueError as error:
+        console.print(f'[bold #EF4444]Error:[/] {error}')
+        return 2
+    return 0
+
+
 def _run_last_command(args: argparse.Namespace, console: Console, lang: str) -> int:
     cli = tr_cli(lang)
     cached = load_last_vacancies()
@@ -1545,6 +1643,10 @@ async def _run_subcommand(
         )
         raw_items = list(data.get('items') or [])
         total = int(data.get('total', 0))
+        seen_bucket = normalize_bucket(getattr(args, 'seen_bucket', None))
+        seen_skipped = 0
+        if getattr(args, 'exclude_seen', False):
+            raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
         items, fits = _apply_post_filters_and_sort(
             raw_items,
             user_skills=user_skills,
@@ -1558,6 +1660,8 @@ async def _run_subcommand(
             exclude=args.exclude,
             country=country,
         )
+        if getattr(args, 'mark_seen', False) and items:
+            store_mark_seen(items, bucket=seen_bucket)
         save_last_vacancies(items)
 
         if output_path is not None:
@@ -1583,6 +1687,9 @@ async def _run_subcommand(
 
         if args.as_json:
             payload: dict[str, Any] = {'country': country.upper(), 'total': total, 'items': items}
+            if getattr(args, 'exclude_seen', False):
+                payload['seen_skipped'] = seen_skipped
+                payload['seen_bucket'] = seen_bucket
             if fits is not None:
                 payload['skills_used'] = user_skills
                 payload['items'] = [
@@ -1803,6 +1910,9 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
 
     if args.command == 'last':
         return _run_last_command(args, Console(no_color=no_color), lang)
+
+    if args.command == 'seen':
+        return _run_seen_command(args, Console(no_color=no_color))
 
     if args.command == 'mcp':
         return run_mcp_stdio(api_url=api_url)
