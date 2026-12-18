@@ -17,9 +17,10 @@ from careerflow_cli.api import (
     city_label,
     normalize_city,
     source_name,
+    validate_eligibility_for_country,
 )
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
-from careerflow_cli.config import UserConfig
+from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.export import (
     filter_by_eligibility,
     filter_exclude,
@@ -42,7 +43,7 @@ from careerflow_cli.fit import (
     resolve_user_skills,
     top_missing_skills,
 )
-from careerflow_cli.i18n import tr_cli
+from careerflow_cli.i18n import country_market_label, country_short, tr_cli
 from careerflow_cli.professions import (
     format_professions,
     normalize_place,
@@ -119,12 +120,15 @@ def _build_scope_label(
     eligibility: str | None,
     level: str | None,
     lang: str,
+    country: str = 'kz',
 ) -> str:
     parts: list[str] = []
+    if country != 'kz':
+        parts.append(country_short(country, lang))
     if profession:
         parts.append(format_professions(profession, lang))
     if place:
-        parts.append('KZ' if place == 'country' else place.capitalize())
+        parts.append(country_short(country, lang) if place == 'country' else place.capitalize())
     if city:
         parts.append(city_label(city, lang))
     if work_format:
@@ -169,7 +173,7 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
             fit = entry['fit']
             fit_str = f"{fit['matched']}/{fit['total']}" if fit['total'] > 0 else '—'
             miss = ', '.join(skill_label(s) for s in fit['missing'][:4]) or '—'
-            src = source_name(entry.get('source'))
+            src = source_name(entry.get('source'), url=entry.get('url'), country=entry.get('location_country'))
             lines.append(f'| {idx} | {tcell} | {comp} | {place} | {sal} | {fit_str} | {miss} | {src} |')
     return '\n'.join(lines) + '\n'
 
@@ -181,10 +185,12 @@ async def run_me(
     cfg: UserConfig,
     lang: str,
     *,
+    country: str | None = None,
     now: datetime | None = None,
 ) -> int:
     """Summarize the user's weekly IT job market without requiring login."""
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     days = int(getattr(args, 'days', DEFAULT_ME_DAYS) or DEFAULT_ME_DAYS)
     if days < 1 or days > 30:
         console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_days_range']}")
@@ -211,10 +217,10 @@ async def run_me(
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     city = normalize_city(getattr(args, 'city', None))
     work_format = getattr(args, 'work_format', None)
-    eligibility = getattr(args, 'eligibility', None)
+    eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
     level = getattr(args, 'level', None)
     min_salary_raw = getattr(args, 'min_salary', None)
-    min_salary_kzt = parse_min_salary(min_salary_raw) if min_salary_raw else None
+    min_salary_kzt = parse_min_salary(min_salary_raw, default_country=eff_country) if min_salary_raw else None
     exclude_raw = getattr(args, 'exclude', None)
     exclude_terms = parse_exclude_terms(exclude_raw)
 
@@ -231,6 +237,7 @@ async def run_me(
         city=city,
         work_format=work_format,
         eligibility=eligibility,
+        country=eff_country,
         has_salary=True if min_salary_kzt is not None else None,
         limit=limit,
         fresh=False,
@@ -242,6 +249,7 @@ async def run_me(
         city=city,
         work_format=work_format,
         eligibility=eligibility,
+        country=eff_country,
         has_salary=True if min_salary_kzt is not None else None,
         published_after=cutoff_iso,
         limit=min(limit, 100),
@@ -294,6 +302,7 @@ async def run_me(
         'missing_max': missing_max,
         'skills': user_skills,
         'scope': {
+            'country': eff_country.upper(),
             'profession': profession,
             'place': place,
             'city': city,
@@ -333,6 +342,7 @@ async def run_me(
         eligibility=eligibility,
         level=level,
         lang=lang,
+        country=eff_country,
     )
     title = cli['me_title'].format(days=days)
     if scope_str:
@@ -374,6 +384,10 @@ async def run_me(
         summary.append(cli['vac_all_skills_covered'], style=GREEN)
 
     console.print(Panel(summary, title=title, border_style='#27272A'))
+
+    if not all_items and eff_country != 'kz':
+        console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        return 0
 
     if not top_new_pairs:
         console.print(f"[{TEXT_MUTED}]{cli['me_no_new'].format(days=days)}[/]")
@@ -422,7 +436,7 @@ async def run_me(
             format_vacancy_age(item.get('published_at'), lang, now=ref_now),
             Text(fit.label, style=fit_style),
             missing_str or '—',
-            source_name(item.get('source')),
+            source_name(item.get('source'), url=item.get('url'), country=eff_country),
         ])
         tbl.add_row(*row)
 

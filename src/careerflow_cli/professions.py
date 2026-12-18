@@ -228,12 +228,12 @@ def format_professions(professions: str | Sequence[str] | None, lang: str = 'en'
 
 
 def normalize_place(raw: str | None) -> str | None:
-    """Accept country, kz, kazakhstan, remote (case-insensitive) and normalize to API values."""
+    """Accept country, local, kz, ru, remote (case-insensitive) and normalize to API values."""
     if raw is None or not raw.strip():
         return None
     key = raw.strip().lower()
-    if key in {'country', 'kz', 'kazakhstan', 'казахстан', 'қазақстан'}:
+    if key in {'country', 'local', 'kz', 'kazakhstan', 'казахстан', 'қазақстан', 'ru', 'russia', 'россия', 'рф', 'ресей'}:
         return 'country'
     if key in {'remote', 'удалённо', 'удаленно', 'қашықтан'}:
         return 'remote'
-    raise ValueError(f"Unknown place '{raw}'. Use: kz (or country) | remote.")
+    raise ValueError(f"Unknown place '{raw}'. Use: country (or kz/ru) | remote.")

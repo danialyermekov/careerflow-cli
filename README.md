@@ -232,6 +232,20 @@ Machine Learning Engineer · 26 of 227 postings state a salary (11%)
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
+## Russia market (`--country ru`)
+
+Kazakhstan (`kz`) is the default market. Pass `--country ru` on any market or vacancy command (or save it once in `config.toml`) to query the Russian IT job market (`hh.ru`, `freehire.me`, Himalayas, Remote OK) with Russian cities, `ru` / `ru_listed` / `worldwide` eligibility, and `RUB` (`₽`) salaries:
+
+```bash
+careerflow vacancies --country ru --city moscow --format hybrid --min-salary 200k
+careerflow market ml --country ru
+careerflow salaries ds --country ru
+careerflow config --country ru          # make Russia your default market
+careerflow search save ml-msk --country ru --profession ml --city moscow
+```
+
+In the TUI, press `g` (or click the `KZ`/`RU` pill in the top bar) to switch markets on the fly. All 6 MCP tools also accept `country="RU"`.
+
 ## Learning plan
 
 Both the **4 Match** tab in the TUI and `careerflow roadmap` in the CLI show the same ordered learning plan as careerflow.live:
@@ -294,9 +308,9 @@ Enable shell tab completion in one line (`powershell`, `bash`, or `zsh` — see 
 careerflow completion powershell | Out-String | Invoke-Expression
 ```
 
-Profession names match in English, Russian and Kazakh, by slug or by short alias (`da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c` — [full table](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md#professions--aliases)). `--place` takes `kz` or `remote`; `--city` accepts Kazakhstan cities in EN/RU/KK (`astana`, `almaty`, `shymkent`, ...); `--format` takes `office`, `hybrid`, or `remote`; `--level` takes `junior`, `junior-1-3`, `middle`, `senior`, or `lead`.
+Profession names match in English, Russian and Kazakh, by slug or by short alias (`da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c` — [full table](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md#professions--aliases)). `--country` selects `kz` (default) or `ru`; `--place` takes `kz` / `ru` / `country` or `remote`; `--city` accepts Kazakhstan and Russian cities in EN/RU/KK (`astana`, `almaty`, `moscow`, `saint-petersburg`, `kazan`, ...); `--format` takes `office`, `hybrid`, or `remote`; `--level` takes `junior`, `junior-1-3`, `middle`, `senior`, or `lead`.
 
-Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL`. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY). Interactive terminal runs show a subtle stderr spinner during cold starts (disabled for `--json`, `--csv`, `--md`, and pipes).
+Global flags: `--country kz|ru`, `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL`. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY). Interactive terminal runs show a subtle stderr spinner during cold starts (disabled for `--json`, `--csv`, `--md`, and pipes).
 
 ## Keys
 
@@ -308,9 +322,9 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `Enter` | pick a profession or run the match |
 | `Esc` | back to the table, close a dialog |
 | `p` | profession picker (Vacancies) |
-| `c` | cycle city filter: All / Astana / Almaty / Shymkent (Vacancies) |
+| `c` | cycle city filter from the active market's cities (Vacancies) |
 | `w` | cycle work format: All / Office / Hybrid / Remote (Vacancies) |
-| `s` | cycle source filter: All / hh.kz / freehire.me / Himalayas / Remote OK (Vacancies) |
+| `s` | cycle source filter: All / hh.kz (or hh.ru) / freehire.me / Himalayas / Remote OK (Vacancies) |
 | `f` | toggle `Ready ≤1` filter: postings missing at most 1 skill (Vacancies) |
 | `S` | open Saved Searches picker modal (Vacancies) |
 | `v` | vacancies for the selected profession |
@@ -321,6 +335,7 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `t` | open the Telegram bot (Juniors) |
 | `u` | sign in |
 | `U` | install available update and restart (when update banner is shown) |
+| `g` | switch market country: `KZ` / `RU` |
 | `l` | language: en, ru, kk |
 | `r` | refresh |
 | `?` | help |
@@ -330,7 +345,7 @@ On the **Market** and **Vacancies** tabs, clicking the **Level** pill cycles `Al
 
 ## MCP server (Claude Desktop & Cursor)
 
-Run a read-only stdio MCP server (`careerflow mcp`) so AI assistants can query live Kazakhstan IT job-market data without signing in. The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
+Run a read-only stdio MCP server (`careerflow mcp`) so AI assistants can query live Kazakhstan and Russia IT job-market data without signing in. All tools accept optional `country` (`"KZ"` default, or `"RU"`). The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
 
 Tools exposed (read-only, compact responses without vacancy descriptions; `hh.kz` items return title, company, link, and aggregates only):
 

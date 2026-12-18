@@ -42,7 +42,7 @@ from careerflow_cli.charts import (
     pixel_line_chart,
     skill_label,
 )
-from careerflow_cli.config import LANGS, UserConfig, load_config, save_config
+from careerflow_cli.config import LANGS, UserConfig, load_config, normalize_country, save_config
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
@@ -54,7 +54,18 @@ from careerflow_cli.export import (
     salary_sort_key,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, normalize_skill
-from careerflow_cli.i18n import fmt_app_status, fmt_short_day, fmt_vacancies_gain, format_api_error, tr, tr_cli
+from careerflow_cli.i18n import (
+    country_in_short,
+    country_market_label,
+    country_name,
+    country_short,
+    fmt_app_status,
+    fmt_short_day,
+    fmt_vacancies_gain,
+    format_api_error,
+    tr,
+    tr_cli,
+)
 from careerflow_cli.personal import (
     STATUS_STYLES,
     default_device_name,
@@ -78,6 +89,10 @@ PRESETS: dict[str, str] = {
 }
 VAC_SORTS = ('date', 'salary', 'match')
 TUI_CITIES = ('', 'astana', 'almaty', 'shymkent')
+TUI_CITIES_BY_COUNTRY: dict[str, tuple[str, ...]] = {
+    'kz': ('', 'astana', 'almaty', 'shymkent'),
+    'ru': ('', 'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan'),
+}
 
 
 def _kpi_markup(label: str, value: str, sub: str = '', *, accent: str = TEXT, compact: bool = False) -> Text:
@@ -92,15 +107,17 @@ def _kpi_markup(label: str, value: str, sub: str = '', *, accent: str = TEXT, co
 class SplashScreen(Screen[None]):
     """Full-screen monochrome pixel CF logo splash shown on launch."""
 
-    def __init__(self, status: str = 'connecting to careerflow.live...') -> None:
+    def __init__(self, status: str = 'connecting to careerflow.live...', *, country: str = 'kz') -> None:
         super().__init__()
         self._status_text = status
+        self._country = normalize_country(country)
 
     def compose(self) -> ComposeResult:
         with Vertical(id='splash-box'):
             yield Static(render_splash_logo(), id='splash-logo')
             yield Static('C A R E E R F L O W', id='splash-title')
-            yield Static(f'KAZAKHSTAN IT JOB MARKET · TERMINAL v{__version__}', id='splash-sub')
+            market_hdr = country_name(self._country, 'en').upper()
+            yield Static(f'{market_hdr} IT JOB MARKET · TERMINAL v{__version__}', id='splash-sub')
             yield Static(self._status_text, id='splash-status')
 
     def on_mount(self) -> None:
@@ -260,16 +277,21 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
 
 def _format_saved_search_summary(spec: dict[str, Any], lang: str) -> str:
     parts: list[str] = []
+    spec_country = normalize_country(str(spec.get('country') or 'kz'))
+    if spec_country != 'kz':
+        parts.append(country_short(spec_country, lang))
     if spec.get('profession'):
         parts.append(format_professions(spec['profession'], lang))
     if spec.get('query'):
         parts.append(f'q="{spec["query"]}"')
     if spec.get('place'):
-        parts.append('KZ' if spec['place'] == 'country' else str(spec['place']))
+        parts.append(country_short(spec_country, lang) if spec['place'] == 'country' else str(spec['place']))
+    if spec.get('city'):
+        parts.append(city_label(str(spec['city']), lang))
     if spec.get('level'):
         parts.append(str(spec['level']))
     if spec.get('source'):
-        parts.append(source_name(str(spec['source'])))
+        parts.append(source_name(str(spec['source']), country=spec_country))
     if spec.get('salary_only'):
         parts.append('salary')
     if spec.get('missing_max') is not None:
@@ -456,6 +478,7 @@ class CareerFlowApp(App[None]):
         Binding('t', 'open_telegram', 'Telegram'),
         Binding('u', 'open_account', 'Login'),
         Binding('U', 'run_update', 'Update', show=False),
+        Binding('g', 'toggle_country', 'Market'),
         Binding('l', 'cycle_lang', 'Lang'),
         Binding('question_mark', 'show_help', 'Help'),
         Binding('r', 'refresh_data', 'Refresh'),
@@ -471,12 +494,14 @@ class CareerFlowApp(App[None]):
         show_splash: bool = True,
         initial_tab: str = 'pane-market',
         lang: str | None = None,
+        country: str | None = None,
         config: UserConfig | None = None,
         skip_update_check: bool = False,
     ) -> None:
         super().__init__()
         self._config = config or load_config()
         self._lang = lang if lang in LANGS else self._config.lang
+        self._country = normalize_country(country or self._config.country)
         resolved_url = api_url or self._config.api_url or None
         self._owns_client = client is None
         self.client = client or CareerFlowClient(base_url=resolved_url, token=token)
@@ -510,6 +535,7 @@ class CareerFlowApp(App[None]):
         self._vac_profession: str | None = None
         self._vac_place: str = self._config.default_place
         self._vac_city: str = ''
+        self._vac_api_cities: list[str] = []
         self._vac_format: str = ''
         self._vac_level: str = ''
         self._vac_salary_only: bool = False
@@ -592,6 +618,7 @@ class CareerFlowApp(App[None]):
     def compose(self) -> ComposeResult:
         with Horizontal(id='hud'):
             yield Static('[bold #FAFAFA]▀▄ CF[/]  CAREERFLOW', id='hud-brand')
+            yield Button(country_short(self._country, self._lang), id='hud-country-btn')
             with Horizontal(id='hud-tabs'):
                 yield Button('[1] MARKET', id='tab-market', classes='tab-btn -selected')
                 yield Button('[2] JUNIORS', id='tab-juniors', classes='tab-btn')
@@ -747,7 +774,7 @@ class CareerFlowApp(App[None]):
         self._apply_language_labels()
         self._sync_default_place_pills()
         if self._show_splash:
-            self._splash = SplashScreen()
+            self._splash = SplashScreen(country=self._country)
             self.push_screen(self._splash)
         self._load_initial()
         self._run_update_check()
@@ -850,14 +877,12 @@ class CareerFlowApp(App[None]):
         for btn_id, key in (
             ('#match-run-btn', 'match_btn'),
             ('#mf-place-all', 'all_places'),
-            ('#mf-place-kz', 'kz'),
             ('#mf-place-remote', 'remote'),
             ('#mf-level-junior', 'junior'),
             ('#jf-junior', 'juniors_only'),
             ('#jf-1-3', 'plus_1_3'),
             ('#jf-telegram', 'telegram_btn'),
             ('#vf-place-all', 'all_places'),
-            ('#vf-place-kz', 'kz'),
             ('#vf-place-remote', 'remote'),
             ('#vf-level-junior', 'junior'),
             ('#vf-salary-only', 'salary_only'),
@@ -874,6 +899,7 @@ class CareerFlowApp(App[None]):
             if str(btn.label) != new_label:
                 btn.label = new_label
                 btn.refresh(layout=True)
+        self._update_country_chrome()
         self._update_match_vac_btn()
         self._update_match_done_btn()
         self._sync_apps_auth_ui()
@@ -910,6 +936,16 @@ class CareerFlowApp(App[None]):
         self._update_vac_sort_pill()
         self._update_table_headers()
         self._render_update_banner()
+
+    def _update_country_chrome(self) -> None:
+        base = self._base()
+        label = country_short(self._country, self._lang)
+        for btn_id in ('#hud-country-btn', '#mf-place-kz', '#vf-place-kz'):
+            with contextlib.suppress(NoMatches):
+                btn = base.query_one(btn_id, Button)
+                if str(btn.label) != label:
+                    btn.label = label
+                    btn.refresh(layout=True)
 
     def _render_update_banner(self) -> None:
         with contextlib.suppress(NoMatches):
@@ -1046,6 +1082,41 @@ class CareerFlowApp(App[None]):
             return
         self.push_screen(HelpScreen(self._lang))
 
+    def action_toggle_country(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        self._switch_country('ru' if self._country == 'kz' else 'kz')
+
+    def _switch_country(self, target: str, *, notify: bool = True, reload_vacancies: bool = True) -> None:
+        normalized = normalize_country(target)
+        if normalized == self._country:
+            return
+        self._country = normalized
+        self._vac_city = ''
+        self._vac_api_cities = []
+        self._selected_profession = None
+        self._juniors_selected_prof = None
+        self._vac_items = []
+        self._vac_total = 0
+        self._vac_selected = None
+        self._latest_history = None
+        self._latest_salary = None
+        self._latest_juniors = None
+        self._update_country_chrome()
+        self._update_vac_city_pill()
+        self._update_vac_source_pill()
+        if notify:
+            self.notify(
+                str(tr(self._lang)['market_switched']).format(
+                    market=country_market_label(self._country, self._lang)
+                )
+            )
+        self._load_initial()
+        if reload_vacancies:
+            with contextlib.suppress(NoMatches):
+                if self.query_one('#switcher', ContentSwitcher).current == 'pane-vacancies':
+                    self._load_vacancies(reset=True)
+
     def action_cycle_lang(self) -> None:
         if isinstance(self.focused, Input):
             return
@@ -1115,8 +1186,9 @@ class CareerFlowApp(App[None]):
             return
         if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
             return
-        idx = (TUI_CITIES.index(self._vac_city) + 1) % len(TUI_CITIES) if self._vac_city in TUI_CITIES else 0
-        self._vac_city = TUI_CITIES[idx]
+        choices = ('', *self._vac_api_cities) if self._vac_api_cities else TUI_CITIES_BY_COUNTRY.get(self._country, TUI_CITIES)
+        idx = (choices.index(self._vac_city) + 1) % len(choices) if self._vac_city in choices else 0
+        self._vac_city = choices[idx]
         self._update_vac_city_pill()
         self._active_table().focus()
         self._load_vacancies(reset=True)
@@ -1161,6 +1233,9 @@ class CareerFlowApp(App[None]):
         self.push_screen(SavedSearchPickerScreen(searches, lang=self._lang), callback=_apply_choice)
 
     def _apply_saved_search(self, name: str, spec: dict[str, Any]) -> None:
+        spec_country = normalize_country(str(spec.get('country') or 'kz'))
+        if spec_country != self._country:
+            self._switch_country(spec_country, notify=False, reload_vacancies=False)
         raw_prof = spec.get('profession')
         if isinstance(raw_prof, list):
             self._vac_profession = str(raw_prof[0]) if raw_prof else None
@@ -1324,8 +1399,17 @@ class CareerFlowApp(App[None]):
     async def _load_initial(self, fresh: bool = False) -> None:
         try:
             history, juniors = await asyncio.gather(
-                self.client.market_history(place=self._market_place or None, fresh=fresh),
-                self.client.market_juniors(experience=self._juniors_experience or None, fresh=fresh),
+                self.client.market_history(
+                    place=self._market_place or None,
+                    level=self._market_level or None,
+                    country=self._country,
+                    fresh=fresh,
+                ),
+                self.client.market_juniors(
+                    experience=self._juniors_experience or None,
+                    country=self._country,
+                    fresh=fresh,
+                ),
             )
         except ApiError as error:
             err_text = format_api_error(error, self._lang, default_url=self.client.base_url)
@@ -1348,7 +1432,7 @@ class CareerFlowApp(App[None]):
 
         if self._splash:
             self._splash.set_status(
-                f'{fmt_count(open_total)} open · {fmt_count(jun_total)} junior · KZ  [press any key]'
+                f'{fmt_count(open_total)} open · {fmt_count(jun_total)} junior · {self._country.upper()}  [press any key]'
             )
             self.set_timer(0.85, self._dismiss_splash)
 
@@ -1411,12 +1495,14 @@ class CareerFlowApp(App[None]):
                             profession=self._selected_profession,
                             place=self._market_place or None,
                             level=self._market_level or None,
+                            country=self._country,
                         ),
-                        self.client.market_salaries(self._selected_profession),
+                        self.client.market_salaries(self._selected_profession, country=self._country),
                         self.client.market_history(
                             profession=None,
                             place=self._market_place or None,
                             level=self._market_level or None,
+                            country=self._country,
                         ),
                     )
                     self._market_professions = list(all_hist.get('professions') or [])
@@ -1427,14 +1513,16 @@ class CareerFlowApp(App[None]):
                             profession=self._selected_profession,
                             place=self._market_place or None,
                             level=self._market_level or None,
+                            country=self._country,
                         ),
-                        self.client.market_salaries(self._selected_profession),
+                        self.client.market_salaries(self._selected_profession, country=self._country),
                     )
             else:
                 history = await self.client.market_history(
                     profession=None,
                     place=self._market_place or None,
                     level=self._market_level or None,
+                    country=self._country,
                 )
                 salary = None
                 if history.get('professions') is not None:
@@ -1463,10 +1551,10 @@ class CareerFlowApp(App[None]):
             _kpi_markup(str(strings['open_now']), fmt_count(snap.get('open', 0)), upd_day, accent=GREEN, compact=compact_kpi)
         )
         base.query_one('#kpi-kz', Static).update(
-            _kpi_markup(str(strings['in_kz']), fmt_count(snap.get('country', 0)), 'on-site / hybrid', compact=compact_kpi)
+            _kpi_markup(country_in_short(self._country, self._lang), fmt_count(snap.get('country', 0)), 'on-site / hybrid', compact=compact_kpi)
         )
         base.query_one('#kpi-remote', Static).update(
-            _kpi_markup(str(strings['remote']), fmt_count(snap.get('remote', 0)), 'open to KZ', compact=compact_kpi)
+            _kpi_markup(str(strings['remote']), fmt_count(snap.get('remote', 0)), f'open to {self._country.upper()}', compact=compact_kpi)
         )
 
         groups = (salary or {}).get('groups') or []
@@ -1518,8 +1606,15 @@ class CareerFlowApp(App[None]):
         # Sources & salaries panel (dynamic from snapshot['sources']!)
         sources = snap.get('sources') or {}
         ordered_sources = sorted(sources.items(), key=lambda kv: -kv[1])
-        src_items = [(source_name(src), float(cnt), fmt_count(cnt)) for src, cnt in ordered_sources]
+        src_items = [(source_name(src, country=self._country), float(cnt), fmt_count(cnt)) for src, cnt in ordered_sources]
         body = Text()
+        if int(snap.get('open') or 0) == 0 and not ordered_sources and not series:
+            body.append(
+                str(strings['no_market_data']).format(market=country_market_label(self._country, self._lang)),
+                style=TEXT_MUTED,
+            )
+            base.query_one('#market-sources-body', Static).update(body)
+            return
         body.append('Sources\n', style='bold #A1A1AA')
         body.append_text(pixel_bars(src_items, label_width=10 if self._narrow else 12, bar_width=8 if self._narrow else 12, accent='#A1A1AA'))
         if groups:
@@ -1536,7 +1631,7 @@ class CareerFlowApp(App[None]):
                 style=TEXT_MUTED,
             )
         if ordered_sources:
-            active_names = ', '.join(source_name(src) for src, _ in ordered_sources)
+            active_names = ', '.join(source_name(src, country=self._country) for src, _ in ordered_sources)
             body.append(f'\nActive: {active_names}.', style=TEXT_MUTED)
         base.query_one('#market-sources-body', Static).update(body)
 
@@ -1544,7 +1639,10 @@ class CareerFlowApp(App[None]):
     @work(exclusive=True, group='juniors')
     async def _load_juniors(self) -> None:
         try:
-            data = await self.client.market_juniors(experience=self._juniors_experience or None)
+            data = await self.client.market_juniors(
+                experience=self._juniors_experience or None,
+                country=self._country,
+            )
         except ApiError as error:
             self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
@@ -1561,10 +1659,10 @@ class CareerFlowApp(App[None]):
             _kpi_markup(title_lbl, fmt_count(data.get('junior', 0)), f"of {fmt_count(data.get('open', 0))} open", accent=GREEN, compact=compact_kpi)
         )
         base.query_one('#jkpi-kz', Static).update(
-            _kpi_markup(str(strings['in_kz']), fmt_count(data.get('in_country', 0)), f"hh 'no exp': {fmt_count(exp.get('none', 0))}", compact=compact_kpi)
+            _kpi_markup(country_in_short(self._country, self._lang), fmt_count(data.get('in_country', 0)), f"hh 'no exp': {fmt_count(exp.get('none', 0))}", compact=compact_kpi)
         )
         base.query_one('#jkpi-remote', Static).update(
-            _kpi_markup(str(strings['remote']), fmt_count(data.get('remote', 0)), 'open to KZ', compact=compact_kpi)
+            _kpi_markup(str(strings['remote']), fmt_count(data.get('remote', 0)), f'open to {self._country.upper()}', compact=compact_kpi)
         )
         base.query_one('#jkpi-1-3', Static).update(
             _kpi_markup(str(strings['one_to_three']), fmt_count(exp.get('one_to_three', 0)), 'press e to toggle', compact=compact_kpi)
@@ -1597,6 +1695,13 @@ class CareerFlowApp(App[None]):
         )
 
         meta = Text()
+        if int(data.get('open') or 0) == 0 and not profs and self._country != 'kz':
+            meta.append(
+                str(strings['no_market_data']).format(market=country_market_label(self._country, self._lang)) + '\n',
+                style=TEXT_MUTED,
+            )
+            base.query_one('#juniors-meta-body', Static).update(meta)
+            return
         groups = (data.get('salary') or {}).get('groups') or []
         meta.append('Junior salaries (monthly)\n', style='bold #A1A1AA')
         if groups:
@@ -1704,7 +1809,7 @@ class CareerFlowApp(App[None]):
         strings = tr(self._lang)
         btn = self.query_one('#vf-source-btn', Button)
         if self._vac_source:
-            btn.label = str(strings['source_btn']).format(src=source_name(self._vac_source))
+            btn.label = str(strings['source_btn']).format(src=source_name(self._vac_source, country=self._country))
             btn.add_class('-selected')
         else:
             btn.label = str(strings['source_all'])
@@ -1750,6 +1855,7 @@ class CareerFlowApp(App[None]):
                 q=self._vac_query or None,
                 has_salary=True if self._vac_salary_only else None,
                 source=self._vac_source or None,
+                country=self._country,
                 offset=offset,
                 limit=25,
                 fresh=fresh,
@@ -1757,6 +1863,15 @@ class CareerFlowApp(App[None]):
         except ApiError as error:
             self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
+        raw_cities = data.get('cities')
+        if isinstance(raw_cities, list) and (not self._vac_city or not self._vac_api_cities):
+            parsed_cities: list[str] = []
+            for entry in raw_cities:
+                slug = str(entry.get('city') if isinstance(entry, dict) else entry or '').strip().lower()
+                if slug and slug not in parsed_cities:
+                    parsed_cities.append(slug)
+            if parsed_cities:
+                self._vac_api_cities = parsed_cities
         self._vac_total = int(data.get('total', 0))
         items = list(data.get('items') or [])
         self._vac_items = items if reset else [*self._vac_items, *items]
@@ -1798,13 +1913,21 @@ class CareerFlowApp(App[None]):
             elig_label = format_vacancy_eligibility(item, lang=self._lang)
             if elig_label:
                 raw_elig = str(item.get('eligibility') or '').strip().lower()
-                if raw_elig in {'worldwide', 'kz_listed'} or (raw_elig == 'kz' and raw_place == 'KZ'):
+                if (
+                    raw_elig in {'worldwide', 'kz_listed', 'ru_listed'}
+                    or (raw_elig == 'kz' and raw_place == 'KZ')
+                    or (raw_elig == 'ru' and raw_place in {'RU', 'Russia', 'Россия', 'Ресей'})
+                ):
                     raw_place = elig_label
             if self._narrow:
                 place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place[:11])
             else:
                 place = raw_place[:14]
-            src = source_name(item.get('source'))
+            src = source_name(
+                item.get('source'),
+                url=item.get('url'),
+                country=item.get('location_country') or self._country,
+            )
             prefix = ''
             if applied_status_for(item, self._applied_map):
                 prefix += '✓ '
@@ -1835,7 +1958,24 @@ class CareerFlowApp(App[None]):
             self._show_vacancy_detail(first_item)
         else:
             self._vac_selected = None
-            self.query_one('#vac-detail-body', Static).update(str(tr(self._lang)['no_vacancies']))
+            has_filters = any([
+                self._vac_profession,
+                self._vac_place,
+                self._vac_city,
+                self._vac_format,
+                self._vac_level,
+                self._vac_query,
+                self._vac_salary_only,
+                self._vac_source,
+                self._vac_ready_only,
+            ])
+            if self._vac_total == 0 and not has_filters and self._country != 'kz':
+                empty_msg = str(tr(self._lang)['no_market_data']).format(
+                    market=country_market_label(self._country, self._lang)
+                )
+            else:
+                empty_msg = str(tr(self._lang)['no_vacancies'])
+            self.query_one('#vac-detail-body', Static).update(empty_msg)
 
     def _show_vacancy_detail(self, item: dict[str, Any]) -> None:
         self._vac_selected = item
@@ -1843,7 +1983,7 @@ class CareerFlowApp(App[None]):
         out.append(str(item.get('title') or '') + '\n', style='bold #FAFAFA')
         place_label = format_vacancy_place(item, lang=self._lang)
         if place_label == 'KZ':
-            place_label = 'Kazakhstan'
+            place_label = country_name('kz', self._lang)
         meta = [
             item.get('company') or '',
             local_profession(str(item.get('profession') or ''), self._lang),
@@ -1889,7 +2029,12 @@ class CareerFlowApp(App[None]):
                 out.append('  ' + ', '.join(skill_label(str(s)) for s in skills) + '\n', style=TEXT)
 
         pub = str(item.get('published_at') or '')
-        out.append(f'\nSource: {source_name(item.get("source"))}', style=TEXT_SOFT)
+        src_label = source_name(
+            item.get('source'),
+            url=item.get('url'),
+            country=item.get('location_country') or self._country,
+        )
+        out.append(f'\nSource: {src_label}', style=TEXT_SOFT)
         if pub:
             age = format_vacancy_age(pub, self._lang)
             day = fmt_short_day(pub[:10], self._lang)
@@ -2422,6 +2567,9 @@ class CareerFlowApp(App[None]):
         }
         if bid in tab_map:
             self.action_switch_tab(tab_map[bid])
+            return
+        if bid == 'hud-country-btn':
+            self.action_toggle_country()
             return
 
         if bid in ('mf-place-all', 'mf-place-kz', 'mf-place-remote'):

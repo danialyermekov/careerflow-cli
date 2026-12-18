@@ -16,16 +16,17 @@ from careerflow_cli.api import (
     CareerFlowClient,
     city_label,
     normalize_city,
+    validate_eligibility_for_country,
 )
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
-from careerflow_cli.config import UserConfig
+from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.export import (
     filter_by_eligibility,
     format_vacancy_eligibility,
     format_work_format,
 )
 from careerflow_cli.fit import compute_fit, normalize_skill, resolve_user_skills
-from careerflow_cli.i18n import tr_cli
+from careerflow_cli.i18n import country_market_label, country_short, tr_cli
 from careerflow_cli.me import compute_salary_medians
 from careerflow_cli.professions import (
     format_professions,
@@ -117,12 +118,15 @@ def _scope_label(
     eligibility: str | None,
     level: str | None,
     lang: str,
+    country: str = 'kz',
 ) -> str:
     parts: list[str] = []
+    if country != 'kz':
+        parts.append(country_short(country, lang))
     if profession:
         parts.append(format_professions(profession, lang))
     if place:
-        parts.append('KZ' if place == 'country' else place.capitalize())
+        parts.append(country_short(country, lang) if place == 'country' else place.capitalize())
     if city:
         parts.append(city_label(city, lang))
     if work_format:
@@ -140,9 +144,12 @@ async def run_roi(
     client: CareerFlowClient,
     cfg: UserConfig,
     lang: str,
+    *,
+    country: str | None = None,
 ) -> int:
     """Rank missing skills by how many additional live postings each single skill unlocks."""
     cli = tr_cli(lang)
+    eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     limit = int(getattr(args, 'limit', DEFAULT_ROI_LIMIT) or DEFAULT_ROI_LIMIT)
     if limit < 1 or limit > MAX_VACANCIES_LIMIT:
         console.print(
@@ -165,7 +172,7 @@ async def run_roi(
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     city = normalize_city(getattr(args, 'city', None))
     work_format = getattr(args, 'work_format', None)
-    eligibility = getattr(args, 'eligibility', None)
+    eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
     level = getattr(args, 'level', None)
 
     data = await client.market_vacancies_all(
@@ -175,6 +182,7 @@ async def run_roi(
         city=city,
         work_format=work_format,
         eligibility=eligibility,
+        country=eff_country,
         limit=limit,
         fresh=False,
     )
@@ -185,6 +193,7 @@ async def run_roi(
     payload: dict[str, Any] = {
         'skills_used': user_skills,
         'scope': {
+            'country': eff_country.upper(),
             'profession': profession,
             'place': place,
             'city': city,
@@ -237,6 +246,7 @@ async def run_roi(
         eligibility=eligibility,
         level=level,
         lang=lang,
+        country=eff_country,
     )
     title = f"{cli['roi_title']} · {scope}" if scope else cli['roi_title']
     summary = Text()
@@ -251,6 +261,10 @@ async def run_roi(
         style=TEXT_MUTED,
     )
     console.print(Panel(summary, title=title, border_style='#27272A'))
+
+    if not items and eff_country != 'kz':
+        console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
+        return 0
 
     if not result['skills']:
         console.print(f"[{GREEN}]{cli['vac_all_skills_covered']}[/]")

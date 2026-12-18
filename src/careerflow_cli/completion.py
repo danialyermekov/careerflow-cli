@@ -1,6 +1,12 @@
 """Generate native shell completion scripts for PowerShell, Bash, and Zsh."""
-from careerflow_cli.api import ELIGIBILITY_VALUES, KZ_CITIES, VACANCY_LEVELS, VACANCY_SOURCES, WORK_FORMATS
-from careerflow_cli.config import LANGS
+from careerflow_cli.api import (
+    ALL_KNOWN_CITIES,
+    ELIGIBILITY_VALUES,
+    VACANCY_LEVELS,
+    VACANCY_SOURCES,
+    WORK_FORMATS,
+)
+from careerflow_cli.config import COUNTRIES, LANGS
 from careerflow_cli.personal import APPLICATION_STATUSES, REJECTION_REASONS
 
 SHELLS = ('powershell', 'bash', 'zsh')
@@ -47,7 +53,7 @@ SUBCOMMANDS = (
     'help',
 )
 
-GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--no-splash', '--no-color', '--help')
+GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--country', '--no-splash', '--no-color', '--help')
 
 PROFESSION_ALIASES = (
     'da', 'ds', 'de', 'ba', 'ml', 'qa', 'pm', 'proj', 'ux', 'mobile',
@@ -88,7 +94,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'courses': ('--free', '--json'),
     'ask': ('--provider', '--session', '--deep', '--json'),
     'telegram': ('status', 'link', 'unlink', '--no-browser', '--json'),
-    'config': ('--lang', '--place', '--skills', '--add-skills', '--rm-skills', '--sync-skills', '--api-url', '--reset', '--json'),
+    'config': ('--lang', '--country', '--place', '--skills', '--add-skills', '--rm-skills', '--sync-skills', '--api-url', '--reset', '--json'),
     'completion': SHELLS,
     'update': ('--check', '-y', '--yes', '--json'),
     'upgrade': ('--check', '-y', '--yes', '--json'),
@@ -109,8 +115,9 @@ SEARCH_RUN_FLAGS = ('--urls', '--csv', '--md', '--json', '-o', '--output', '--ap
 
 FLAG_VALUES: dict[str, tuple[str, ...]] = {
     '--lang': LANGS,
-    '--place': ('kz', 'remote'),
-    '--city': KZ_CITIES,
+    '--country': COUNTRIES,
+    '--place': ('country', 'remote', 'kz', 'ru'),
+    '--city': ALL_KNOWN_CITIES,
     '--format': WORK_FORMATS,
     '--eligibility': ELIGIBILITY_VALUES,
     '--level': VACANCY_LEVELS,

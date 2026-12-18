@@ -163,6 +163,24 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
     content-align: left middle;
 }
 
+#hud-country-btn {
+    width: auto;
+    min-width: 4;
+    height: 1;
+    border: none;
+    background: #18181B;
+    color: #16A34A;
+    text-style: bold;
+    margin: 0 1 0 0;
+    padding: 0 1;
+    text-wrap: nowrap;
+}
+
+#hud-country-btn:hover, #hud-country-btn:focus {
+    background: #27272A;
+    color: #FAFAFA;
+}
+
 #hud-tabs {
     width: auto;
     height: 100%;
