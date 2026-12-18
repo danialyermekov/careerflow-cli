@@ -367,6 +367,16 @@ Or if you installed globally with `uv tool install "careerflow-cli[mcp]"`:
 }
 ```
 
+## Agent Skill (Claude Code, Codex, Cursor, Antigravity, Gemini CLI)
+
+Install the bundled [Agent Skill](skills/careerflow/SKILL.md) so coding and research agents know when to call `careerflow mcp` tools vs `careerflow ... --json` commands, understand Kazakhstan eligibility rules (`kz` / `worldwide` / `kz_listed`), and apply the `missing_max=1` readiness threshold automatically:
+
+```bash
+npx skills add danialyermekov/careerflow-cli
+```
+
+Or copy `skills/careerflow/` into your agent's skills directory (`~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, or `.cursor/skills/`).
+
 ## Privacy
 
 - Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills. Local caches (`update_check.json`, `last_vacancies.json`, `searches.json`, `seen_vacancies.json`) live in the same folder.
