@@ -84,7 +84,9 @@ careerflow
 
 ### Update
 
-`careerflow` tells you when a newer version is out. Check what you have with `careerflow --version`, then update with the same tool you installed it with:
+When a newer version is released, launching `careerflow` prompts you right at startup to update immediately and restart (or skip once / skip until the next release). You can also run `careerflow update` anytime (supports `--check` and `--yes`), or press `U` in the TUI when the update banner appears.
+
+Check what you have with `careerflow --version`, or update manually with the same tool you installed it with:
 
 | Installed with | Update command |
 |---|---|
@@ -262,6 +264,7 @@ careerflow salaries ml --place kz --level middle --csv
 careerflow market "data analyst" --place kz --level junior
 careerflow juniors --experience 1-3 --json
 careerflow match "python, sql, power bi" --save
+careerflow update                       # check PyPI and upgrade in place (--check / --yes)
 careerflow config --lang ru --place kz
 careerflow completion powershell        # tab completion for powershell | bash | zsh
 ```
@@ -310,6 +313,7 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `e` | juniors only / plus 1–3 years (Juniors) |
 | `t` | open the Telegram bot (Juniors) |
 | `u` | sign in |
+| `U` | install available update and restart (when update banner is shown) |
 | `l` | language: en, ru, kk |
 | `r` | refresh |
 | `?` | help |

@@ -34,6 +34,8 @@ SUBCOMMANDS = (
     'telegram',
     'config',
     'completion',
+    'update',
+    'upgrade',
 )
 
 GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--no-splash', '--no-color', '--help')
@@ -76,6 +78,8 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'telegram': ('status', 'link', 'unlink', '--no-browser', '--json'),
     'config': ('--lang', '--place', '--skills', '--api-url', '--reset'),
     'completion': SHELLS,
+    'update': ('--check', '-y', '--yes', '--json'),
+    'upgrade': ('--check', '-y', '--yes', '--json'),
 }
 
 SEARCH_SAVE_FLAGS = (
