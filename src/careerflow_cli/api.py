@@ -37,9 +37,18 @@ def source_name(source: str | None) -> str:
 class ApiError(RuntimeError):
     """Raised when CareerFlow's API returns an error or cannot be reached."""
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        kind: str = 'http',
+        base_url: str = '',
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.kind = kind
+        self.base_url = base_url
 
 
 def _extract_error_detail(response: httpx.Response) -> str | None:
@@ -118,17 +127,44 @@ class CareerFlowClient:
     def clear_cache(self) -> None:
         self._cache.clear()
 
+    def _parse_json(self, response: httpx.Response, path: str) -> Any:
+        try:
+            return response.json()
+        except ValueError as error:
+            raise ApiError(
+                f'Unexpected response from {self.base_url} ({path}). '
+                'The server may be starting up or restarting; try again in a moment.',
+                status_code=response.status_code,
+                kind='invalid_response',
+                base_url=self.base_url,
+            ) from error
+
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
                 response = await self._client.request(method, path, **kwargs)
+            except httpx.TimeoutException as error:
+                last_error = error
+                if attempt < self.retries:
+                    await asyncio.sleep(self.retry_delay * (attempt + 1))
+                    continue
+                raise ApiError(
+                    f'Timed out waiting for {self.base_url}. '
+                    'The server may be waking up from a cold start; try again in 20-30 seconds.',
+                    kind='cold_start_timeout',
+                    base_url=self.base_url,
+                ) from error
             except httpx.HTTPError as error:
                 last_error = error
                 if attempt < self.retries:
                     await asyncio.sleep(self.retry_delay * (attempt + 1))
                     continue
-                raise ApiError(f'Cannot reach {self.base_url}: {type(error).__name__}') from error
+                raise ApiError(
+                    f'Cannot reach {self.base_url}. Check your internet connection or try again shortly.',
+                    kind='unreachable',
+                    base_url=self.base_url,
+                ) from error
 
             if response.status_code in RETRY_STATUSES and attempt < self.retries:
                 retry_after = response.headers.get('Retry-After')
@@ -140,16 +176,38 @@ class CareerFlowClient:
                 continue
 
             if response.status_code == 429:
-                raise ApiError(f'Rate limit reached on {path}. Try again in a minute.', status_code=429)
+                raise ApiError(
+                    f'Rate limit reached on {path}. Try again in a minute.',
+                    status_code=429,
+                    kind='rate_limit',
+                    base_url=self.base_url,
+                )
             if response.status_code == 401:
-                raise ApiError('Authentication required or token expired. Run `careerflow login`.', status_code=401)
+                raise ApiError(
+                    'Authentication required or token expired. Run `careerflow login`.',
+                    status_code=401,
+                    kind='auth',
+                    base_url=self.base_url,
+                )
+            if response.status_code in {502, 503, 504}:
+                raise ApiError(
+                    f'{self.base_url} is starting up or temporarily unavailable (HTTP {response.status_code}). '
+                    'Wait 20-30 seconds and try again.',
+                    status_code=response.status_code,
+                    kind='cold_start_http',
+                    base_url=self.base_url,
+                )
             if response.status_code >= 400:
                 detail = _extract_error_detail(response)
                 msg = detail or f'API {path} returned HTTP {response.status_code}'
-                raise ApiError(msg, status_code=response.status_code)
+                raise ApiError(msg, status_code=response.status_code, kind='http', base_url=self.base_url)
             return response
 
-        raise ApiError(f'Cannot reach {self.base_url}: {type(last_error).__name__ if last_error else "unknown"}')
+        raise ApiError(
+            f'Cannot reach {self.base_url}: {type(last_error).__name__ if last_error else "unknown"}',
+            kind='unreachable',
+            base_url=self.base_url,
+        )
 
     async def _get(self, path: str, params: dict[str, Any] | None = None, *, fresh: bool = False) -> Any:
         clean = {k: str(v) for k, v in (params or {}).items() if v is not None and v != ''}
@@ -160,7 +218,7 @@ class CareerFlowClient:
             if expires_at > now:
                 return cached
         response = await self._request('GET', path, params=clean)
-        data = response.json()
+        data = self._parse_json(response, path)
         self._cache[key] = (now + self.cache_ttl, data)
         return data
 
@@ -206,7 +264,7 @@ class CareerFlowClient:
     async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]
         response = await self._request('POST', '/recommend', json={'skills': clean, 'lang': lang})
-        return response.json()
+        return self._parse_json(response, '/recommend')
 
     async def filter_courses(
         self,
@@ -220,22 +278,22 @@ class CareerFlowClient:
             '/courses/filter',
             json={'skills_gaps': skills_gaps, 'lang': lang, 'filters': filters or {}},
         )
-        return response.json()
+        return self._parse_json(response, '/courses/filter')
 
     # --- CLI auth & account ---
 
     async def cli_auth_start(self, device_name: str | None = None) -> dict[str, Any]:
         payload = {'device_name': device_name} if device_name else {}
         response = await self._request('POST', '/cli/auth/start', json=payload)
-        return response.json()
+        return self._parse_json(response, '/cli/auth/start')
 
     async def cli_auth_poll(self, device_code: str) -> dict[str, Any]:
         response = await self._request('POST', '/cli/auth/poll', json={'device_code': device_code})
-        return response.json()
+        return self._parse_json(response, '/cli/auth/poll')
 
     async def cli_auth_logout(self) -> dict[str, Any]:
         response = await self._request('POST', '/cli/auth/logout')
-        return response.json()
+        return self._parse_json(response, '/cli/auth/logout')
 
     async def cli_auth_tokens(self) -> dict[str, Any]:
         return await self._get('/cli/auth/tokens', fresh=True)
@@ -250,22 +308,24 @@ class CareerFlowClient:
 
     async def import_application(self, url: str) -> dict[str, Any]:
         response = await self._request('POST', '/applications/import', json={'url': url})
-        return response.json()
+        return self._parse_json(response, '/applications/import')
 
     async def add_application(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         response = await self._request('POST', '/applications', json=payload)
         self.clear_cache()
-        return response.json(), response.status_code == 201
+        return self._parse_json(response, '/applications'), response.status_code == 201
 
     async def update_application(self, application_id: str, changes: dict[str, Any]) -> dict[str, Any]:
-        response = await self._request('PATCH', f'/applications/{application_id}', json=changes)
+        path = f'/applications/{application_id}'
+        response = await self._request('PATCH', path, json=changes)
         self.clear_cache()
-        return response.json()
+        return self._parse_json(response, path)
 
     async def delete_application(self, application_id: str) -> dict[str, Any]:
-        response = await self._request('DELETE', f'/applications/{application_id}')
+        path = f'/applications/{application_id}'
+        response = await self._request('DELETE', path)
         self.clear_cache()
-        return response.json()
+        return self._parse_json(response, path)
 
     # --- Recommendation history & roadmap progress ---
 
@@ -276,21 +336,22 @@ class CareerFlowClient:
         return await self._get(f'/recommendation/{session_id}/state', fresh=fresh)
 
     async def save_roadmap_progress(self, session_id: str, progress: dict[str, Any]) -> dict[str, Any]:
-        response = await self._request('PUT', f'/recommendation/{session_id}/progress', json=progress)
+        path = f'/recommendation/{session_id}/progress'
+        response = await self._request('PUT', path, json=progress)
         self.clear_cache()
-        return response.json()
+        return self._parse_json(response, path)
 
     async def learning_path(self, profession: str, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         """The profession's missing skills as one ordered path: hours and vacancies each step opens."""
         response = await self._request('POST', '/recommendation/learning-path',
                                        json={'profession': profession, 'skills': skills, 'lang': lang})
-        return response.json()
+        return self._parse_json(response, '/recommendation/learning-path')
 
     async def progress_impact(self, profession: str, skills: list[str], done_skills: list[str]) -> dict[str, Any]:
         """How many vacancies the user could apply to before and after the marked steps."""
         response = await self._request('POST', '/recommendation/progress-impact',
                                        json={'profession': profession, 'skills': skills, 'done_skills': done_skills})
-        return response.json()
+        return self._parse_json(response, '/recommendation/progress-impact')
 
     # --- AI assistant (uses caller-supplied key from environment, never persisted) ---
 
@@ -323,7 +384,7 @@ class CareerFlowClient:
         )
         content_type = response.headers.get('content-type', '')
         if 'application/json' in content_type:
-            data = response.json()
+            data = self._parse_json(response, '/chat/stream')
             return str(data.get('response') or '')
         parts: list[str] = []
         for raw_line in response.text.splitlines():
@@ -355,7 +416,7 @@ class CareerFlowClient:
 
     async def telegram_link_start(self) -> dict[str, Any]:
         response = await self._request('POST', '/telegram/link')
-        return response.json()
+        return self._parse_json(response, '/telegram/link')
 
     async def telegram_link_delete(self) -> None:
         await self._request('DELETE', '/telegram/link')
