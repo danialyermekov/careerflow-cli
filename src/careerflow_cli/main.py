@@ -47,6 +47,7 @@ from careerflow_cli.charts import (
     pixel_line_chart,
     skill_label,
 )
+from careerflow_cli.completion import SHELLS, generate_completion
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
 from careerflow_cli.export import (
     applied_status_for,
@@ -303,6 +304,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_cfg.add_argument('--skills', default=None, dest='cfg_skills', help='comma-separated default skills')
     p_cfg.add_argument('--api-url', default=None, dest='cfg_api_url')
     p_cfg.add_argument('--reset', action='store_true', help='reset config to defaults')
+
+    p_comp_sh = sub.add_parser('completion', help='print shell tab-completion script (powershell, bash, zsh)')
+    p_comp_sh.add_argument('shell', choices=SHELLS, help='target shell: powershell | bash | zsh')
 
     return parser
 
@@ -1173,7 +1177,7 @@ async def _run_subcommand(
     return 0
 
 
-_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'learn', 'search'})
+_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'learn', 'search', 'completion'})
 
 
 class _SpinnerTracker:
@@ -1234,6 +1238,10 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             config=cfg,
         )
         app.run()
+        return 0
+
+    if args.command == 'completion':
+        sys.stdout.write(generate_completion(args.shell))
         return 0
 
     console = Console(no_color=no_color)

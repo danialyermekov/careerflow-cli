@@ -94,20 +94,23 @@ Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Termin
 |---|---|
 | **1 Market** | open vacancies today, the daily trend, top skills, sources and salaries, filterable by profession, place and level |
 | **2 Juniors** | roles open to people without experience, where entry is easier, junior skills, salaries and employers |
-| **3 Vacancies** | server-side search (`/`), source filter (`s`), salary filter, profile **Fit** column, and quick tracking (`a`) |
+| **3 Vacancies** | server-side search (`/`), source filter (`s`), `Ready ≤1` filter (`f`), saved searches picker (`S`), salary/age/place (`KZ`/`Remote`/`Worldwide`), profile **Fit**, applied badges, and quick tracking (`a`) |
 | **4 Match** | type your skills and see the 20 professions ranked by fit with an ordered learning plan (next step, free course, `+N vacancies`, hours and ready-vacancies summary); press `d` to mark a step done when signed in |
 | **5 Applications** | your tracked applications and their status (after `careerflow login`) |
 
 The numbers are the same as on careerflow.live: postings open to candidates in Kazakhstan, on-site or remote, from hh.kz, freehire.me, Himalayas and Remote OK.
 
-## Vacancy search & profile fit
+## Vacancy search, export & profile fit
 
-Search and filter postings on the server (`-q`, `--source`, `--salary-only`, `--place`, `--level`, `--limit` up to 200 with automatic pagination), compare every posting against your skills (`--skills`, account profile, or `config.toml`), and open any numbered row directly in your browser:
+Search and filter postings on the server (`-q`, `--source`, `--salary-only`, `--place`, `--level`, `--limit` up to 200 with automatic pagination), narrow by freshness (`--since 7d`), sort by date/salary/fit (`--sort`), hide already-tracked postings (`--hide-applied`), export to `.csv`/`.json`/`.jsonl`/`.md` (with `--append` deduplication across multiple searches), and open or track any numbered row directly:
 
 ```bash
-careerflow vacancies -q "golang" --source hh --salary-only
+careerflow vacancies -q "golang" --source hh --salary-only --since 7d --sort salary
 careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1 --limit 20
+careerflow vacancies --profession da --place kz -o shortlist.csv
+careerflow vacancies --profession ds --place kz -o shortlist.csv --append   # appends new rows, skips duplicates
 careerflow open 1                       # open posting #1 from the last listing
+careerflow apply 1 --note "sent cv"     # track posting #1 directly in Applications
 ```
 
 Example output (`--fit --missing-max 1`):
@@ -147,14 +150,16 @@ New vacancies for "da-kz" (3)
 Open in browser: careerflow open <N>
 ```
 
-## Market analytics
+## Market analytics & daily digest
 
-Compare professions side by side, inspect top skills across the market or one role, and check salary percentiles per currency. All analytics commands support `--json` and `--csv`:
+Get a one-screen morning summary (`digest`), compare professions side by side (`compare`), inspect top skills (`skills`), salary percentiles (`salaries`), and active hiring companies (`companies`). Analytics commands support `--json`, `--csv`, and `--md`:
 
 ```bash
-careerflow compare da ds de             # side-by-side: open, new (7d), juniors, median salary, top 5 skills
+careerflow digest                       # market today, saved searches (+ready count), stale applications
+careerflow compare da ds de             # side-by-side: open, new (7d), juniors, median salary, sources, top 5 skills
+careerflow companies da --place kz      # top hiring companies with open count, salary count & top skills
 careerflow skills                       # top skills across Kazakhstan's IT market
-careerflow skills ml --limit 10 --csv
+careerflow skills ml --limit 10 --md
 careerflow salaries ml                  # p25, median, p75 separated by currency
 ```
 
@@ -203,18 +208,22 @@ careerflow --lang ru roadmap            # en, ru, or kk output (also via `career
 Every view is also a plain command for scripts, with `--json` or `--csv` where it makes sense. For every subcommand, flag, alias, exit code and screenshot, see the full **[Command Reference](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md)**.
 
 ```bash
-careerflow vacancies -q "golang" --source hh --salary-only --limit 100
-careerflow vacancies --profession da --skills "python, sql" --fit --missing-max 1
+careerflow digest                       # morning summary: market, saved searches, stale apps
+careerflow vacancies -q "golang" --source hh --since 7d --sort salary -o jobs.csv --append
+careerflow vacancies --profession da --skills "python, sql" --fit --missing-max 1 --hide-applied
 careerflow open 1                       # open posting #1 from last listing
+careerflow apply 1 --note "referred"    # add posting #1 to your applications tracker
 careerflow search save da-kz --profession da --place kz
 careerflow new da-kz --watch 300 --notify
-careerflow compare da ds de --json      # side-by-side profession comparison (--json / --csv)
-careerflow skills ml --limit 10         # top skills bar chart (--json / --csv)
-careerflow salaries ml --csv            # salary spread by currency (--json / --csv)
+careerflow compare da ds de --md        # side-by-side comparison (--json / --csv / --md)
+careerflow companies da --place kz      # top hiring companies (--json / --csv / --md)
+careerflow skills ml --limit 10         # top skills bar chart (--json / --csv / --md)
+careerflow salaries ml --csv            # salary spread by currency (--json / --csv / --md)
 careerflow market "data analyst" --place kz
 careerflow juniors --experience 1-3 --json
 careerflow match "python, sql, power bi" --save
 careerflow config --lang ru --place kz
+careerflow completion powershell        # tab completion for powershell | bash | zsh
 ```
 
 With an account (sign in once in the browser, no password in the terminal):
@@ -244,6 +253,8 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `Esc` | back to the table, close a dialog |
 | `p` | profession picker (Vacancies) |
 | `s` | cycle source filter: All / hh.kz / freehire.me / Himalayas / Remote OK (Vacancies) |
+| `f` | toggle `Ready ≤1` filter: postings missing at most 1 skill (Vacancies) |
+| `S` | open Saved Searches picker modal (Vacancies) |
 | `v` | vacancies for the selected profession |
 | `a` | add the vacancy to your applications |
 | `d` / `D` | mark next learning-plan step done / undo (Match, signed in) |
