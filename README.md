@@ -248,6 +248,7 @@ careerflow --lang ru roadmap            # en, ru, or kk output (also via `career
 Every view is also a plain command for scripts, with `--json`, `--csv`, or `--md` where it makes sense. For every subcommand, flag, alias, city list, exit code and screenshot, see the full **[Command Reference](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md)**.
 
 ```bash
+careerflow me                           # your weekly market snapshot without login (matching count, gaps, top 5 new, median salary)
 careerflow digest                       # morning summary: market, saved searches, stale apps
 careerflow vacancies --city astana --format office --level junior
 careerflow vacancies -q "golang" --source hh --since 7d --sort salary -o jobs.csv --append
@@ -320,6 +321,45 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `q` | quit |
 
 On the **Market** and **Vacancies** tabs, clicking the **Level** pill cycles `All → Junior → Junior 1–3 → Middle → Senior → Lead`.
+
+## MCP server (Claude Desktop & Cursor)
+
+Run a read-only stdio MCP server (`careerflow mcp`) so AI assistants can query live Kazakhstan IT job-market data without signing in. The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
+
+Tools exposed (read-only, compact responses without vacancy descriptions; `hh.kz` items return title, company, link, and aggregates only):
+
+- `market_overview` — open counts, KZ/remote split, 7-day new count, sources, top professions, and top skills
+- `search_vacancies` — search by profession, city, work format, level, text query, salary, and source
+- `top_skills` — most demanded skills across the market or one profession
+- `salary_stats` — monthly `p25` / `median` / `p75` by currency, filterable by place and level
+- `compare_professions` — side-by-side comparison of 2–6 professions
+- `match_skills_to_vacancies` — readiness counts, top missing skills, and best matching vacancies
+
+**Claude Desktop** (`claude_desktop_config.json`) or **Cursor** (`.cursor/mcp.json` / `~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "careerflow": {
+      "command": "uvx",
+      "args": ["--from", "careerflow-cli[mcp]", "careerflow", "mcp"]
+    }
+  }
+}
+```
+
+Or if you installed globally with `uv tool install "careerflow-cli[mcp]"`:
+
+```json
+{
+  "mcpServers": {
+    "careerflow": {
+      "command": "careerflow",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ## Privacy
 

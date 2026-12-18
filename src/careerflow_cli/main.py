@@ -78,6 +78,7 @@ from careerflow_cli.fit import (
     top_missing_skills,
 )
 from careerflow_cli.i18n import fmt_app_status, fmt_short_day, format_api_error, tr_cli
+from careerflow_cli.mcp_server import run_mcp_stdio
 from careerflow_cli.me import DEFAULT_ME_DAYS, DEFAULT_ME_LIMIT, DEFAULT_ME_MISSING_MAX, run_me
 from careerflow_cli.notify import send_notification
 from careerflow_cli.personal import (
@@ -356,6 +357,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument('--check', action='store_true', help='check for a new version without installing')
     p_upd.add_argument('-y', '--yes', action='store_true', dest='assume_yes', help='install without confirmation prompt')
     p_upd.add_argument('--json', action='store_true', dest='as_json')
+
+    sub.add_parser('mcp', help='run read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients')
 
     return parser
 
@@ -1351,6 +1354,9 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     if args.command == 'completion':
         sys.stdout.write(generate_completion(args.shell))
         return 0
+
+    if args.command == 'mcp':
+        return run_mcp_stdio(api_url=api_url)
 
     if args.command in {'update', 'upgrade'}:
         console = Console(no_color=no_color)
