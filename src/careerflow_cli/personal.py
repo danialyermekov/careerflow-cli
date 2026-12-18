@@ -189,13 +189,22 @@ async def run_whoami(
     console: Console,
     client: CareerFlowClient,
     lang: str = 'en',
+    *,
+    cfg: UserConfig | None = None,
 ) -> int:
     cli = tr_cli(lang)
     if not client.is_authenticated:
         if args.as_json:
-            print(json.dumps({'authenticated': False}, indent=2))
+            print(json.dumps({
+                'authenticated': False,
+                'skills': list(cfg.skills) if cfg else [],
+                'skills_source': 'config' if (cfg and cfg.skills) else None,
+            }, indent=2))
             return 1
         console.print(f"[{TEXT_MUTED}]{cli['whoami_not_signed_in']}[/] {cli['whoami_run_login']}")
+        if cfg and cfg.skills:
+            skills_str = ', '.join(skill_label(s) for s in cfg.skills)
+            console.print(f"  {cli['whoami_skills']}:   {skills_str} [{TEXT_MUTED}]({cli['whoami_skills_config']})[/]")
         return 1
     acct = await client.account()
     tg: dict[str, Any] = {'linked': False, 'available': False}
@@ -203,16 +212,41 @@ async def run_whoami(
         tg = await client.telegram_link_status(fresh=True)
     except ApiError:
         pass
-    payload = {'authenticated': True, 'account': acct, 'telegram': tg}
+    profile_skills: list[str] = []
+    with contextlib.suppress(ApiError):
+        profile_skills = await extract_profile_skills(client)
+    if profile_skills:
+        active_skills = profile_skills
+        skills_source: str | None = 'account'
+    elif cfg and cfg.skills:
+        active_skills = list(cfg.skills)
+        skills_source = 'config'
+    else:
+        active_skills = []
+        skills_source = None
+
+    payload = {
+        'authenticated': True,
+        'account': acct,
+        'telegram': tg,
+        'skills': active_skills,
+        'skills_source': skills_source,
+    }
     if args.as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     tg_text = f"[bold {GREEN}]{cli['whoami_linked']}[/]" if tg.get('linked') else f"[{TEXT_MUTED}]{cli['whoami_not_linked']}[/]"
+    if active_skills:
+        src_lbl = cli['whoami_skills_account'] if skills_source == 'account' else cli['whoami_skills_config']
+        skills_text = f"{', '.join(skill_label(s) for s in active_skills)} [{TEXT_MUTED}]({src_lbl})[/]"
+    else:
+        skills_text = f"[{TEXT_MUTED}](none)[/]"
     console.print(
         f"[bold #FAFAFA]{acct.get('display_name') or cli['default_user']}[/]  "
         f"[{TEXT_MUTED}]({str(acct.get('id', ''))[:8]})[/]\n"
         f"  {cli['whoami_api']}:      {client.base_url}\n"
-        f"  {cli['whoami_telegram']}: {tg_text}"
+        f"  {cli['whoami_telegram']}: {tg_text}\n"
+        f"  {cli['whoami_skills']}:   {skills_text}"
     )
     return 0
 
