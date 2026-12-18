@@ -646,3 +646,138 @@ def test_roadmap_follows_the_learning_path_and_saves_only_the_settings_asked(
     dates = step_dates(steps, 5, today=date(2026, 12, 21))
     assert dates['programming::python'] == '2027-02-15' and dates['analytics::tableau'] == '2027-03-29'
     assert step_dates(steps[:1] + [{**steps[1], 'path': None}], 5) == {}
+
+
+@pytest.mark.parametrize(
+    ('lang', 'via_config', 'expected'),
+    [
+        (
+            'ru',
+            False,
+            {
+                'whoami': 'не привязан',
+                'apps': ('Отклики', 'Вакансия', 'отклик'),
+                'apps_upd': ('Обновлено', 'интервью'),
+                'history': ('История сохранённых подборов', 'Аналитик данных'),
+                'roadmap': ('План обучения', 'СЛЕДУЮЩИЙ ШАГ', 'Сейчас доступно 20 из 70', '+8 вакансий'),
+                'telegram': 'не привязаны',
+                'courses': ('Курсы по навыку Power BI', 'бесплатно'),
+            },
+        ),
+        (
+            'kk',
+            True,
+            {
+                'whoami': 'байланбаған',
+                'apps': ('Өтінімдер', 'Бос орын', 'жіберілді'),
+                'apps_upd': ('Жаңартылды', 'сұхбат'),
+                'history': ('Сақталған іріктеулер тарихы', 'Деректер аналитигі'),
+                'roadmap': ('Оқу жоспары', 'КЕЛЕСІ ҚАДАМ', 'Қазір 20 / 70', '+8 бос орын'),
+                'telegram': 'байланбаған',
+                'courses': ('Power BI бойынша курстар', 'тегін'),
+            },
+        ),
+        (
+            'en',
+            False,
+            {
+                'whoami': 'not linked',
+                'apps': ('Applications', 'Title', 'applied'),
+                'apps_upd': ('Updated', 'interview'),
+                'history': ('Saved recommendation history', 'Data Analyst'),
+                'roadmap': ('Learning plan', 'NEXT STEP', 'You could apply to 20 of 70', '+8 vacancies'),
+                'telegram': 'not linked',
+                'courses': ('Courses for Power BI', 'free'),
+            },
+        ),
+    ],
+)
+def test_personal_commands_localized_en_ru_kk(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    lang: str,
+    via_config: bool,
+    expected: dict[str, Any],
+) -> None:
+    monkeypatch.setenv('COLUMNS', '200')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang=lang if via_config else 'en'))
+
+    session = SAMPLE_REC_SESSION['id']
+    roadmap = {
+        'analytics': {
+            'power bi': {
+                'courses': [{'title': 'Power BI Free', 'platform': 'Stepik', 'price_type': 'free', 'course_url': 'https://example.com/pbi'}]
+            }
+        }
+    }
+    results = {**SAMPLE_REC_SESSION['results'], 'roadmaps_by_profession': {'Data Analyst': {'roadmap_with_courses': roadmap}}}
+    path = {
+        'profession': 'Data Analyst',
+        'total': 70,
+        'ready_before': 20,
+        'steps': [{'category': 'analytics', 'skill': 'powerbi', 'hours': 15, 'share': 0.4, 'unlocks': 2, 'gain': 8, 'ready_after': 28}],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode()) if request.content else None
+        p = request.url.path
+        if p == '/account':
+            return httpx.Response(200, json={'id': 'u1-abcd', 'display_name': 'Danial'})
+        if p == '/telegram/link' and request.method == 'GET':
+            return httpx.Response(200, json={'linked': False, 'available': True})
+        if p == '/applications' and request.method == 'GET':
+            return httpx.Response(200, json={
+                'items': [SAMPLE_APP],
+                'summary': {'total': 1, 'reached': {'interview': 0, 'offer': 0}, 'answer_rate': 0.5, 'missing_in_rejections': []},
+            })
+        if p.startswith('/applications/') and request.method == 'PATCH':
+            return httpx.Response(200, json={**SAMPLE_APP, **body})
+        if p == '/recommendation/history':
+            return httpx.Response(200, json={'items': [SAMPLE_REC_SESSION]})
+        if p == f'/recommendation/{session}/state':
+            return httpx.Response(200, json={'results': results, 'progress': {'doneSkills': [], 'selectedProfession': 'Data Analyst'}, 'filters': {}})
+        if p == '/recommendation/learning-path':
+            return httpx.Response(200, json=path)
+        if p == '/courses/filter':
+            return httpx.Response(200, json={
+                'courses_by_skills': {
+                    'power bi': [{'title': 'Power BI Free', 'platform': 'YouTube', 'price_type': 'free', 'rating': 4.8, 'course_url': 'https://example.com/pbi'}]
+                }
+            })
+        return httpx.Response(404)
+
+    def make_client() -> CareerFlowClient:
+        return CareerFlowClient(token='cf_cli_test_tok_123456', transport=httpx.MockTransport(handler), retries=0)
+
+    prefix = [] if via_config else ['--lang', lang]
+
+    assert main([*prefix, 'whoami'], client=make_client()) == 0
+    assert expected['whoami'] in capsys.readouterr().out
+
+    assert main([*prefix, 'applications'], client=make_client()) == 0
+    apps_out = capsys.readouterr().out
+    for needle in expected['apps']:
+        assert needle in apps_out
+
+    assert main([*prefix, 'applications', 'update', '11111111', '--status', 'interview'], client=make_client()) == 0
+    upd_out = capsys.readouterr().out
+    for needle in expected['apps_upd']:
+        assert needle in upd_out
+
+    assert main([*prefix, 'history'], client=make_client()) == 0
+    hist_out = capsys.readouterr().out
+    for needle in expected['history']:
+        assert needle in hist_out
+
+    assert main([*prefix, 'roadmap'], client=make_client()) == 0
+    road_out = capsys.readouterr().out
+    for needle in expected['roadmap']:
+        assert needle in road_out
+
+    assert main([*prefix, 'telegram'], client=make_client()) == 0
+    assert expected['telegram'] in capsys.readouterr().out
+
+    assert main([*prefix, 'courses', 'power bi'], client=make_client()) == 0
+    courses_out = capsys.readouterr().out
+    for needle in expected['courses']:
+        assert needle in courses_out
