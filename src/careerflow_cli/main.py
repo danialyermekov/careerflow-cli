@@ -113,6 +113,7 @@ from careerflow_cli.professions import (
     profession_slug,
     resolve_profession,
 )
+from careerflow_cli.roi import DEFAULT_ROI_LIMIT, DEFAULT_ROI_TOP, run_roi
 from careerflow_cli.searches import (
     MIN_WATCH_SECONDS,
     load_searches,
@@ -376,6 +377,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_doc = sub.add_parser('doctor', help='check CLI version, API reachability, auth status, config, and MCP extra')
     p_doc.add_argument('--json', action='store_true', dest='as_json')
+
+    p_roi = sub.add_parser('roi', help='rank missing skills by how many additional live vacancies each skill unlocks')
+    p_roi.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_roi.add_argument('--skills', default=None, help='comma-separated skills (defaults to signed-in profile or config.toml)')
+    p_roi.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_roi.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
+    p_roi.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_roi.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility reason: kz | worldwide | kz_listed')
+    p_roi.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_roi.add_argument('--limit', type=int, default=DEFAULT_ROI_LIMIT, help=f'max postings to scan (1-{MAX_VACANCIES_LIMIT})')
+    p_roi.add_argument('--top', type=int, default=DEFAULT_ROI_TOP, help='number of skills to show (1-30)')
+    p_roi.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_roi.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_roi.add_argument('--json', action='store_true', dest='as_json')
 
     return parser
 
@@ -868,6 +883,9 @@ async def _run_subcommand(
 
     if args.command == 'doctor':
         return await run_doctor(as_json=bool(args.as_json), console=console, client=client, cfg=cfg, lang=lang)
+
+    if args.command == 'roi':
+        return await run_roi(args, console, client, cfg, lang)
 
     if args.command == 'professions':
         history = await client.market_history(days=30)

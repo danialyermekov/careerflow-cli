@@ -1,0 +1,275 @@
+"""`careerflow roi`: empirical marginal impact of learning each missing skill on live vacancies."""
+import argparse
+import csv
+import io
+import json
+import sys
+from typing import Any
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from careerflow_cli.api import (
+    MAX_VACANCIES_LIMIT,
+    CareerFlowClient,
+    city_label,
+    normalize_city,
+)
+from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
+from careerflow_cli.config import UserConfig
+from careerflow_cli.export import (
+    filter_by_eligibility,
+    format_vacancy_eligibility,
+    format_work_format,
+)
+from careerflow_cli.fit import compute_fit, normalize_skill, resolve_user_skills
+from careerflow_cli.i18n import tr_cli
+from careerflow_cli.me import compute_salary_medians
+from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
+
+DEFAULT_ROI_LIMIT = 200
+DEFAULT_ROI_TOP = 12
+
+
+def compute_skill_roi(
+    items: list[dict[str, Any]],
+    user_skills: list[str],
+    *,
+    top: int = DEFAULT_ROI_TOP,
+) -> dict[str, Any]:
+    """Rank missing skills by how many not-ready/almost-ready postings each single skill unlocks."""
+    with_skills = 0
+    ready_now = 0
+    exact_now = 0
+
+    display_names: dict[str, str] = {}
+    unlocks_ready: dict[str, int] = {}
+    unlocks_exact: dict[str, int] = {}
+    demand_items: dict[str, list[dict[str, Any]]] = {}
+
+    for item in items:
+        fit = compute_fit(item.get('skills'), user_skills)
+        if fit.total == 0:
+            continue
+        with_skills += 1
+        missing_count = len(fit.missing)
+        if missing_count == 0:
+            exact_now += 1
+            ready_now += 1
+            continue
+        if missing_count == 1:
+            ready_now += 1
+
+        for raw_skill in fit.missing:
+            norm = normalize_skill(raw_skill)
+            if not norm:
+                continue
+            if norm not in display_names:
+                display_names[norm] = skill_label(raw_skill)
+            demand_items.setdefault(norm, []).append(item)
+            if missing_count == 2:
+                unlocks_ready[norm] = unlocks_ready.get(norm, 0) + 1
+            elif missing_count == 1:
+                unlocks_exact[norm] = unlocks_exact.get(norm, 0) + 1
+
+    rows: list[dict[str, Any]] = []
+    for norm, matched_postings in demand_items.items():
+        demand = len(matched_postings)
+        share_pct = round(demand / with_skills * 100.0, 1) if with_skills else 0.0
+        rows.append({
+            'skill': display_names[norm],
+            'unlocks_ready': unlocks_ready.get(norm, 0),
+            'unlocks_exact': unlocks_exact.get(norm, 0),
+            'demand': demand,
+            'share_pct': share_pct,
+            'medians': compute_salary_medians(matched_postings),
+        })
+
+    rows.sort(key=lambda r: (-r['unlocks_ready'], -r['unlocks_exact'], -r['demand'], r['skill']))
+    return {
+        'scanned': len(items),
+        'with_skills': with_skills,
+        'ready_now': ready_now,
+        'exact_now': exact_now,
+        'skills': rows[: max(1, top)],
+    }
+
+
+def _format_medians_cell(medians: list[dict[str, Any]]) -> str:
+    if not medians:
+        return '—'
+    return ' · '.join(f"{fmt_money(m['median'], m['currency'])} (n={m['count']})" for m in medians[:2])
+
+
+def _scope_label(
+    *,
+    profession: str | None,
+    place: str | None,
+    city: str | None,
+    work_format: str | None,
+    eligibility: str | None,
+    level: str | None,
+    lang: str,
+) -> str:
+    parts: list[str] = []
+    if profession:
+        parts.append(local_profession(profession, lang))
+    if place:
+        parts.append('KZ' if place == 'country' else place.capitalize())
+    if city:
+        parts.append(city_label(city, lang))
+    if work_format:
+        parts.append(format_work_format(work_format, lang))
+    if eligibility:
+        parts.append(format_vacancy_eligibility({'eligibility': eligibility}, lang))
+    if level:
+        parts.append(level)
+    return ' · '.join(parts)
+
+
+async def run_roi(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    lang: str,
+) -> int:
+    """Rank missing skills by how many additional live postings each single skill unlocks."""
+    cli = tr_cli(lang)
+    limit = int(getattr(args, 'limit', DEFAULT_ROI_LIMIT) or DEFAULT_ROI_LIMIT)
+    if limit < 1 or limit > MAX_VACANCIES_LIMIT:
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
+        )
+        return 2
+    top = int(getattr(args, 'top', DEFAULT_ROI_TOP) or DEFAULT_ROI_TOP)
+    if top < 1 or top > 30:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['roi_top_range']}")
+        return 2
+
+    user_skills = await resolve_user_skills(getattr(args, 'skills', None), client, cfg)
+    if not user_skills:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_no_skills']}")
+        return 2
+
+    profession = resolve_profession(args.profession) if getattr(args, 'profession', None) else None
+    place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
+    city = normalize_city(getattr(args, 'city', None))
+    work_format = getattr(args, 'work_format', None)
+    eligibility = getattr(args, 'eligibility', None)
+    level = getattr(args, 'level', None)
+
+    data = await client.market_vacancies_all(
+        profession=profession,
+        place=place,
+        level=level,
+        city=city,
+        work_format=work_format,
+        eligibility=eligibility,
+        limit=limit,
+        fresh=False,
+    )
+    items = filter_by_eligibility(list(data.get('items') or []), eligibility)
+    total_open = int(data.get('total') or len(items))
+    result = compute_skill_roi(items, user_skills, top=top)
+
+    payload: dict[str, Any] = {
+        'skills_used': user_skills,
+        'scope': {
+            'profession': profession,
+            'place': place,
+            'city': city,
+            'work_format': work_format,
+            'eligibility': eligibility,
+            'level': level,
+        },
+        'total_open': total_open,
+        **result,
+    }
+
+    if getattr(args, 'as_json', False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if getattr(args, 'as_csv', False):
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(['skill', 'unlocks_ready', 'unlocks_exact', 'demand', 'share_pct', 'median_salary'])
+        for row in result['skills']:
+            writer.writerow([
+                row['skill'],
+                row['unlocks_ready'],
+                row['unlocks_exact'],
+                row['demand'],
+                row['share_pct'],
+                _format_medians_cell(row['medians']),
+            ])
+        sys.stdout.write(buf.getvalue())
+        return 0
+
+    if getattr(args, 'as_md', False):
+        lines = [
+            f"| # | Skill | {cli['roi_col_ready']} | {cli['roi_col_exact']} | {cli['roi_col_demand']} | {cli['roi_col_salary']} |",
+            '| ---: | --- | ---: | ---: | ---: | --- |',
+        ]
+        for idx, row in enumerate(result['skills'], start=1):
+            lines.append(
+                f"| {idx} | {row['skill']} | +{row['unlocks_ready']} | +{row['unlocks_exact']} "
+                f"| {row['demand']} ({row['share_pct']}%) | {_format_medians_cell(row['medians'])} |"
+            )
+        sys.stdout.write('\n'.join(lines) + '\n')
+        return 0
+
+    scope = _scope_label(
+        profession=profession,
+        place=place,
+        city=city,
+        work_format=work_format,
+        eligibility=eligibility,
+        level=level,
+        lang=lang,
+    )
+    title = f"{cli['roi_title']} · {scope}" if scope else cli['roi_title']
+    summary = Text()
+    summary.append(f"{cli['me_skills_label']}: ", style=TEXT_MUTED)
+    summary.append(', '.join(skill_label(s) for s in user_skills) + '\n', style='bold #FAFAFA')
+    summary.append(
+        cli['roi_baseline'].format(
+            ready=fmt_count(result['ready_now']),
+            exact=fmt_count(result['exact_now']),
+            scanned=fmt_count(result['with_skills']),
+        ),
+        style=TEXT_MUTED,
+    )
+    console.print(Panel(summary, title=title, border_style='#27272A'))
+
+    if not result['skills']:
+        console.print(f"[{GREEN}]{cli['vac_all_skills_covered']}[/]")
+        return 0
+
+    tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column('#', justify='right', style=TEXT_MUTED)
+    tbl.add_column('Skill', style='bold #FAFAFA')
+    tbl.add_column(cli['roi_col_ready'], justify='right')
+    tbl.add_column(cli['roi_col_exact'], justify='right')
+    tbl.add_column(cli['roi_col_demand'], justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['roi_col_salary'])
+    for idx, row in enumerate(result['skills'], start=1):
+        ready_cell = Text(f"+{row['unlocks_ready']}", style=f'bold {GREEN}' if row['unlocks_ready'] > 0 else TEXT_MUTED)
+        exact_cell = Text(f"+{row['unlocks_exact']}", style=AMBER if row['unlocks_exact'] > 0 else TEXT_MUTED)
+        sal_str = _format_medians_cell(row['medians'])
+        sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
+        tbl.add_row(
+            str(idx),
+            row['skill'],
+            ready_cell,
+            exact_cell,
+            f"{row['demand']} ({row['share_pct']}%)",
+            sal_cell,
+        )
+    console.print(tbl)
+    console.print(f"[{TEXT_MUTED}]{cli['roi_footnote']}[/]")
+    return 0
