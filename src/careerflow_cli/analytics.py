@@ -1,18 +1,22 @@
-"""Market analytics subcommands: compare, skills, salaries (with --json and --csv)."""
+"""Market analytics subcommands: compare, skills, salaries, companies, digest (with --json, --csv, --md)."""
 import argparse
 import asyncio
+import contextlib
 import csv
 import io
 import json
 import sys
+from collections import Counter
+from datetime import UTC, datetime
 from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from careerflow_cli.api import CareerFlowClient
+from careerflow_cli.api import MAX_VACANCIES_LIMIT, ApiError, CareerFlowClient, source_name
 from careerflow_cli.charts import (
+    AMBER,
     GREEN,
     TEXT_MUTED,
     fmt_count,
@@ -21,8 +25,11 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import UserConfig
+from careerflow_cli.export import filter_since, parse_published_at, parse_since
+from careerflow_cli.fit import apply_fit_and_filter, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import fmt_short_day, tr_cli
 from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
+from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
 
 def _write_csv(headers: list[str], rows: list[list[Any]]) -> None:
@@ -31,6 +38,32 @@ def _write_csv(headers: list[str], rows: list[list[Any]]) -> None:
     writer.writerow(headers)
     writer.writerows(rows)
     sys.stdout.write(buf.getvalue())
+
+
+def _md_escape(val: Any) -> str:
+    return str(val).replace('|', '\\|').replace('\n', ' ').replace('\r', '').strip()
+
+
+def _write_md(headers: list[str], rows: list[list[Any]], *, aligns: list[str] | None = None) -> None:
+    align_cells = aligns or ['---'] * len(headers)
+    lines = [
+        '| ' + ' | '.join(_md_escape(h) for h in headers) + ' |',
+        '| ' + ' | '.join(align_cells) + ' |',
+    ]
+    for row in rows:
+        lines.append('| ' + ' | '.join(_md_escape(c) for c in row) + ' |')
+    sys.stdout.write('\n'.join(lines) + '\n')
+
+
+def format_sources_breakdown(sources: dict[str, Any] | None) -> str:
+    """Format a `snapshot.sources` dict as `hh.kz 45 · freehire.me 30` sorted by count desc."""
+    if not isinstance(sources, dict):
+        return ''
+    ranked = sorted(
+        ((str(k), int(v)) for k, v in sources.items() if isinstance(v, (int, float)) and int(v) > 0),
+        key=lambda kv: (-kv[1], kv[0]),
+    )
+    return ' · '.join(f'{source_name(k)} {fmt_count(v)}' for k, v in ranked)
 
 
 def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int | None:
@@ -98,6 +131,7 @@ async def run_compare(
             'open': int(snap.get('open', 0)),
             'in_kz': int(snap.get('country', 0)),
             'remote': int(snap.get('remote', 0)),
+            'sources': dict(snap.get('sources') or {}),
             'new_7d': new_7d,
             'junior_open': int(j_row['junior']) if j_row and j_row.get('junior') is not None else None,
             'junior_share': round(float(j_row['share']), 4) if j_row and j_row.get('share') is not None else None,
@@ -131,6 +165,31 @@ async def run_compare(
         )
         return 0
 
+    if getattr(args, 'as_md', False):
+        headers = [cli['compare_metric'], *[e['local_name'] for e in entries]]
+        md_rows = [
+            [cli['compare_open'], *[fmt_count(e['open']) for e in entries]],
+            [cli['compare_place_split'], *[f"{fmt_count(e['in_kz'])} / {fmt_count(e['remote'])}" for e in entries]],
+            [cli['compare_new_7d'], *[f"+{fmt_count(e['new_7d'])}" if e['new_7d'] is not None else '—' for e in entries]],
+            [
+                cli['compare_juniors'],
+                *[
+                    f"{round(e['junior_share'] * 100)}% ({fmt_count(e['junior_open'])})"
+                    if e['junior_share'] is not None and e['junior_open'] is not None
+                    else '—'
+                    for e in entries
+                ],
+            ],
+            [
+                cli['compare_salary'],
+                *[_format_salary_summary(e['salaries'], with_salary=e['with_salary'], lang=lang) for e in entries],
+            ],
+            [cli['compare_sources'], *[format_sources_breakdown(e['sources']) or '—' for e in entries]],
+            [cli['compare_top_skills'], *[', '.join(e['top_skills']) or '—' for e in entries]],
+        ]
+        _write_md(headers, md_rows)
+        return 0
+
     tbl = Table(title=cli['compare_title'], border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column(cli['compare_metric'], style='bold #A1A1AA')
     for e in entries:
@@ -158,6 +217,11 @@ async def run_compare(
         cli['compare_salary'],
         *[_format_salary_summary(e['salaries'], with_salary=e['with_salary'], lang=lang) for e in entries],
     )
+    if any(e['sources'] for e in entries):
+        tbl.add_row(
+            cli['compare_sources'],
+            *[format_sources_breakdown(e['sources']) or '—' for e in entries],
+        )
     tbl.add_row(
         cli['compare_top_skills'],
         *[', '.join(e['top_skills']) or '—' for e in entries],
@@ -213,6 +277,14 @@ async def run_skills(
             for s in raw_skills
         ]
         _write_csv(['skill', 'open', 'share'], rows)
+        return 0
+
+    if getattr(args, 'as_md', False):
+        rows = [
+            [skill_label(str(s['skill'])), fmt_count(s.get('open', 0)), f"{round(float(s.get('share', 0.0)) * 100, 1)}%"]
+            for s in raw_skills
+        ]
+        _write_md(['Skill', 'Open', 'Share'], rows, aligns=['---', '---:', '---:'])
         return 0
 
     if not raw_skills:
@@ -279,6 +351,24 @@ async def run_salaries(
         )
         return 0
 
+    if getattr(args, 'as_md', False):
+        rows = [
+            [
+                f"{g.get('currency', '')} / {period}",
+                fmt_count(g['p25']),
+                fmt_money(g['median'], str(g.get('currency') or '')),
+                fmt_count(g['p75']),
+                str(g.get('count', 0)),
+            ]
+            for g in groups
+        ]
+        _write_md(
+            [cli['salaries_col_currency'], 'p25', cli['salaries_col_median'], 'p75', cli['salaries_col_count']],
+            rows,
+            aligns=['---', '---:', '---:', '---:', '---:'],
+        )
+        return 0
+
     pct = round(with_sal / open_cnt * 100) if open_cnt else 0
     console.print(
         f"[bold #FAFAFA]{local_profession(profession, lang)}[/] · "
@@ -304,4 +394,355 @@ async def run_salaries(
             str(g.get('count', 0)),
         )
     console.print(tbl)
+    return 0
+
+
+async def run_companies(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    lang: str,
+) -> int:
+    cli = tr_cli(lang)
+    limit = int(args.limit)
+    if limit < 1 or limit > MAX_VACANCIES_LIMIT:
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
+        )
+        return 2
+    top_n = max(1, min(int(args.top), 50))
+    profession = resolve_profession(args.profession) if args.profession else None
+    place = normalize_place(args.place) if args.place else (cfg.default_place or None)
+
+    data = await client.market_vacancies_all(
+        profession=profession,
+        place=place,
+        level=args.level,
+        source=args.source,
+        limit=limit,
+        fresh=False,
+    )
+    items = list(data.get('items') or [])
+    total = int(data.get('total', len(items)))
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for item in items:
+        raw_name = str(item.get('company') or '').strip()
+        if not raw_name:
+            continue
+        key = raw_name.lower()
+        bucket = buckets.get(key)
+        if bucket is None:
+            bucket = {
+                'company': raw_name,
+                'open': 0,
+                'with_salary': 0,
+                'skills': Counter(),
+                'skill_display': {},
+                'sources': set(),
+            }
+            buckets[key] = bucket
+        bucket['open'] += 1
+        if item.get('salary_min') or item.get('salary_max'):
+            bucket['with_salary'] += 1
+        src = str(item.get('source') or '').strip()
+        if src:
+            bucket['sources'].add(source_name(src))
+        for raw_skill in (item.get('skills') or []):
+            clean = str(raw_skill).strip()
+            if not clean:
+                continue
+            norm = normalize_skill(clean)
+            if not norm:
+                continue
+            bucket['skills'][norm] += 1
+            if norm not in bucket['skill_display']:
+                bucket['skill_display'][norm] = skill_label(clean)
+
+    ranked_raw = sorted(
+        buckets.values(),
+        key=lambda b: (-b['open'], -b['with_salary'], b['company'].lower()),
+    )[:top_n]
+    companies = [
+        {
+            'company': b['company'],
+            'open': b['open'],
+            'with_salary': b['with_salary'],
+            'top_skills': [
+                b['skill_display'][norm]
+                for norm, _ in sorted(b['skills'].items(), key=lambda kv: (-kv[1], b['skill_display'][kv[0]]))[:4]
+            ],
+            'sources': sorted(b['sources']),
+        }
+        for b in ranked_raw
+    ]
+
+    if args.as_json:
+        print(
+            json.dumps(
+                {
+                    'profession': profession,
+                    'place': place or 'all',
+                    'level': args.level,
+                    'source': args.source,
+                    'sampled': len(items),
+                    'total': total,
+                    'companies': companies,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.as_csv:
+        rows = [
+            [
+                c['company'],
+                c['open'],
+                c['with_salary'],
+                ', '.join(c['top_skills']),
+                ', '.join(c['sources']),
+            ]
+            for c in companies
+        ]
+        _write_csv(['company', 'open', 'with_salary', 'top_skills', 'sources'], rows)
+        return 0
+
+    if getattr(args, 'as_md', False):
+        rows = [
+            [
+                c['company'],
+                fmt_count(c['open']),
+                fmt_count(c['with_salary']),
+                ', '.join(c['top_skills']) or '—',
+                ', '.join(c['sources']) or '—',
+            ]
+            for c in companies
+        ]
+        _write_md(
+            [
+                cli['companies_col_company'],
+                cli['companies_col_open'],
+                cli['companies_col_salary'],
+                cli['companies_col_skills'],
+                cli['companies_col_sources'],
+            ],
+            rows,
+            aligns=['---', '---:', '---:', '---', '---'],
+        )
+        return 0
+
+    if not companies:
+        console.print(f"[{TEXT_MUTED}]{cli['companies_empty']}[/]")
+        return 0
+
+    scope = local_profession(profession, lang) if profession else cli['skills_all_market']
+    tbl = Table(
+        title=cli['companies_title'].format(scope=scope),
+        border_style='#27272A',
+        header_style='bold #A1A1AA',
+    )
+    tbl.add_column(cli['companies_col_company'], style='bold #FAFAFA', max_width=28)
+    tbl.add_column(cli['companies_col_open'], justify='right', style=f'bold {GREEN}')
+    tbl.add_column(cli['companies_col_salary'], justify='right')
+    tbl.add_column(cli['companies_col_skills'], max_width=34, style=TEXT_MUTED)
+    tbl.add_column(cli['companies_col_sources'], style=TEXT_MUTED)
+    for c in companies:
+        tbl.add_row(
+            c['company'],
+            fmt_count(c['open']),
+            fmt_count(c['with_salary']),
+            ', '.join(c['top_skills']) or '—',
+            ', '.join(c['sources']) or '—',
+        )
+    console.print(tbl)
+    console.print(f"[{TEXT_MUTED}]{cli['companies_sampled'].format(sampled=fmt_count(len(items)), total=fmt_count(total))}[/]")
+    return 0
+
+
+async def run_digest(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    lang: str,
+    *,
+    now: datetime | None = None,
+) -> int:
+    cli = tr_cli(lang)
+    ref_now = (now or datetime.now(UTC)).astimezone(UTC)
+    stale_days = max(1, int(getattr(args, 'stale_days', 7) or 7))
+    mark_seen = bool(getattr(args, 'mark_seen', False))
+
+    history = await client.market_history(days=7)
+    snap = history.get('snapshot') or {}
+    real_series = [pt for pt in (history.get('series') or []) if not pt.get('reconstructed')]
+    latest_pt = real_series[-1] if real_series else None
+
+    all_searches = load_searches()
+    default_skills = await resolve_user_skills(None, client, cfg)
+    search_reports: list[dict[str, Any]] = []
+    for s_name, spec in all_searches.items():
+        data = await client.market_vacancies_all(
+            profession=spec.get('profession'),
+            place=spec.get('place'),
+            level=spec.get('level'),
+            q=spec.get('query'),
+            has_salary=True if spec.get('salary_only') else None,
+            source=spec.get('source'),
+            limit=int(spec.get('limit') or 50),
+            fresh=False,
+        )
+        items = list(data.get('items') or [])
+        if spec.get('since'):
+            with contextlib.suppress(ValueError):
+                items = filter_since(items, parse_since(str(spec['since'])), now=ref_now)
+        spec_skills = (
+            await resolve_user_skills(spec.get('skills'), client, cfg)
+            if spec.get('skills')
+            else default_skills
+        )
+        fits = None
+        if spec_skills:
+            paired = apply_fit_and_filter(
+                items,
+                spec_skills,
+                sort_by_fit=bool(spec.get('fit') or spec.get('sort') == 'fit'),
+                missing_max=spec.get('missing_max'),
+            )
+            items = [p[0] for p in paired]
+            fits = [p[1] for p in paired]
+
+        seen = set(load_seen(s_name))
+        fetched_ids: list[str] = []
+        new_count = 0
+        ready_new = 0
+        for idx, item in enumerate(items):
+            vid = vacancy_id(item)
+            fetched_ids.append(vid)
+            if vid and vid not in seen:
+                new_count += 1
+                if fits is not None and fits[idx].total > 0 and len(fits[idx].missing) <= 1:
+                    ready_new += 1
+        if mark_seen:
+            update_seen(s_name, fetched_ids)
+        search_reports.append({
+            'name': s_name,
+            'new_count': new_count,
+            'ready_new': ready_new if fits is not None else None,
+        })
+
+    apps_summary: dict[str, Any] | None = None
+    stale_apps: list[dict[str, Any]] = []
+    if client.is_authenticated:
+        with contextlib.suppress(ApiError):
+            apps_data = await client.list_applications(fresh=False)
+            apps_summary = dict(apps_data.get('summary') or {})
+            for app in (apps_data.get('items') or []):
+                if str(app.get('status') or '') != 'applied':
+                    continue
+                dt = parse_published_at(app.get('updated_at') or app.get('applied_at') or app.get('created_at'))
+                if dt is None:
+                    continue
+                age_days = max(0, (ref_now.date() - dt.date()).days)
+                if age_days >= stale_days:
+                    stale_apps.append({
+                        'id': str(app.get('id', ''))[:8],
+                        'title': str(app.get('title') or ''),
+                        'company': str(app.get('company') or '—'),
+                        'days': age_days,
+                    })
+            stale_apps.sort(key=lambda a: -a['days'])
+
+    payload = {
+        'updated': history.get('updated'),
+        'market': {
+            'open': int(snap.get('open', 0)),
+            'in_kz': int(snap.get('country', 0)),
+            'remote': int(snap.get('remote', 0)),
+            'sources': dict(snap.get('sources') or {}),
+            'latest_new': int(latest_pt.get('new', 0)) if latest_pt else None,
+            'latest_day': latest_pt.get('day') if latest_pt else None,
+        },
+        'searches': search_reports,
+        'marked_seen': mark_seen,
+        'applications': (
+            {
+                'summary': apps_summary,
+                'stale_days': stale_days,
+                'stale': stale_apps,
+            }
+            if apps_summary is not None
+            else None
+        ),
+    }
+
+    if args.as_json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    lines: list[str] = []
+    mkt_line = cli['digest_market_line'].format(
+        open=fmt_count(payload['market']['open']),
+        kz=fmt_count(payload['market']['in_kz']),
+        remote=fmt_count(payload['market']['remote']),
+    )
+    if latest_pt is not None:
+        new_str = cli['digest_market_new'].format(
+            count=fmt_count(int(latest_pt.get('new', 0))),
+            day=fmt_short_day(str(latest_pt.get('day') or ''), lang),
+        )
+        mkt_line += f' · [bold {GREEN}]{new_str}[/]'
+    lines.append(f"[bold #FAFAFA]{cli['digest_market_head']}[/]")
+    lines.append(f'  {mkt_line}')
+    src_str = format_sources_breakdown(payload['market']['sources'])
+    if src_str:
+        lines.append(f'  [{TEXT_MUTED}]{src_str}[/]')
+
+    lines.append(f"\n[bold #FAFAFA]{cli['digest_searches_head']}[/]")
+    if not search_reports:
+        lines.append(f"  [{TEXT_MUTED}]{cli['digest_searches_empty']}[/]")
+    else:
+        for rep in search_reports:
+            if rep['new_count'] > 0:
+                badge = f"[bold {GREEN}]{cli['digest_search_new'].format(count=rep['new_count'])}[/]"
+                if rep['ready_new']:
+                    badge += f" · [{AMBER}]{cli['digest_search_ready'].format(ready=rep['ready_new'])}[/]"
+            else:
+                badge = f"[{TEXT_MUTED}]{cli['digest_search_none']}[/]"
+            lines.append(f"  [bold #FAFAFA]{rep['name']}[/]  {badge}")
+
+    lines.append(f"\n[bold #FAFAFA]{cli['digest_apps_head']}[/]")
+    if apps_summary is None:
+        lines.append(f"  [{TEXT_MUTED}]{cli['digest_apps_signed_out']}[/]")
+    else:
+        reached = apps_summary.get('reached') or {}
+        lines.append(
+            '  '
+            + cli['digest_apps_summary'].format(
+                total=int(apps_summary.get('total', 0)),
+                interviews=int(reached.get('interview', 0)),
+                offers=int(reached.get('offer', 0)),
+            )
+        )
+        if stale_apps:
+            lines.append(f"  [{AMBER}]{cli['digest_apps_stale_head'].format(days=stale_days)}[/]")
+            for st in stale_apps[:6]:
+                lines.append(
+                    f"    [{TEXT_MUTED}]{st['id']}[/] {st['title']} · {st['company']} "
+                    f"[{AMBER}]({st['days']}d)[/]"
+                )
+        else:
+            lines.append(f"  [{TEXT_MUTED}]{cli['digest_apps_no_stale'].format(days=stale_days)}[/]")
+
+    if search_reports:
+        hint = cli['digest_marked_seen'] if mark_seen else cli['digest_peek_hint']
+        lines.append(f'\n[{TEXT_MUTED}]{hint}[/]')
+
+    upd = fmt_short_day(history.get('updated'), lang)
+    title = f"{cli['digest_title']}" + (f' · {upd}' if upd else '')
+    console.print(Panel('\n'.join(lines), title=title, border_style='#27272A'))
     return 0

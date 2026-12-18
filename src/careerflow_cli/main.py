@@ -6,8 +6,10 @@ import json
 import os
 import sys
 import webbrowser
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from rich.console import Console
@@ -16,7 +18,14 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli import __version__
-from careerflow_cli.analytics import run_compare, run_salaries, run_skills
+from careerflow_cli.analytics import (
+    format_sources_breakdown,
+    run_companies,
+    run_compare,
+    run_digest,
+    run_salaries,
+    run_skills,
+)
 from careerflow_cli.api import (
     DEFAULT_API_URL,
     MAX_VACANCIES_LIMIT,
@@ -149,6 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_compare.add_argument('professions', nargs='+', help='two or more profession names or aliases, e.g. da ds de')
     p_compare.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
     p_compare.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_compare.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_compare.add_argument('--json', action='store_true', dest='as_json')
 
     p_skills = sub.add_parser('skills', help='top skills in demand with vacancy share bars (overall or per profession)')
@@ -157,12 +167,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_skills.add_argument('--level', choices=('junior',), default=None)
     p_skills.add_argument('--limit', type=int, default=15, help='number of top skills to show (1-50)')
     p_skills.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_skills.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_skills.add_argument('--json', action='store_true', dest='as_json')
 
     p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
     p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
     p_salaries.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_salaries.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_salaries.add_argument('--json', action='store_true', dest='as_json')
+
+    p_comp = sub.add_parser('companies', help='rank hiring companies from open vacancies with top skills and salary count')
+    p_comp.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_comp.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_comp.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
+    p_comp.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
+    p_comp.add_argument('--limit', type=int, default=100, help=f'number of postings to sample (1-{MAX_VACANCIES_LIMIT})')
+    p_comp.add_argument('--top', type=int, default=15, help='number of top companies to display (1-50)')
+    p_comp.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_comp.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_comp.add_argument('--json', action='store_true', dest='as_json')
+
+    p_digest = sub.add_parser('digest', help='one-screen morning summary: market today, saved searches, stale applications')
+    p_digest.add_argument('--stale-days', type=int, default=7, metavar='N', help='flag applied items waiting >= N days without reply (default 7)')
+    p_digest.add_argument('--mark-seen', action='store_true', help='mark current saved-search vacancies as seen (read-only by default)')
+    p_digest.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
@@ -722,6 +750,12 @@ async def _run_subcommand(
     if args.command == 'salaries':
         return await run_salaries(args, console, client, lang)
 
+    if args.command == 'companies':
+        return await run_companies(args, console, client, cfg, lang)
+
+    if args.command == 'digest':
+        return await run_digest(args, console, client, cfg, lang)
+
     if args.command == 'professions':
         history = await client.market_history(days=30)
         by_name = {row['profession']: row for row in (history.get('professions') or [])}
@@ -763,12 +797,16 @@ async def _run_subcommand(
             return 0
         snap = history.get('snapshot') or {}
         upd = fmt_short_day(history.get('updated'), lang)
+        cli = tr_cli(lang)
         console.print(
             f"[bold #FAFAFA]{local_profession(canonical, lang)}[/]  ·  "
             f"[bold #16A34A]{fmt_count(snap.get('open', 0))}[/] open "
             f"(KZ: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
             + (f' · {upd}' if upd else '')
         )
+        src_line = format_sources_breakdown(snap.get('sources'))
+        if src_line:
+            console.print(f"[{TEXT_MUTED}]{cli['prof_sources']}: {src_line}[/]")
         if j_row:
             console.print(f"Juniors: [bold #16A34A]{fmt_count(j_row['junior'])}[/] ({round(float(j_row['share']) * 100)}% of open)")
         groups = salary.get('groups') or []
@@ -1135,6 +1173,45 @@ async def _run_subcommand(
     return 0
 
 
+_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'learn', 'search'})
+
+
+class _SpinnerTracker:
+    """Ref-counted stderr Rich spinner shown only while live HTTP calls are in flight."""
+
+    def __init__(self, console: Console, message: str) -> None:
+        self._console = console
+        self._message = message
+        self._active = 0
+        self._status: Any = None
+
+    @contextlib.contextmanager
+    def busy(self) -> Iterator[None]:
+        self._active += 1
+        if self._active == 1:
+            self._status = self._console.status(self._message, spinner='dots')
+            self._status.start()
+        try:
+            yield
+        finally:
+            self._active -= 1
+            if self._active == 0 and self._status is not None:
+                self._status.stop()
+                self._status = None
+
+
+def _should_use_spinner(args: argparse.Namespace) -> bool:
+    if not sys.stderr.isatty():
+        return False
+    if args.command in _NO_SPINNER_COMMANDS:
+        return False
+    return not (
+        getattr(args, 'as_json', False)
+        or getattr(args, 'as_csv', False)
+        or getattr(args, 'as_md', False)
+    )
+
+
 def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -1160,6 +1237,15 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         return 0
 
     console = Console(no_color=no_color)
+    cli = tr_cli(lang)
+    spinner_hook = None
+    if client is None and _should_use_spinner(args):
+        target_host = urlparse(api_url or DEFAULT_API_URL).netloc or (api_url or DEFAULT_API_URL)
+        spinner_console = Console(stderr=True, no_color=no_color)
+        spinner_hook = _SpinnerTracker(
+            spinner_console,
+            cli['spinner_waiting'].format(host=target_host),
+        ).busy
 
     async def runner() -> int:
         update_task: asyncio.Task[str | None] | None = (
@@ -1169,7 +1255,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             if client is not None:
                 rc = await _run_subcommand(args, console, client, cfg, lang)
             else:
-                async with CareerFlowClient(base_url=api_url, token=token) as managed:
+                async with CareerFlowClient(base_url=api_url, token=token, on_busy=spinner_hook) as managed:
                     rc = await _run_subcommand(args, console, managed, cfg, lang)
         except BaseException:
             if update_task is not None:
@@ -1183,7 +1269,6 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
                 sys.stderr.write(format_update_notice(latest, lang=lang) + '\n')
         return rc
 
-    cli = tr_cli(lang)
     try:
         return asyncio.run(runner())
     except KeyboardInterrupt:

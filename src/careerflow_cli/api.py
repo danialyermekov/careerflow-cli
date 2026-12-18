@@ -6,10 +6,12 @@ When authenticated with a `cf_cli_...` token, sends `Authorization: Bearer ...` 
 ever logging or echoing credentials in error messages.
 """
 import asyncio
+import contextlib
 import json
 import os
 import secrets
 import time
+from collections.abc import Callable
 from typing import Any, Self
 
 import httpx
@@ -83,12 +85,14 @@ class CareerFlowClient:
         retries: int = 2,
         retry_delay: float = 1.5,
         transport: httpx.AsyncBaseTransport | None = None,
+        on_busy: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
     ) -> None:
         resolved = (base_url or os.environ.get('CAREERFLOW_API_URL') or DEFAULT_API_URL).rstrip('/')
         self.base_url = resolved
         self.cache_ttl = cache_ttl
         self.retries = max(0, retries)
         self.retry_delay = max(0.0, retry_delay)
+        self._on_busy = on_busy
         self._guest_token = secrets.token_hex(32)
         self._token: str | None = token.strip() if token and token.strip() else None
         self._cache: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, Any]] = {}
@@ -144,6 +148,10 @@ class CareerFlowClient:
             ) from error
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        with self._on_busy() if self._on_busy is not None else contextlib.nullcontext():
+            return await self._request_with_retries(method, path, **kwargs)
+
+    async def _request_with_retries(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
