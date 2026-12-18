@@ -1,6 +1,7 @@
 """CLI entry point for CareerFlow: launches the pixel TUI or runs fast stdout subcommands."""
 import argparse
 import asyncio
+import contextlib
 import csv
 import io
 import json
@@ -54,6 +55,7 @@ from careerflow_cli.professions import (
     profession_slug,
     resolve_profession,
 )
+from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -538,10 +540,26 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     console = Console(no_color=no_color)
 
     async def runner() -> int:
-        if client is not None:
-            return await _run_subcommand(args, console, client, cfg, lang)
-        async with CareerFlowClient(base_url=api_url, token=token) as managed:
-            return await _run_subcommand(args, console, managed, cfg, lang)
+        update_task: asyncio.Task[str | None] | None = (
+            asyncio.create_task(check_for_update()) if not update_check_disabled() else None
+        )
+        try:
+            if client is not None:
+                rc = await _run_subcommand(args, console, client, cfg, lang)
+            else:
+                async with CareerFlowClient(base_url=api_url, token=token) as managed:
+                    rc = await _run_subcommand(args, console, managed, cfg, lang)
+        except BaseException:
+            if update_task is not None:
+                update_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await update_task
+            raise
+        if update_task is not None:
+            latest = await update_task
+            if latest:
+                sys.stderr.write(format_update_notice(latest, lang=lang) + '\n')
+        return rc
 
     try:
         return asyncio.run(runner())

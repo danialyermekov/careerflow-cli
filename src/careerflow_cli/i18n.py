@@ -182,6 +182,8 @@ TEXT: dict[str, dict[str, object]] = {
             'tg_not_configured': 'Telegram reminders bot is not configured on this server.',
             'tg_status_linked': 'Telegram reminders: [bold {green}]linked[/]. Run `careerflow telegram unlink` to disconnect.',
             'tg_status_unlinked': 'Telegram reminders: [{muted}]not linked[/]. Run [bold #FAFAFA]careerflow telegram link[/] to connect.',
+            # update check
+            'update_available': 'Update available: careerflow-cli {current} → {latest} (uv tool upgrade careerflow-cli)',
         },
     },
     'ru': {
@@ -364,6 +366,8 @@ TEXT: dict[str, dict[str, object]] = {
             'tg_not_configured': 'Бот напоминаний в Telegram не настроен на этом сервере.',
             'tg_status_linked': 'Напоминания в Telegram: [bold {green}]привязаны[/]. Отключить: `careerflow telegram unlink`.',
             'tg_status_unlinked': 'Напоминания в Telegram: [{muted}]не привязаны[/]. Подключить: [bold #FAFAFA]careerflow telegram link[/].',
+            # update check
+            'update_available': 'Доступна новая версия: careerflow-cli {current} → {latest} (uv tool upgrade careerflow-cli)',
         },
     },
     'kk': {
@@ -546,6 +550,8 @@ TEXT: dict[str, dict[str, object]] = {
             'tg_not_configured': 'Бұл серверде Telegram еске салғыш боты бапталмаған.',
             'tg_status_linked': 'Telegram еске салғыштар: [bold {green}]байланған[/]. Өшіру: `careerflow telegram unlink`.',
             'tg_status_unlinked': 'Telegram еске салғыштар: [{muted}]байланбаған[/]. Қосу: [bold #FAFAFA]careerflow telegram link[/].',
+            # update check
+            'update_available': 'Жаңа нұсқа бар: careerflow-cli {current} → {latest} (uv tool upgrade careerflow-cli)',
         },
     },
 }
