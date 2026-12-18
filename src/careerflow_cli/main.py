@@ -57,6 +57,8 @@ from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
     export_vacancies_to_file,
+    filter_exclude,
+    filter_min_salary,
     filter_since,
     format_vacancies_csv,
     format_vacancies_markdown,
@@ -67,6 +69,8 @@ from careerflow_cli.export import (
     format_vacancy_salary,
     format_work_format,
     infer_export_format,
+    parse_exclude_terms,
+    parse_min_salary,
     parse_since,
     salary_sort_key,
     since_to_published_after,
@@ -140,6 +144,8 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
     parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
+    parser.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (e.g. 500k, 1.2m, $3k, 2500eur)')
+    parser.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude (e.g. "senior, lead, 1c")')
     parser.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
     parser.add_argument('--fit', action='store_true', help='sort vacancies by skill match (shorthand for --sort fit)')
     parser.add_argument('--sort', choices=('date', 'salary', 'fit'), default=None, help='sort order: date | salary | fit')
@@ -232,6 +238,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
     p_me.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
     p_me.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_me.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (e.g. 500k, $3k)')
+    p_me.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude')
     p_me.add_argument('--days', type=int, default=DEFAULT_ME_DAYS, help=f'window in days for new postings (1-30, default {DEFAULT_ME_DAYS})')
     p_me.add_argument('--missing-max', type=int, default=DEFAULT_ME_MISSING_MAX, metavar='N', help=f'max missing skills to count as matching (default {DEFAULT_ME_MISSING_MAX})')
     p_me.add_argument('--limit', type=int, default=DEFAULT_ME_LIMIT, help=f'max postings to scan (1-{MAX_VACANCIES_LIMIT}, default {DEFAULT_ME_LIMIT})')
@@ -404,8 +412,14 @@ def _apply_post_filters_and_sort(
     missing_max: int | None,
     hide_applied: bool,
     applied_map: dict[str, str],
+    min_salary: str | None = None,
+    exclude: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
     items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
+    if min_salary:
+        items = filter_min_salary(items, parse_min_salary(min_salary))
+    if exclude:
+        items = filter_exclude(items, parse_exclude_terms(exclude))
     if hide_applied and applied_map:
         items = [item for item in items if not applied_status_for(item, applied_map)]
     if user_skills:
@@ -451,6 +465,10 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
         parts.append(source_name(str(spec['source'])))
     if spec.get('salary_only'):
         parts.append('salary')
+    if spec.get('min_salary'):
+        parts.append(f'min>={spec["min_salary"]}')
+    if spec.get('exclude'):
+        parts.append(f'exclude="{spec["exclude"]}"')
     if spec.get('since'):
         parts.append(f'since={spec["since"]}')
     if spec.get('sort') and spec['sort'] != 'date':
@@ -483,7 +501,7 @@ async def _fetch_for_search_spec(
         work_format=spec.get('work_format'),
         published_after=pub_after,
         q=spec.get('query'),
-        has_salary=True if spec.get('salary_only') else None,
+        has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
         source=spec.get('source'),
         limit=int(spec.get('limit') or 50),
         fresh=fresh,
@@ -500,6 +518,8 @@ async def _fetch_for_search_spec(
         missing_max=spec.get('missing_max'),
         hide_applied=bool(spec.get('hide_applied')),
         applied_map=applied_map or {},
+        min_salary=spec.get('min_salary'),
+        exclude=spec.get('exclude'),
     )
     return items, total_count, fits
 
@@ -1019,6 +1039,8 @@ async def _run_subcommand(
                 return 2
             if args.since:
                 parse_since(args.since)
+            if args.min_salary:
+                parse_min_salary(args.min_salary)
             profession = resolve_profession(args.profession) if args.profession else None
             place = normalize_place(args.place) if args.place else None
             sort_mode = args.sort or ('fit' if args.fit else None)
@@ -1030,7 +1052,9 @@ async def _run_subcommand(
                 'level': args.level,
                 'query': args.query.strip()[:100] if args.query and args.query.strip() else None,
                 'source': args.source,
-                'salary_only': bool(args.salary_only),
+                'salary_only': bool(args.salary_only or args.min_salary),
+                'min_salary': args.min_salary.strip() if args.min_salary and args.min_salary.strip() else None,
+                'exclude': args.exclude.strip() if args.exclude and args.exclude.strip() else None,
                 'skills': args.skills,
                 'fit': bool(args.fit or sort_mode == 'fit'),
                 'sort': sort_mode,
@@ -1090,6 +1114,8 @@ async def _run_subcommand(
             return 2
         if args.since:
             parse_since(args.since)
+        if args.min_salary:
+            parse_min_salary(args.min_salary)
         if args.hide_applied and not client.is_authenticated:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_hide_applied_needs_login']}")
             return 2
@@ -1121,7 +1147,7 @@ async def _run_subcommand(
             work_format=args.work_format,
             published_after=pub_after,
             q=args.query,
-            has_salary=True if args.salary_only else None,
+            has_salary=True if (args.salary_only or args.min_salary) else None,
             source=args.source,
             limit=args.limit,
             fresh=False,
@@ -1136,6 +1162,8 @@ async def _run_subcommand(
             missing_max=args.missing_max,
             hide_applied=bool(args.hide_applied),
             applied_map=applied_map,
+            min_salary=args.min_salary,
+            exclude=args.exclude,
         )
         save_last_vacancies(items)
 
