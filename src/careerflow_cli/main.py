@@ -40,6 +40,7 @@ from careerflow_cli.api import (
     source_name,
 )
 from careerflow_cli.app import CareerFlowApp
+from careerflow_cli.apps_analytics import run_applications_export, run_applications_stats
 from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import (
     AMBER,
@@ -318,6 +319,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_apps_upd.add_argument('--json', action='store_true', dest='as_json')
     p_apps_del = apps_sub.add_parser('delete', help='remove a tracked application')
     p_apps_del.add_argument('id', help='application ID or unique prefix')
+    p_apps_stats = apps_sub.add_parser('stats', help='show application funnel, conversion rates by source, and rejection reasons')
+    p_apps_stats.add_argument('--stale-days', type=int, default=7, metavar='N', help='flag applied items waiting >= N days (default 7)')
+    p_apps_stats.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_apps_stats.add_argument('--json', action='store_true', dest='as_json')
+    p_apps_exp = apps_sub.add_parser('export', help='export tracked applications to CSV, JSON, or Markdown')
+    p_apps_exp.add_argument('--status', choices=APPLICATION_STATUSES, default=None, dest='status_filter')
+    p_apps_exp.add_argument('-o', '--output', default=None, metavar='PATH', help='write export to file (.csv, .json, .md)')
+    p_apps_exp.add_argument('--csv', action='store_true', dest='as_csv')
+    p_apps_exp.add_argument('--md', action='store_true', dest='as_md')
+    p_apps_exp.add_argument('--json', action='store_true', dest='as_json')
 
     p_apply = sub.add_parser('apply', help='add a vacancy by URL or listing number (#N) to your applications tracker')
     p_apply.add_argument('target', metavar='URL_OR_N', help='vacancy https:// URL or 1-based number from the last listing')
@@ -1248,6 +1259,11 @@ async def _run_subcommand(
         return await run_whoami(args, console, client, lang)
 
     if args.command in {'applications', 'apps'}:
+        action = getattr(args, 'apps_action', None)
+        if action == 'stats':
+            return await run_applications_stats(args, console, client, lang)
+        if action == 'export':
+            return await run_applications_export(args, console, client, lang)
         return await run_applications(args, console, client, lang)
 
     if args.command == 'apply':
