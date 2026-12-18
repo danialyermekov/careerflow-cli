@@ -576,3 +576,72 @@ async def test_tui_market_left_panel_updates_on_filter_and_login_handles_405() -
         assert '-hidden' in app.screen.query_one('#login-open-btn', Button).classes
 
     await client.aclose()
+
+
+def test_roadmap_follows_the_learning_path_and_saves_only_the_settings_asked(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from careerflow_cli.personal import order_steps, step_dates
+
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    session = SAMPLE_REC_SESSION['id']
+    roadmap = {'analytics': {'tableau': {'courses': [
+        {'title': 'Paid Tableau', 'price_type': 'paid', 'course_url': 'https://example.com/paid'},
+        {'title': 'Tableau Free Basics', 'platform': 'Coursera', 'price_type': 'free', 'course_url': 'https://example.com/tableau'},
+    ]}, 'power bi': {'courses': []}}, 'programming': {'python': {'courses': []}}}
+    results = {**SAMPLE_REC_SESSION['results'], 'roadmaps_by_profession': {'Data Analyst': {'roadmap_with_courses': roadmap}}}
+    stored: dict[str, Any] = {'doneSkills': [], 'selectedProfession': 'Data Analyst', 'weeklyHours': 5, 'remindWeekly': False}
+    saved: list[dict[str, Any]] = []
+    path = {'profession': 'Data Analyst', 'total': 70, 'ready_before': 20, 'steps': [
+        {'category': 'analytics', 'skill': 'powerbi', 'hours': 15, 'hours_estimated': True, 'share': 0.4, 'unlocks': 3, 'gain': 8, 'ready_after': 28},
+        {'category': 'analytics', 'skill': 'tableau', 'hours': 15, 'hours_estimated': True, 'share': 0.3, 'unlocks': 0, 'gain': 0, 'ready_after': 28},
+        {'category': 'programming', 'skill': 'python', 'hours': 40, 'hours_estimated': True, 'share': 0.5, 'unlocks': 0, 'gain': 13, 'ready_after': 41},
+    ]}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode()) if request.content else None
+        p = request.url.path
+        if p == '/recommendation/history':
+            return httpx.Response(200, json={'items': [SAMPLE_REC_SESSION]})
+        if p == f'/recommendation/{session}/state':
+            return httpx.Response(200, json={'results': results, 'progress': dict(stored), 'filters': {}})
+        if p == f'/recommendation/{session}/progress':
+            saved.append(body)
+            stored.update(body)
+            return httpx.Response(200, json={'saved': True, 'progress': dict(stored)})
+        if p == '/recommendation/learning-path':
+            assert body == {'profession': 'Data Analyst', 'skills': ['python', 'sql'], 'lang': 'en'}
+            return httpx.Response(200, json=path)
+        if p == '/recommendation/progress-impact':
+            assert body['done_skills'] == ['analytics::power bi']
+            return httpx.Response(200, json={'profession': 'Data Analyst', 'marked_count': 1, 'key_skills_before': 2, 'key_skills_after': 3,
+                                             'key_skills_total': 8, 'ready_vacancies_before': 20, 'ready_vacancies_after': 28})
+        return httpx.Response(404)
+
+    def client() -> CareerFlowClient:
+        return CareerFlowClient(token='cf_cli_test_tok_123456', transport=httpx.MockTransport(handler), retries=0)
+
+    assert main(['roadmap'], client=client()) == 0
+    out = capsys.readouterr().out
+    assert saved == []  # only viewing saves nothing
+    assert out.index('Power BI') < out.index('Tableau') < out.index('Python')
+    assert 'NEXT STEP' in out and '+8 vacancies' in out and 'You could apply to 20 of 70' in out and '70 h of study' in ' '.join(out.split())
+
+    assert main(['roadmap', '--done', 'power bi'], client=client()) == 0
+    out = capsys.readouterr().out
+    assert 'instead of 20' in out and 'Tableau Free Basics' in out and 'Paid Tableau' not in out
+    # Settings the user did not touch are left out, so the server keeps them.
+    assert 'weeklyHours' not in saved[-1] and 'remindWeekly' not in saved[-1]
+
+    assert main(['roadmap', '--pace', '10', '--remind'], client=client()) == 0
+    assert saved[-1]['weeklyHours'] == 10 and saved[-1]['remindWeekly'] is True
+    assert 'telegram link' in capsys.readouterr().out
+    assert main(['roadmap', '--pace', '0', '--no-remind'], client=client()) == 0
+    assert saved[-1]['weeklyHours'] is None and saved[-1]['remindWeekly'] is False
+
+    steps = order_steps(roadmap, path['steps'], ['python'])
+    assert [step['skill'] for step in steps] == ['python', 'power bi', 'tableau']
+    from datetime import date
+    dates = step_dates(steps, 5, today=date(2026, 12, 21))
+    assert dates['programming::python'] == '2027-02-15' and dates['analytics::tableau'] == '2027-03-29'
+    assert step_dates(steps[:1] + [{**steps[1], 'path': None}], 5) == {}

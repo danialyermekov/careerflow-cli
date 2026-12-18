@@ -280,6 +280,18 @@ class CareerFlowClient:
         self.clear_cache()
         return response.json()
 
+    async def learning_path(self, profession: str, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
+        """The profession's missing skills as one ordered path: hours and vacancies each step opens."""
+        response = await self._request('POST', '/recommendation/learning-path',
+                                       json={'profession': profession, 'skills': skills, 'lang': lang})
+        return response.json()
+
+    async def progress_impact(self, profession: str, skills: list[str], done_skills: list[str]) -> dict[str, Any]:
+        """How many vacancies the user could apply to before and after the marked steps."""
+        response = await self._request('POST', '/recommendation/progress-impact',
+                                       json={'profession': profession, 'skills': skills, 'done_skills': done_skills})
+        return response.json()
+
     # --- AI assistant (uses caller-supplied key from environment, never persisted) ---
 
     async def chat_stream(
