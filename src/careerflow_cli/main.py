@@ -53,6 +53,7 @@ from careerflow_cli.charts import (
 )
 from careerflow_cli.completion import SHELLS, generate_completion
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
+from careerflow_cli.doctor import run_doctor
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
@@ -359,6 +360,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument('--json', action='store_true', dest='as_json')
 
     sub.add_parser('mcp', help='run read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients')
+
+    p_doc = sub.add_parser('doctor', help='check CLI version, API reachability, auth status, config, and MCP extra')
+    p_doc.add_argument('--json', action='store_true', dest='as_json')
 
     return parser
 
@@ -829,6 +833,9 @@ async def _run_subcommand(
 
     if args.command == 'me':
         return await run_me(args, console, client, cfg, lang)
+
+    if args.command == 'doctor':
+        return await run_doctor(as_json=bool(args.as_json), console=console, client=client, cfg=cfg, lang=lang)
 
     if args.command == 'professions':
         history = await client.market_history(days=30)
