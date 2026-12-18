@@ -52,6 +52,7 @@ from careerflow_cli.charts import (
     pixel_line_chart,
     skill_label,
 )
+from careerflow_cli.cities import DEFAULT_CITIES_LIMIT, DEFAULT_CITIES_TOP, run_cities
 from careerflow_cli.completion import SHELLS, generate_completion
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
 from careerflow_cli.doctor import run_doctor
@@ -391,6 +392,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_roi.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_roi.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_roi.add_argument('--json', action='store_true', dest='as_json')
+
+    p_cities = sub.add_parser('cities', help='compare Kazakhstan cities and remote buckets (open count, office/hybrid/remote, salary, top skills)')
+    p_cities.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_cities.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_cities.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
+    p_cities.add_argument('--limit', type=int, default=DEFAULT_CITIES_LIMIT, help=f'max postings to sample (1-{MAX_VACANCIES_LIMIT})')
+    p_cities.add_argument('--top', type=int, default=DEFAULT_CITIES_TOP, help='number of locations to show (1-30)')
+    p_cities.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_cities.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_cities.add_argument('--json', action='store_true', dest='as_json')
 
     return parser
 
@@ -886,6 +897,9 @@ async def _run_subcommand(
 
     if args.command == 'roi':
         return await run_roi(args, console, client, cfg, lang)
+
+    if args.command == 'cities':
+        return await run_cities(args, console, client, cfg, lang)
 
     if args.command == 'professions':
         history = await client.market_history(days=30)

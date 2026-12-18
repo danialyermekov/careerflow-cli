@@ -1,0 +1,124 @@
+"""Tests for `careerflow cities` Kazakhstan city and work-format breakdown."""
+import csv
+import io
+import json
+
+import httpx
+import pytest
+
+from careerflow_cli.api import CareerFlowClient
+from careerflow_cli.cities import compute_city_breakdown
+from careerflow_cli.config import UserConfig
+from careerflow_cli.main import main
+
+VACANCIES = [
+    {
+        'id': '1',
+        'location_city': 'almaty',
+        'location_country': 'KZ',
+        'work_format': 'office',
+        'eligibility': 'kz',
+        'salary_min': 500000,
+        'salary_max': 700000,
+        'salary_currency': 'KZT',
+        'skills': ['sql', 'python'],
+    },
+    {
+        'id': '2',
+        'location_city': 'almaty',
+        'location_country': 'KZ',
+        'work_format': 'hybrid',
+        'eligibility': 'kz',
+        'salary_min': 800000,
+        'salary_max': 800000,
+        'salary_currency': 'KZT',
+        'skills': ['sql', 'power bi'],
+    },
+    {
+        'id': '3',
+        'location_city': 'astana',
+        'location_country': 'KZ',
+        'work_format': 'office',
+        'eligibility': 'kz',
+        'skills': ['python', 'docker'],
+    },
+    {
+        'id': '4',
+        'is_remote': True,
+        'worldwide': True,
+        'work_format': 'remote',
+        'eligibility': 'worldwide',
+        'salary_min': 48000,
+        'salary_max': 72000,
+        'salary_currency': 'USD',
+        'salary_period': 'year',
+        'skills': ['python', 'dbt'],
+    },
+    {
+        'id': '5',
+        'is_remote': True,
+        'worldwide': False,
+        'work_format': 'remote',
+        'eligibility': 'kz_listed',
+        'skills': ['sql'],
+    },
+]
+
+
+def test_compute_city_breakdown_groups_and_formats() -> None:
+    rows = compute_city_breakdown(VACANCIES, lang='ru', top=10)
+    assert rows[0]['location'] == 'Алматы'
+    assert rows[0]['open'] == 2
+    assert rows[0]['share_pct'] == 40.0
+    assert (rows[0]['office'], rows[0]['hybrid'], rows[0]['remote']) == (1, 1, 0)
+    assert rows[0]['medians'] == [{'currency': 'KZT', 'median': 700000, 'count': 2}]
+    assert rows[0]['top_skills'][0] == 'SQL'
+
+    by_key = {r['key']: r for r in rows}
+    assert by_key['astana']['location'] == 'Астана'
+    assert by_key['__worldwide__']['location'] == 'Мир (удалённо)'
+    assert by_key['__worldwide__']['medians'] == [{'currency': 'USD', 'median': 5000, 'count': 1}]
+    assert by_key['__kz_listed__']['location'] == 'КЗ в списке (удал.)'
+
+
+def test_cli_cities_json_csv_md_and_ru_table(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru'))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/vacancies':
+            return httpx.Response(200, json={'total': len(VACANCIES), 'items': VACANCIES})
+        return httpx.Response(404)
+
+    # JSON
+    client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+    assert main(['cities', 'da', '--json'], client=client) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload['profession'] == 'Data Analyst'
+    assert payload['locations'][0]['key'] == 'almaty'
+
+    # CSV
+    client_csv = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+    assert main(['cities', '--csv'], client=client_csv) == 0
+    rows = list(csv.DictReader(io.StringIO(capsys.readouterr().out)))
+    assert rows[0]['open'] == '2'
+    assert rows[0]['office'] == '1'
+    assert rows[0]['hybrid'] == '1'
+
+    # MD
+    client_md = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+    assert main(['--lang', 'en', 'cities', '--md'], client=client_md) == 0
+    md = capsys.readouterr().out
+    assert '| # | Location | Open |' in md
+    assert '| 1 | Almaty | 2 | 40.0% | 1 / 1 / 0 |' in md
+
+    # Russian Rich output
+    client_ru = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+    assert main(['--lang', 'ru', 'cities', 'da'], client=client_ru) == 0
+    out_ru = capsys.readouterr().out
+    assert 'Срез по городам и удалёнке' in out_ru
+    assert 'Алматы' in out_ru
+    assert 'Астана' in out_ru
