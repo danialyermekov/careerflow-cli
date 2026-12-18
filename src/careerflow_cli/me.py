@@ -1,0 +1,395 @@
+"""`careerflow me`: weekly personal market summary without requiring login."""
+import argparse
+import json
+import statistics
+import sys
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from careerflow_cli.api import (
+    MAX_VACANCIES_LIMIT,
+    CareerFlowClient,
+    city_label,
+    normalize_city,
+    source_name,
+)
+from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
+from careerflow_cli.config import UserConfig
+from careerflow_cli.export import (
+    filter_since,
+    format_vacancy_age,
+    format_vacancy_eligibility,
+    format_vacancy_level,
+    format_vacancy_place,
+    format_vacancy_salary,
+    format_work_format,
+    parse_published_at,
+)
+from careerflow_cli.fit import (
+    VacancyFit,
+    compute_fit,
+    fit_sort_key,
+    resolve_user_skills,
+    top_missing_skills,
+)
+from careerflow_cli.i18n import tr_cli
+from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
+from careerflow_cli.searches import vacancy_id
+from careerflow_cli.vacancies_store import save_last_vacancies
+
+DEFAULT_ME_DAYS = 7
+DEFAULT_ME_MISSING_MAX = 1
+DEFAULT_ME_LIMIT = 200
+TOP_NEW_COUNT = 5
+
+
+def _monthly_salary_midpoint(item: dict[str, Any]) -> tuple[str, float] | None:
+    lo_raw = item.get('salary_min')
+    hi_raw = item.get('salary_max')
+    lo = float(lo_raw) if isinstance(lo_raw, (int, float)) and lo_raw > 0 else None
+    hi = float(hi_raw) if isinstance(hi_raw, (int, float)) and hi_raw > 0 else None
+    if lo is None and hi is None:
+        return None
+    mid = (lo + hi) / 2.0 if (lo is not None and hi is not None) else (lo if lo is not None else hi)
+    assert mid is not None
+    period = str(item.get('salary_period') or '').strip().lower()
+    if period in {'annual', 'year', 'yearly'}:
+        mid /= 12.0
+    currency = str(item.get('salary_currency') or '').strip().upper() or 'KZT'
+    return currency, mid
+
+
+def compute_salary_medians(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compute monthly median salary separately per currency across `items`."""
+    buckets: dict[str, list[float]] = {}
+    for item in items:
+        parsed = _monthly_salary_midpoint(item)
+        if parsed is None:
+            continue
+        cur, val = parsed
+        buckets.setdefault(cur, []).append(val)
+    result: list[dict[str, Any]] = []
+    for cur, vals in sorted(buckets.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        result.append({
+            'currency': cur,
+            'median': round(statistics.median(vals)),
+            'count': len(vals),
+        })
+    return result
+
+
+def _merge_dedup(*groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    merged: list[dict[str, Any]] = []
+    for group in groups:
+        for item in group:
+            vid = vacancy_id(item)
+            key = vid or str(item.get('url') or '').strip()
+            if key and key in seen:
+                continue
+            if key:
+                seen.add(key)
+            merged.append(item)
+    return merged
+
+
+def _build_scope_label(
+    *,
+    profession: str | None,
+    place: str | None,
+    city: str | None,
+    work_format: str | None,
+    level: str | None,
+    lang: str,
+) -> str:
+    parts: list[str] = []
+    if profession:
+        parts.append(local_profession(profession, lang))
+    if place:
+        parts.append('KZ' if place == 'country' else place.capitalize())
+    if city:
+        parts.append(city_label(city, lang))
+    if work_format:
+        parts.append(format_work_format(work_format, lang))
+    if level:
+        parts.append(level)
+    return ' · '.join(parts)
+
+
+def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
+    cli = tr_cli(lang)
+    lines: list[str] = [f"## {cli['me_title'].format(days=payload['days'])}"]
+    skills_str = ', '.join(skill_label(s) for s in payload['skills'])
+    lines.append(f"- **{cli['me_skills_label']}:** {skills_str}")
+    lines.append(
+        f"- **{cli['me_matching_label']}:** {payload['matching_now']} "
+        f"({cli['me_week_ago_inline'].format(before=payload['matching_before'], added=payload['new_matching'])})"
+    )
+    if payload['medians']:
+        med_str = ', '.join(
+            f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in payload['medians']
+        )
+        lines.append(f"- **{cli['me_salary_label']}:** {med_str}")
+    if payload['top_missing']:
+        gaps = ', '.join(f"{g['skill']} ({g['count']})" for g in payload['top_missing'])
+        lines.append(f"- **{cli['me_gaps_label']}:** {gaps}")
+    top_new = payload['top_new']
+    if top_new:
+        lines.append('')
+        lines.append(f"### {cli['me_top_new_title'].format(count=len(top_new), days=payload['days'])}")
+        lines.append(f"| # | Title | Company | Place | Salary | {cli['vac_col_fit']} | {cli['vac_col_missing']} | Source |")
+        lines.append('| ---: | --- | --- | --- | ---: | ---: | --- | --- |')
+        for idx, entry in enumerate(top_new, start=1):
+            title = str(entry.get('title') or '').replace('|', '\\|')
+            url = str(entry.get('url') or '').strip()
+            tcell = f'[{title}]({url})' if url else title
+            comp = str(entry.get('company') or '—').replace('|', '\\|')
+            place = format_vacancy_place(entry, lang=lang)
+            sal = format_vacancy_salary(entry)
+            fit = entry['fit']
+            fit_str = f"{fit['matched']}/{fit['total']}" if fit['total'] > 0 else '—'
+            miss = ', '.join(skill_label(s) for s in fit['missing'][:4]) or '—'
+            src = source_name(entry.get('source'))
+            lines.append(f'| {idx} | {tcell} | {comp} | {place} | {sal} | {fit_str} | {miss} | {src} |')
+    return '\n'.join(lines) + '\n'
+
+
+async def run_me(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    lang: str,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Summarize the user's weekly IT job market without requiring login."""
+    cli = tr_cli(lang)
+    days = int(getattr(args, 'days', DEFAULT_ME_DAYS) or DEFAULT_ME_DAYS)
+    if days < 1 or days > 30:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_days_range']}")
+        return 2
+    missing_max = int(getattr(args, 'missing_max', DEFAULT_ME_MISSING_MAX))
+    if missing_max < 0:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
+        return 2
+    limit = int(getattr(args, 'limit', DEFAULT_ME_LIMIT) or DEFAULT_ME_LIMIT)
+    if limit < 1 or limit > MAX_VACANCIES_LIMIT:
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
+        )
+        return 2
+
+    user_skills = await resolve_user_skills(getattr(args, 'skills', None), client, cfg)
+    if not user_skills:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_no_skills']}")
+        return 2
+
+    profession = resolve_profession(args.profession) if getattr(args, 'profession', None) else None
+    place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
+    city = normalize_city(getattr(args, 'city', None))
+    work_format = getattr(args, 'work_format', None)
+    level = getattr(args, 'level', None)
+
+    ref_now = (now or datetime.now(UTC)).astimezone(UTC)
+    window = timedelta(days=days)
+    cutoff = ref_now - window
+    cutoff_iso = cutoff.isoformat()
+
+    # Keep total API load tiny (at most ~6 GET calls, well within 240/min limit).
+    current_data = await client.market_vacancies_all(
+        profession=profession,
+        place=place,
+        level=level,
+        city=city,
+        work_format=work_format,
+        limit=limit,
+        fresh=False,
+    )
+    recent_data = await client.market_vacancies_all(
+        profession=profession,
+        place=place,
+        level=level,
+        city=city,
+        work_format=work_format,
+        published_after=cutoff_iso,
+        limit=min(limit, 100),
+        fresh=False,
+    )
+
+    current_raw = list(current_data.get('items') or [])
+    recent_raw = filter_since(list(recent_data.get('items') or []), window, now=ref_now)
+    total_open = int(current_data.get('total') or len(current_raw))
+    all_items = _merge_dedup(current_raw, recent_raw)
+
+    all_paired: list[tuple[dict[str, Any], VacancyFit]] = [
+        (item, compute_fit(item.get('skills'), user_skills)) for item in all_items
+    ]
+    matching_now_pairs = [
+        (item, fit) for item, fit in all_paired if fit.total > 0 and len(fit.missing) <= missing_max
+    ]
+    matching_before_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
+    matching_new_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
+    for item, fit in matching_now_pairs:
+        pub = parse_published_at(item.get('published_at'))
+        if pub is not None and pub >= cutoff:
+            matching_new_pairs.append((item, fit))
+        else:
+            matching_before_pairs.append((item, fit))
+
+    recent_paired: list[tuple[dict[str, Any], VacancyFit]] = [
+        (item, compute_fit(item.get('skills'), user_skills)) for item in recent_raw
+    ]
+    recent_paired.sort(key=lambda pair: fit_sort_key(pair[1]), reverse=True)
+    top_new_pairs = recent_paired[:TOP_NEW_COUNT]
+
+    top_gaps = top_missing_skills([fit for _, fit in all_paired], limit=5)
+    medians = compute_salary_medians([item for item, _ in matching_now_pairs])
+
+    if top_new_pairs:
+        save_last_vacancies([item for item, _ in top_new_pairs])
+
+    payload: dict[str, Any] = {
+        'days': days,
+        'missing_max': missing_max,
+        'skills': user_skills,
+        'scope': {
+            'profession': profession,
+            'place': place,
+            'city': city,
+            'work_format': work_format,
+            'level': level,
+        },
+        'scanned': len(all_items),
+        'total_open': total_open,
+        'matching_now': len(matching_now_pairs),
+        'matching_before': len(matching_before_pairs),
+        'new_matching': len(matching_new_pairs),
+        'new_total': len(recent_raw),
+        'medians': medians,
+        'top_missing': [{'skill': name, 'count': count} for name, count in top_gaps],
+        'top_new': [
+            {
+                **item,
+                'fit': {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)},
+            }
+            for item, fit in top_new_pairs
+        ],
+    }
+
+    if getattr(args, 'as_json', False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    if getattr(args, 'as_md', False):
+        sys.stdout.write(_render_me_markdown(payload, lang))
+        return 0
+
+    scope_str = _build_scope_label(
+        profession=profession,
+        place=place,
+        city=city,
+        work_format=work_format,
+        level=level,
+        lang=lang,
+    )
+    title = cli['me_title'].format(days=days)
+    if scope_str:
+        title = f'{title} · {scope_str}'
+
+    summary = Text()
+    summary.append(f"{cli['me_skills_label']}: ", style=TEXT_MUTED)
+    summary.append(', '.join(skill_label(s) for s in user_skills) + '\n', style='bold #FAFAFA')
+
+    summary.append(f"{cli['me_matching_label']}: ", style=TEXT_MUTED)
+    summary.append(fmt_count(len(matching_now_pairs)), style=f'bold {GREEN}')
+    summary.append(
+        '  '
+        + cli['me_week_ago_inline'].format(
+            before=fmt_count(len(matching_before_pairs)),
+            added=fmt_count(len(matching_new_pairs)),
+        ),
+        style=TEXT_MUTED,
+    )
+    if total_open > len(all_items):
+        summary.append(
+            f" ({cli['me_sample_note'].format(scanned=fmt_count(len(all_items)), total=fmt_count(total_open))})",
+            style=TEXT_MUTED,
+        )
+    summary.append('\n')
+
+    summary.append(f"{cli['me_salary_label']}: ", style=TEXT_MUTED)
+    if medians:
+        med_parts = [f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in medians]
+        summary.append(' · '.join(med_parts) + '\n', style=f'bold {GREEN}')
+    else:
+        summary.append(f"{cli['me_no_salary']}\n", style=TEXT_MUTED)
+
+    summary.append(f"{cli['me_gaps_label']}: ", style=TEXT_MUTED)
+    if top_gaps:
+        gaps_text = ', '.join(f'{name} ({count})' for name, count in top_gaps)
+        summary.append(gaps_text, style=AMBER)
+    else:
+        summary.append(cli['vac_all_skills_covered'], style=GREEN)
+
+    console.print(Panel(summary, title=title, border_style='#27272A'))
+
+    if not top_new_pairs:
+        console.print(f"[{TEXT_MUTED}]{cli['me_no_new'].format(days=days)}[/]")
+        return 0
+
+    has_eligibility = any(bool(format_vacancy_eligibility(item, lang)) for item, _ in top_new_pairs)
+    tbl = Table(
+        title=cli['me_top_new_title'].format(count=len(top_new_pairs), days=days),
+        border_style='#27272A',
+        header_style='bold #A1A1AA',
+    )
+    tbl.add_column('#', justify='right', style=TEXT_MUTED)
+    tbl.add_column('Title', max_width=36)
+    tbl.add_column('Company', max_width=18)
+    tbl.add_column(cli['vac_col_level'], style=TEXT_MUTED)
+    tbl.add_column('Place')
+    if has_eligibility:
+        tbl.add_column(cli['vac_col_eligibility'], style=TEXT_MUTED)
+    tbl.add_column(cli['vac_col_salary'], justify='right')
+    tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['vac_col_fit'], justify='right')
+    tbl.add_column(cli['vac_col_missing'], max_width=22, style=TEXT_MUTED)
+    tbl.add_column('Source')
+
+    for idx, (item, fit) in enumerate(top_new_pairs, start=1):
+        url = str(item.get('url') or '')
+        title_str = str(item.get('title') or '')
+        title_cell = Text(title_str, style=f'link {url}') if url else Text(title_str)
+        sal_str = format_vacancy_salary(item)
+        sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
+        fit_style = f'bold {GREEN}' if (fit.total > 0 and len(fit.missing) <= missing_max) else (AMBER if fit.matched > 0 else TEXT_MUTED)
+        missing_str = ', '.join(skill_label(s) for s in fit.missing[:3])
+        if len(fit.missing) > 3:
+            missing_str += f' +{len(fit.missing) - 3}'
+        row: list[Any] = [
+            str(idx),
+            title_cell,
+            str(item.get('company') or '—'),
+            format_vacancy_level(item),
+            format_vacancy_place(item, lang=lang),
+        ]
+        if has_eligibility:
+            row.append(format_vacancy_eligibility(item, lang) or '—')
+        row.extend([
+            sal_cell,
+            format_vacancy_age(item.get('published_at'), lang, now=ref_now),
+            Text(fit.label, style=fit_style),
+            missing_str or '—',
+            source_name(item.get('source')),
+        ])
+        tbl.add_row(*row)
+
+    console.print(tbl)
+    console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")
+    return 0

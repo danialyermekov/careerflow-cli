@@ -4,6 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- New `careerflow me` command: weekly personal market snapshot without login (matching count now vs 7 days ago via `published_after`, top missing skills, top 5 new postings by fit, and median monthly salary per currency, with `--json` and `--md`).
 - Display optional vacancy `eligibility` reason (`kz` -> `KZ`, `worldwide` -> `World`, `kz_listed` -> `KZ listed`, localized in `en`/`ru`/`kk`) across CLI tables, TUI, and `--json`/`--csv`/`--md`/file exports; gracefully omitted on older API responses.
 
 ## [0.4.2] - 2026-12-18

@@ -198,6 +198,32 @@ careerflow new da-kz --urls
 | `--md` | Output newly appeared vacancies as a Markdown table |
 | `--json` | Output newly appeared vacancies as JSON |
 
+### `careerflow me`
+
+Weekly personal market snapshot without requiring login. Reads your skills from `careerflow config --skills` (or your signed-in account profile, or `--skills`), scans open postings and postings from the last `--days` via `published_after`, and reports matching count now vs a week ago, most often missing skills, median monthly salary per currency across matching postings, and the top 5 new postings by fit (cached for `careerflow open <N>` and `careerflow apply <N>`).
+
+```bash
+careerflow config --skills "python, sql, excel"
+careerflow me
+careerflow me --profession da --city astana --days 7
+careerflow me --skills "python, docker" --md
+careerflow me --json
+```
+
+| Flag | Description |
+|---|---|
+| `--skills "a, b"` | Explicit comma-separated skills (overrides account profile and `config.toml`) |
+| `--profession NAME` | Optional profession name or alias |
+| `--place kz\|remote` | Filter by place (`kz` or `remote`) |
+| `--city CITY` | Filter by Kazakhstan city (EN/RU/KK) |
+| `--format office\|hybrid\|remote` | Filter by work format |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
+| `--days N` | Lookback window in days (`1`–`30`, default `7`) |
+| `--missing-max N` | Maximum missing skills to count as matching (default `1`) |
+| `--limit N` | Maximum postings to scan (`1`–`200`, default `200`) |
+| `--md` | Output Markdown summary to stdout |
+| `--json` | Output structured JSON |
+
 ### `careerflow digest`
 
 One-screen morning summary combining live market counts (+ non-reconstructed daily delta and source split), new/ready (`<=1` missing skill) counts across all saved searches (read-only peek by default), and stale `applied` applications waiting without a reply when signed in.

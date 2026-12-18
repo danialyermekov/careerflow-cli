@@ -78,6 +78,7 @@ from careerflow_cli.fit import (
     top_missing_skills,
 )
 from careerflow_cli.i18n import fmt_app_status, fmt_short_day, format_api_error, tr_cli
+from careerflow_cli.me import DEFAULT_ME_DAYS, DEFAULT_ME_LIMIT, DEFAULT_ME_MISSING_MAX, run_me
 from careerflow_cli.notify import send_notification
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
@@ -222,6 +223,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_digest.add_argument('--stale-days', type=int, default=7, metavar='N', help='flag applied items waiting >= N days without reply (default 7)')
     p_digest.add_argument('--mark-seen', action='store_true', help='mark current saved-search vacancies as seen (read-only by default)')
     p_digest.add_argument('--json', action='store_true', dest='as_json')
+
+    p_me = sub.add_parser('me', help='your weekly personal market snapshot without login (matching count, gaps, top 5 new, median salary)')
+    p_me.add_argument('--skills', default=None, help='comma-separated skills (defaults to signed-in profile or config.toml)')
+    p_me.add_argument('--profession', default=None, help='optional profession name or alias')
+    p_me.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_me.add_argument('--city', default=None, help='filter by Kazakhstan city (e.g. astana, almaty)')
+    p_me.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_me.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_me.add_argument('--days', type=int, default=DEFAULT_ME_DAYS, help=f'window in days for new postings (1-30, default {DEFAULT_ME_DAYS})')
+    p_me.add_argument('--missing-max', type=int, default=DEFAULT_ME_MISSING_MAX, metavar='N', help=f'max missing skills to count as matching (default {DEFAULT_ME_MISSING_MAX})')
+    p_me.add_argument('--limit', type=int, default=DEFAULT_ME_LIMIT, help=f'max postings to scan (1-{MAX_VACANCIES_LIMIT}, default {DEFAULT_ME_LIMIT})')
+    p_me.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_me.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
@@ -809,6 +823,9 @@ async def _run_subcommand(
 
     if args.command == 'digest':
         return await run_digest(args, console, client, cfg, lang)
+
+    if args.command == 'me':
+        return await run_me(args, console, client, cfg, lang)
 
     if args.command == 'professions':
         history = await client.market_history(days=30)
