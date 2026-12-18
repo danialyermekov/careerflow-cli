@@ -4,12 +4,12 @@ Complete reference of all commands, flags, TUI shortcuts, profession aliases, en
 
 - [Global flags & environment variables](#global-flags--environment-variables)
 - [Interactive TUI (`careerflow`)](#interactive-tui-careerflow)
-- [Vacancies & profile fit (`vacancies`, `open`)](#vacancies--profile-fit)
-- [Saved searches & alerts (`search`, `new`)](#saved-searches--alerts)
-- [Market analytics (`market`, `compare`, `skills`, `salaries`, `juniors`, `professions`, `profession`)](#market-analytics)
+- [Vacancies, export & profile fit (`vacancies`, `open`)](#vacancies--profile-fit)
+- [Saved searches & alerts (`search`, `new`, `digest`)](#saved-searches--alerts)
+- [Market analytics (`market`, `compare`, `companies`, `skills`, `salaries`, `juniors`, `professions`, `profession`)](#market-analytics)
 - [Skill match, learning plan & courses (`match`, `roadmap`, `courses`, `history`)](#skill-match-learning-plan--courses)
 - [Account, applications & Telegram (`login`, `logout`, `whoami`, `applications`, `apply`, `telegram`, `ask`)](#account-applications--telegram)
-- [Configuration & local files (`config`)](#configuration--local-files)
+- [Configuration, shell completions & local files (`config`, `completion`)](#configuration--local-files)
 - [Professions & aliases](#professions--aliases)
 - [Exit codes](#exit-codes)
 
@@ -70,6 +70,8 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 | `Esc` | Global | Leave input back to table, or close active modal |
 | `p` | Vacancies | Open searchable profession picker modal |
 | `s` | Vacancies | Cycle source filter (`All` → `hh.kz` → `freehire.me` → `Himalayas` → `Remote OK`) |
+| `f` | Vacancies | Toggle `Ready ≤1` filter (keep only postings missing at most 1 skill) |
+| `S` | Vacancies | Open Saved Searches picker modal (`searches.json`) and apply selected filters |
 | `a` | Vacancies | Add selected posting to Applications tracker (requires login) |
 | `v` | Market, Juniors, Match | Jump to Vacancies filtered by the selected profession |
 | `d` / `D` | Match (signed in) | Mark next learning-plan step done / undo last marked step |
@@ -105,20 +107,28 @@ careerflow vacancies [flags]
 | `--source hh\|freehire\|himalayas\|remoteok` | Filter by posting source |
 | `--salary-only` | Server-side filter (`has_salary=true`) keeping only postings with a stated salary |
 | `--skills "a, b"` | Explicit comma-separated skills for Fit (priority: `--skills` → signed-in profile → `config.toml`) |
-| `--fit` | Sort results by skill match ratio (fewer missing skills first) |
+| `--fit` | Sort results by skill match ratio (shorthand for `--sort fit`) |
+| `--sort date\|salary\|fit` | Sort order: `date` (server default), `salary` (monthly KZT-equivalent), or `fit` |
+| `--since PERIOD` | Keep postings published within `PERIOD` (e.g. `24h`, `3d`, `7d`, `2w`) |
 | `--missing-max N` | Keep only postings with detected skills missing at most `N` skills (e.g. `1` = ready to apply) |
+| `--hide-applied` | Hide vacancies already tracked in your Applications (requires `careerflow login`) |
 | `--limit N` | Number of vacancies to fetch (`1`–`200`; paginated in 50-item server pages; default `15`) |
 | `--urls` | Show full URL column instead of clickable titles |
+| `-o, --output PATH` | Write vacancies to file (`.csv`, `.json`, `.jsonl`, or `.md`; inferred from extension or `--csv`/`--json`/`--md`) |
+| `--append` | Append to existing `-o` file, automatically skipping duplicate vacancies by ID/URL |
 | `--csv` | Output RFC 4180 CSV to stdout |
+| `--md` | Output GitHub-flavored Markdown table to stdout |
 | `--json` | Output structured JSON (includes `fit` per item and `top_missing` when skills are active) |
 
 Examples:
 
 ```bash
-careerflow vacancies -q "golang" --source hh --salary-only
+careerflow vacancies -q "golang" --source hh --salary-only --since 7d --sort salary
 careerflow vacancies --profession ml --place kz --limit 100
-careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1 --limit 20
-careerflow vacancies --level junior --csv > junior_jobs.csv
+careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1 --hide-applied
+careerflow vacancies --profession da --place kz -o shortlist.csv
+careerflow vacancies --profession ds --place kz -o shortlist.csv --append
+careerflow vacancies --level junior --md
 ```
 
 ### `careerflow open <N>`
@@ -164,9 +174,23 @@ careerflow new da-kz --urls
 |---|---|
 | `--watch SEC` | Poll saved searches every `SEC` seconds (enforced minimum `60` seconds) |
 | `--notify` | Send a desktop notification when new vacancies appear (Windows PowerShell toast, macOS `osascript`, Linux `notify-send`; silently skipped if unavailable) |
+| `-o, --output PATH` | Export newly appeared vacancies to `.csv`, `.json`, `.jsonl`, or `.md` |
+| `--append` | Append new vacancies to an existing `-o` file, skipping duplicates |
 | `--urls` | Show full URL column |
 | `--csv` | Output newly appeared vacancies as CSV |
+| `--md` | Output newly appeared vacancies as a Markdown table |
 | `--json` | Output newly appeared vacancies as JSON |
+
+### `careerflow digest`
+
+One-screen morning summary combining live market counts (+ non-reconstructed daily delta and source split), new/ready (`<=1` missing skill) counts across all saved searches (read-only peek by default), and stale `applied` applications waiting without a reply when signed in.
+
+```bash
+careerflow digest
+careerflow digest --stale-days 10
+careerflow digest --mark-seen           # also mark saved-search results as seen
+careerflow digest --json
+```
 
 ---
 
@@ -180,6 +204,19 @@ Compare two or more professions side by side: open vacancies, KZ/remote split, g
 careerflow compare da ds de
 careerflow compare fe be fs --place kz --json
 careerflow compare ml ds da --csv > compare.csv
+careerflow compare da ds de --md
+```
+
+### `careerflow companies [profession]`
+
+Rank hiring companies by open postings sampled from `/market/vacancies` (up to `--limit`, default `100`, max `200`), showing open count, postings with salary, top 4 skills per company, and sources.
+
+```bash
+careerflow companies da --place kz
+careerflow companies --level junior --limit 200 --top 15
+careerflow companies ml --md
+careerflow companies da --csv
+careerflow companies da --json
 ```
 
 ### `careerflow skills [profession]`
@@ -192,6 +229,7 @@ Show top skills in demand as horizontal bar charts (`charts.py` style) with vaca
 careerflow skills                       # whole market
 careerflow skills ml --limit 10
 careerflow skills da --place kz --level junior --csv
+careerflow skills be --md
 careerflow skills be --json
 ```
 
@@ -203,6 +241,7 @@ Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, plus 
 careerflow salaries ml
 careerflow salaries da --json
 careerflow salaries be --csv
+careerflow salaries ml --md
 ```
 
 ### `careerflow market [profession]`
@@ -294,11 +333,12 @@ careerflow whoami [--json]
 careerflow logout
 ```
 
-### `careerflow apply <url>` & `careerflow applications` (alias `apps`)
+### `careerflow apply <url-or-N>` & `careerflow applications` (alias `apps`)
 
-Import a vacancy link directly into your applications tracker, list tracked applications, and update or delete entries by ID or unique prefix (`en`/`ru`/`kk`).
+Add a vacancy to your applications tracker either by its 1-based number from the last `vacancies`/`new` listing (`careerflow apply 2`) or by full `https://` URL, then list, update, or delete tracked entries by ID or unique prefix (`en`/`ru`/`kk`).
 
 ```bash
+careerflow apply 2 --note "Sent tailored CV"
 careerflow apply "https://hh.kz/vacancy/123456" [--status applied] [--note "Referred"] [--json]
 careerflow applications [--status applied|interview|offer|rejected|no_response] [--json]
 careerflow applications update <id-prefix> [--status STATUS] [--reason skills|experience|english|other|unknown] [--note TEXT] [--json]
@@ -337,6 +377,23 @@ careerflow config
 careerflow config --lang ru --place kz --skills "python, sql, docker"
 careerflow config --api-url http://127.0.0.1:8000
 careerflow config --reset
+```
+
+### `careerflow completion powershell | bash | zsh`
+
+Generate native tab-completion scripts covering all subcommands, flags, profession aliases, sources, and saved search names (read dynamically from `searches.json`).
+
+```powershell
+# PowerShell (add to $PROFILE):
+careerflow completion powershell | Out-String | Invoke-Expression
+```
+
+```bash
+# Bash (add to ~/.bashrc):
+eval "$(careerflow completion bash)"
+
+# Zsh (add to ~/.zshrc):
+eval "$(careerflow completion zsh)"
 ```
 
 Files stored in the config directory:
