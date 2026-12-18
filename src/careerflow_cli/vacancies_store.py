@@ -11,6 +11,12 @@ def last_vacancies_path() -> Path:
     return config_path().parent / 'last_vacancies.json'
 
 
+DISPLAY_FIELDS = (
+    'profession', 'seniority', 'location_country', 'location_city', 'work_format', 'is_remote', 'worldwide',
+    'eligibility', 'salary_min', 'salary_max', 'salary_currency', 'salary_period', 'matched_skills', 'missing_skills',
+)
+
+
 def save_last_vacancies(items: list[dict[str, Any]], *, path: Path | None = None) -> None:
     target = path or last_vacancies_path()
     compact = [
@@ -22,6 +28,8 @@ def save_last_vacancies(items: list[dict[str, Any]], *, path: Path | None = None
             'source_id': str(item.get('source_id') or ''),
             'published_at': str(item.get('published_at') or ''),
             'skills': list(item.get('skills') or []) if isinstance(item.get('skills'), list) else [],
+            # Kept so `careerflow last` shows the same place, level, access and salary as the original listing.
+            **{key: item.get(key) for key in DISPLAY_FIELDS if item.get(key) is not None},
         }
         for item in items
     ]
