@@ -1,0 +1,32 @@
+# Created according to WinGet manifest schema v1.6.0
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: DanialYermekov.CareerFlowCLI
+PackageVersion: 0.4.2
+PackageLocale: en-US
+Publisher: Danial Yermekov
+PublisherUrl: https://careerflow.live
+PublisherSupportUrl: https://github.com/danialyermekov/careerflow-cli/issues
+Author: Danial Yermekov
+PackageName: CareerFlow CLI
+PackageUrl: https://github.com/danialyermekov/careerflow-cli
+License: MIT
+LicenseUrl: https://github.com/danialyermekov/careerflow-cli/blob/main/LICENSE
+Copyright: Copyright (c) Danial Yermekov
+ShortDescription: Terminal dashboard and CLI for Kazakhstan's IT job market powered by careerflow.live.
+Description: >-
+  CareerFlow CLI brings Kazakhstan's IT job market to your terminal: search open vacancies
+  across hh.kz, freehire.me, Himalayas, and Remote OK, compute skill fit against your profile,
+  compare professions, inspect salaries and hiring companies, track applications, and run a
+  read-only MCP server for AI assistants.
+Moniker: careerflow
+Tags:
+  - cli
+  - tui
+  - jobs
+  - kazakhstan
+  - vacancies
+  - analytics
+ReleaseNotesUrl: https://github.com/danialyermekov/careerflow-cli/releases/tag/v0.4.2
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

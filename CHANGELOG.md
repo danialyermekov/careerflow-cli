@@ -4,6 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- Distribution templates prepared under `packaging/homebrew/` (Homebrew tap formula) and `packaging/winget/` (WinGet v1.6.0 manifest), plus prominent `uvx --from careerflow-cli careerflow` quick-try in `README.md`.
 - Read-only stdio MCP server (`careerflow mcp`) via optional extra `careerflow-cli[mcp]` for Claude Desktop, Cursor, and other MCP clients (6 tools: `market_overview`, `search_vacancies`, `top_skills`, `salary_stats`, `compare_professions`, `match_skills_to_vacancies`; strict title/company/url-only projection for `hh` postings).
 - New `careerflow me` command: weekly personal market snapshot without login (matching count now vs 7 days ago via `published_after`, top missing skills, top 5 new postings by fit, and median monthly salary per currency, with `--json` and `--md`).
 - Display optional vacancy `eligibility` reason (`kz` -> `KZ`, `worldwide` -> `World`, `kz_listed` -> `KZ listed`, localized in `en`/`ru`/`kk`) across CLI tables, TUI, and `--json`/`--csv`/`--md`/file exports; gracefully omitted on older API responses.
