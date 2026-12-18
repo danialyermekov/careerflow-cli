@@ -2,12 +2,11 @@
 import argparse
 import asyncio
 import contextlib
-import csv
-import io
 import json
 import os
 import sys
 import webbrowser
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -40,17 +39,32 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
+from careerflow_cli.export import (
+    applied_status_for,
+    build_applied_map,
+    export_vacancies_to_file,
+    filter_since,
+    format_vacancies_csv,
+    format_vacancies_markdown,
+    format_vacancy_age,
+    format_vacancy_place,
+    format_vacancy_salary,
+    infer_export_format,
+    parse_since,
+    salary_sort_key,
+)
 from careerflow_cli.fit import (
     VacancyFit,
     apply_fit_and_filter,
     resolve_user_skills,
     top_missing_skills,
 )
-from careerflow_cli.i18n import fmt_short_day, format_api_error, tr_cli
+from careerflow_cli.i18n import fmt_app_status, fmt_short_day, format_api_error, tr_cli
 from careerflow_cli.notify import send_notification
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
+    STATUS_STYLES,
     extract_profile_skills,
     run_applications,
     run_apply,
@@ -93,8 +107,11 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
     parser.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
-    parser.add_argument('--fit', action='store_true', help='sort vacancies by skill match')
+    parser.add_argument('--fit', action='store_true', help='sort vacancies by skill match (shorthand for --sort fit)')
+    parser.add_argument('--sort', choices=('date', 'salary', 'fit'), default=None, help='sort order: date | salary | fit')
+    parser.add_argument('--since', default=None, metavar='PERIOD', help='keep postings published within period (e.g. 24h, 3d, 7d, 2w)')
     parser.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
+    parser.add_argument('--hide-applied', action='store_true', help='hide vacancies already in your applications tracker')
     parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
 
 
@@ -151,7 +168,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_vacancy_filter_args(p_vac)
     p_vac.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
     p_vac.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_vac.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_vac.add_argument('--json', action='store_true', dest='as_json')
+    p_vac.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
+    p_vac.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
 
     p_open = sub.add_parser('open', help='open the N-th vacancy from the last listing in your browser')
     p_open.add_argument('index', type=int, help='1-based vacancy number from the last listing')
@@ -171,7 +191,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument('name', nargs='?', default=None, help='saved search name (omit to check all saved searches)')
     p_new.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
     p_new.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_new.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_new.add_argument('--json', action='store_true', dest='as_json')
+    p_new.add_argument('-o', '--output', default=None, metavar='PATH', help='export new vacancies to file (.csv, .json, .jsonl, .md)')
+    p_new.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
     p_new.add_argument('--watch', type=int, default=0, metavar='SEC', help=f'poll saved searches every SEC seconds (min {MIN_WATCH_SECONDS}s)')
     p_new.add_argument('--notify', action='store_true', help='send OS desktop notification when new vacancies appear')
 
@@ -208,8 +231,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_apps_del = apps_sub.add_parser('delete', help='remove a tracked application')
     p_apps_del.add_argument('id', help='application ID or unique prefix')
 
-    p_apply = sub.add_parser('apply', help='import a vacancy by URL and add it to your applications tracker')
-    p_apply.add_argument('url', help='full https:// link to the vacancy posting')
+    p_apply = sub.add_parser('apply', help='add a vacancy by URL or listing number (#N) to your applications tracker')
+    p_apply.add_argument('target', metavar='URL_OR_N', help='vacancy https:// URL or 1-based number from the last listing')
     p_apply.add_argument('--status', choices=APPLICATION_STATUSES, default='applied')
     p_apply.add_argument('--note', default=None)
     p_apply.add_argument('--json', action='store_true', dest='as_json')
@@ -264,32 +287,56 @@ def _aliases_for(canonical: str) -> str:
 def _print_vacancies_csv(
     items: list[dict[str, Any]],
     fits: list[VacancyFit] | None = None,
+    applied_map: dict[str, str] | None = None,
 ) -> None:
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    header = ['title', 'company', 'profession', 'place', 'source', 'salary_min', 'salary_max', 'salary_currency', 'published_at', 'url']
-    if fits is not None:
-        header.extend(['fit_matched', 'fit_total', 'missing_skills'])
-    writer.writerow(header)
-    for idx, item in enumerate(items):
-        place = 'KZ' if item.get('location_country') == 'KZ' else 'Remote'
-        row = [
-            item.get('title') or '',
-            item.get('company') or '',
-            item.get('profession') or '',
-            place,
-            source_name(item.get('source')),
-            item.get('salary_min') or '',
-            item.get('salary_max') or '',
-            item.get('salary_currency') or '',
-            item.get('published_at') or '',
-            item.get('url') or '',
-        ]
-        if fits is not None:
-            fit = fits[idx]
-            row.extend([fit.matched, fit.total, ', '.join(fit.missing)])
-        writer.writerow(row)
-    sys.stdout.write(buf.getvalue())
+    sys.stdout.write(format_vacancies_csv(items, fits=fits, applied_map=applied_map))
+
+
+def _resolve_explicit_export_fmt(args: argparse.Namespace) -> str | None:
+    if getattr(args, 'as_csv', False):
+        return 'csv'
+    if getattr(args, 'as_json', False):
+        return 'json'
+    if getattr(args, 'as_md', False):
+        return 'md'
+    return None
+
+
+async def _load_applied_map(client: CareerFlowClient) -> dict[str, str]:
+    if not client.is_authenticated:
+        return {}
+    with contextlib.suppress(ApiError):
+        data = await client.list_applications(fresh=False)
+        return build_applied_map(list(data.get('items') or []))
+    return {}
+
+
+def _apply_post_filters_and_sort(
+    raw_items: list[dict[str, Any]],
+    *,
+    user_skills: list[str],
+    sort_mode: str,
+    since: str | None,
+    missing_max: int | None,
+    hide_applied: bool,
+    applied_map: dict[str, str],
+) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
+    items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
+    if hide_applied and applied_map:
+        items = [item for item in items if not applied_status_for(item, applied_map)]
+    if user_skills:
+        paired = apply_fit_and_filter(
+            items,
+            user_skills,
+            sort_by_fit=(sort_mode == 'fit'),
+            missing_max=missing_max,
+        )
+        if sort_mode == 'salary':
+            paired.sort(key=lambda pair: salary_sort_key(pair[0]), reverse=True)
+        return [p[0] for p in paired], [p[1] for p in paired]
+    if sort_mode == 'salary':
+        items.sort(key=salary_sort_key, reverse=True)
+    return items, None
 
 
 def _fit_style(fit: VacancyFit) -> str:
@@ -316,10 +363,16 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
         parts.append(source_name(str(spec['source'])))
     if spec.get('salary_only'):
         parts.append('salary')
-    if spec.get('fit'):
+    if spec.get('since'):
+        parts.append(f'since={spec["since"]}')
+    if spec.get('sort') and spec['sort'] != 'date':
+        parts.append(f'sort={spec["sort"]}')
+    elif spec.get('fit'):
         parts.append('fit')
     if spec.get('missing_max') is not None:
         parts.append(f'missing<={spec["missing_max"]}')
+    if spec.get('hide_applied'):
+        parts.append('hide-applied')
     if spec.get('limit') and spec['limit'] != 15:
         parts.append(f'limit={spec["limit"]}')
     return ' · '.join(parts) or '(all)'
@@ -331,6 +384,7 @@ async def _fetch_for_search_spec(
     spec: dict[str, Any],
     *,
     fresh: bool = True,
+    applied_map: dict[str, str] | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
     data = await client.market_vacancies_all(
         profession=spec.get('profession'),
@@ -345,15 +399,35 @@ async def _fetch_for_search_spec(
     raw_items = list(data.get('items') or [])
     total_count = int(data.get('total', 0))
     user_skills = await resolve_user_skills(spec.get('skills'), client, cfg)
-    if user_skills:
-        paired = apply_fit_and_filter(
-            raw_items,
-            user_skills,
-            sort_by_fit=bool(spec.get('fit')),
-            missing_max=spec.get('missing_max'),
-        )
-        return [p[0] for p in paired], total_count, [p[1] for p in paired]
-    return raw_items, total_count, None
+    sort_mode = str(spec.get('sort') or ('fit' if spec.get('fit') else 'date'))
+    items, fits = _apply_post_filters_and_sort(
+        raw_items,
+        user_skills=user_skills,
+        sort_mode=sort_mode,
+        since=spec.get('since'),
+        missing_max=spec.get('missing_max'),
+        hide_applied=bool(spec.get('hide_applied')),
+        applied_map=applied_map or {},
+    )
+    return items, total_count, fits
+
+
+def _print_export_summary(
+    console: Console,
+    path: Path,
+    *,
+    added: int,
+    skipped: int,
+    total: int,
+    append: bool,
+    lang: str,
+) -> None:
+    cli = tr_cli(lang)
+    if append:
+        msg = cli['export_appended'].format(added=added, skipped=skipped, total=total, path=path)
+    else:
+        msg = cli['export_written'].format(added=added, path=path)
+    console.print(f'[bold #16A34A]{msg}[/]')
 
 
 async def run_new_searches(
@@ -367,6 +441,16 @@ async def run_new_searches(
     max_watch_cycles: int | None = None,
 ) -> int:
     cli = tr_cli(lang)
+    output_raw = getattr(args, 'output', None)
+    append_flag = bool(getattr(args, 'append', False))
+    if append_flag and not output_raw:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['export_append_needs_output']}")
+        return 2
+    output_path = Path(output_raw) if output_raw else None
+    export_fmt: str | None = None
+    if output_path is not None:
+        export_fmt = infer_export_format(output_path, explicit=_resolve_explicit_export_fmt(args))
+
     all_searches = load_searches()
     if args.name:
         if args.name not in all_searches:
@@ -379,12 +463,17 @@ async def run_new_searches(
             return 0
         targets = list(all_searches.items())
 
-    async def check_once() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Run all target searches once; returns (per_search_reports, all_new_items)."""
+    applied_map = await _load_applied_map(client)
+
+    async def check_once() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[VacancyFit] | None]:
+        """Run all target searches once; returns (per_search_reports, all_new_items, all_new_fits)."""
         reports: list[dict[str, Any]] = []
         all_new: list[dict[str, Any]] = []
+        all_fits_parts: list[list[VacancyFit] | None] = []
         for s_name, spec in targets:
-            items, total, fits = await _fetch_for_search_spec(client, cfg, spec, fresh=True)
+            items, total, fits = await _fetch_for_search_spec(
+                client, cfg, spec, fresh=True, applied_map=applied_map,
+            )
             seen = set(load_seen(s_name))
             new_items: list[dict[str, Any]] = []
             new_fits: list[VacancyFit] | None = [] if fits is not None else None
@@ -398,10 +487,15 @@ async def run_new_searches(
                         new_fits.append(fits[idx])
             update_seen(s_name, fetched_ids)
             all_new.extend(new_items)
+            if new_items:
+                all_fits_parts.append(new_fits)
             reports.append({'name': s_name, 'total': total, 'items': new_items, 'fits': new_fits})
         if all_new:
             save_last_vacancies(all_new)
-        return reports, all_new
+        merged_fits: list[VacancyFit] | None = None
+        if all_fits_parts and all(part is not None for part in all_fits_parts):
+            merged_fits = [f for part in all_fits_parts if part is not None for f in part]
+        return reports, all_new, merged_fits
 
     def notify_reports(reports: list[dict[str, Any]]) -> None:
         if not getattr(args, 'notify', False):
@@ -416,8 +510,29 @@ async def run_new_searches(
                 preview += f' (+{len(new_items) - 2})'
             send_notification(title, preview)
 
-    reports, all_new = await check_once()
+    reports, all_new, all_new_fits = await check_once()
     notify_reports(reports)
+
+    if output_path is not None:
+        added, skipped, total_rows = export_vacancies_to_file(
+            output_path,
+            all_new,
+            fits=all_new_fits,
+            fmt=export_fmt,
+            append=append_flag,
+            applied_map=applied_map,
+            lang=lang,
+        )
+        _print_export_summary(
+            console,
+            output_path,
+            added=added,
+            skipped=skipped,
+            total=total_rows,
+            append=append_flag,
+            lang=lang,
+        )
+        return 0
 
     if args.as_json:
         out_json = [
@@ -439,7 +554,11 @@ async def run_new_searches(
         return 0
 
     if args.as_csv:
-        _print_vacancies_csv(all_new)
+        _print_vacancies_csv(all_new, fits=all_new_fits, applied_map=applied_map)
+        return 0
+
+    if getattr(args, 'as_md', False):
+        sys.stdout.write(format_vacancies_markdown(all_new, fits=all_new_fits, applied_map=applied_map, lang=lang))
         return 0
 
     def render_reports(rep_list: list[dict[str, Any]], *, quiet_empty: bool = False) -> None:
@@ -458,6 +577,7 @@ async def run_new_searches(
                 show_urls=args.urls,
                 lang=lang,
                 fits=rep['fits'],
+                applied_map=applied_map,
                 start_index=offset + 1,
             )
             offset += len(new_items)
@@ -475,7 +595,7 @@ async def run_new_searches(
             while max_watch_cycles is None or cycles < max_watch_cycles:
                 await poll_sleep(watch_sec)
                 cycles += 1
-                next_reports, _ = await check_once()
+                next_reports, _, _ = await check_once()
                 render_reports(next_reports, quiet_empty=True)
                 notify_reports(next_reports)
         except KeyboardInterrupt:
@@ -491,26 +611,43 @@ def _print_vacancies_table(
     *,
     lang: str = 'en',
     fits: list[VacancyFit] | None = None,
+    applied_map: dict[str, str] | None = None,
     start_index: int = 1,
 ) -> None:
     cli = tr_cli(lang)
     tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=42 if fits is not None else 46)
-    tbl.add_column('Company', max_width=22 if fits is not None else 24)
+    tbl.add_column('Title', max_width=38 if fits is not None else 44)
+    tbl.add_column('Company', max_width=20 if fits is not None else 22)
     tbl.add_column('Place')
+    tbl.add_column(cli['vac_col_salary'], justify='right')
+    tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
     if fits is not None:
         tbl.add_column(cli['vac_col_fit'], justify='right')
-        tbl.add_column(cli['vac_col_missing'], max_width=28, style=TEXT_MUTED)
+        tbl.add_column(cli['vac_col_missing'], max_width=26, style=TEXT_MUTED)
     tbl.add_column('Source')
     if show_urls:
         tbl.add_column('URL', overflow='fold', style=TEXT_MUTED)
     for idx, item in enumerate(items):
-        place = 'KZ' if item.get('location_country') == 'KZ' else 'Remote'
+        place = format_vacancy_place(item)
+        salary_str = format_vacancy_salary(item)
+        age_str = format_vacancy_age(item.get('published_at'), lang)
         title_str = str(item.get('title') or '')
         url = str(item.get('url') or '')
         title_cell = Text(title_str, style=f'link {url}') if (url and not show_urls) else Text(title_str)
-        row: list[Any] = [str(idx + start_index), title_cell, str(item.get('company') or '—'), place]
+        app_status = applied_status_for(item, applied_map)
+        if app_status:
+            badge_style = STATUS_STYLES.get(app_status, TEXT_MUTED)
+            title_cell.append(f' [{fmt_app_status(app_status, lang)}]', style=f'bold {badge_style}')
+        salary_cell = Text(salary_str, style=GREEN if salary_str != '—' else TEXT_MUTED)
+        row: list[Any] = [
+            str(idx + start_index),
+            title_cell,
+            str(item.get('company') or '—'),
+            place,
+            salary_cell,
+            age_str,
+        ]
         if fits is not None:
             fit = fits[idx]
             missing_str = ', '.join(skill_label(s) for s in fit.missing[:4])
@@ -768,8 +905,11 @@ async def _run_subcommand(
             if args.missing_max is not None and args.missing_max < 0:
                 console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
                 return 2
+            if args.since:
+                parse_since(args.since)
             profession = resolve_profession(args.profession) if args.profession else None
             place = normalize_place(args.place) if args.place else None
+            sort_mode = args.sort or ('fit' if args.fit else None)
             spec = {
                 'profession': profession,
                 'place': place,
@@ -778,8 +918,11 @@ async def _run_subcommand(
                 'source': args.source,
                 'salary_only': bool(args.salary_only),
                 'skills': args.skills,
-                'fit': bool(args.fit),
+                'fit': bool(args.fit or sort_mode == 'fit'),
+                'sort': sort_mode,
+                'since': args.since,
                 'missing_max': args.missing_max,
+                'hide_applied': bool(args.hide_applied),
                 'limit': args.limit,
             }
             saved = save_search(args.name, spec)
@@ -828,40 +971,77 @@ async def _run_subcommand(
         if args.missing_max is not None and args.missing_max < 0:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
             return 2
+        if args.append and not args.output:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['export_append_needs_output']}")
+            return 2
+        if args.since:
+            parse_since(args.since)
+        if args.hide_applied and not client.is_authenticated:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_hide_applied_needs_login']}")
+            return 2
+
+        output_path = Path(args.output) if args.output else None
+        export_fmt = (
+            infer_export_format(output_path, explicit=_resolve_explicit_export_fmt(args))
+            if output_path is not None
+            else None
+        )
+
         profession = resolve_profession(args.profession) if args.profession else None
         place = normalize_place(args.place) if args.place else (cfg.default_place or None)
+        sort_mode = args.sort or ('fit' if args.fit else 'date')
 
-        needs_fit = bool(args.skills or args.fit or args.missing_max is not None)
+        needs_fit = bool(args.skills or args.fit or sort_mode == 'fit' or args.missing_max is not None)
         user_skills = await resolve_user_skills(args.skills, client, cfg)
         if needs_fit and not user_skills:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_no_skills_for_fit']}")
             return 2
 
-        async def fetch_filtered(*, fresh: bool = False) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
-            data = await client.market_vacancies_all(
-                profession=profession,
-                place=place,
-                level=args.level,
-                q=args.query,
-                has_salary=True if args.salary_only else None,
-                source=args.source,
-                limit=args.limit,
-                fresh=fresh,
-            )
-            raw_items = list(data.get('items') or [])
-            total_count = int(data.get('total', 0))
-            if user_skills:
-                paired = apply_fit_and_filter(
-                    raw_items,
-                    user_skills,
-                    sort_by_fit=bool(args.fit),
-                    missing_max=args.missing_max,
-                )
-                return [p[0] for p in paired], total_count, [p[1] for p in paired]
-            return raw_items, total_count, None
-
-        items, total, fits = await fetch_filtered()
+        applied_map = await _load_applied_map(client)
+        data = await client.market_vacancies_all(
+            profession=profession,
+            place=place,
+            level=args.level,
+            q=args.query,
+            has_salary=True if args.salary_only else None,
+            source=args.source,
+            limit=args.limit,
+            fresh=False,
+        )
+        raw_items = list(data.get('items') or [])
+        total = int(data.get('total', 0))
+        items, fits = _apply_post_filters_and_sort(
+            raw_items,
+            user_skills=user_skills,
+            sort_mode=sort_mode,
+            since=args.since,
+            missing_max=args.missing_max,
+            hide_applied=bool(args.hide_applied),
+            applied_map=applied_map,
+        )
         save_last_vacancies(items)
+
+        if output_path is not None:
+            added, skipped, total_rows = export_vacancies_to_file(
+                output_path,
+                items,
+                fits=fits,
+                fmt=export_fmt,
+                append=bool(args.append),
+                applied_map=applied_map,
+                lang=lang,
+            )
+            _print_export_summary(
+                console,
+                output_path,
+                added=added,
+                skipped=skipped,
+                total=total_rows,
+                append=bool(args.append),
+                lang=lang,
+            )
+            return 0
+
         if args.as_json:
             payload: dict[str, Any] = {'total': total, 'items': items}
             if fits is not None:
@@ -874,9 +1054,20 @@ async def _run_subcommand(
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
         if args.as_csv:
-            _print_vacancies_csv(items, fits=fits)
+            _print_vacancies_csv(items, fits=fits, applied_map=applied_map)
             return 0
-        _print_vacancies_table(console, items, total, show_urls=args.urls, lang=lang, fits=fits)
+        if args.as_md:
+            sys.stdout.write(format_vacancies_markdown(items, fits=fits, applied_map=applied_map, lang=lang))
+            return 0
+        _print_vacancies_table(
+            console,
+            items,
+            total,
+            show_urls=args.urls,
+            lang=lang,
+            fits=fits,
+            applied_map=applied_map,
+        )
         return 0
 
     if args.command == 'login':
@@ -892,7 +1083,7 @@ async def _run_subcommand(
         return await run_applications(args, console, client, lang)
 
     if args.command == 'apply':
-        return await run_apply(args, console, client)
+        return await run_apply(args, console, client, lang)
 
     if args.command == 'history':
         return await run_history(args, console, client, lang)

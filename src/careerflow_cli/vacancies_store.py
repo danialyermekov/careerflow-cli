@@ -20,6 +20,8 @@ def save_last_vacancies(items: list[dict[str, Any]], *, path: Path | None = None
             'url': str(item.get('url') or ''),
             'source': str(item.get('source') or ''),
             'source_id': str(item.get('source_id') or ''),
+            'published_at': str(item.get('published_at') or ''),
+            'skills': list(item.get('skills') or []) if isinstance(item.get('skills'), list) else [],
         }
         for item in items
     ]

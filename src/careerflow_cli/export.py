@@ -1,0 +1,660 @@
+"""Vacancy formatting, filtering, sorting, and file export (CSV, JSON, JSONL, Markdown) with append deduplication."""
+import csv
+import io
+import json
+import re
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from careerflow_cli.api import source_name
+from careerflow_cli.charts import skill_label
+from careerflow_cli.fit import VacancyFit
+from careerflow_cli.i18n import fmt_app_status, tr_cli
+from careerflow_cli.searches import vacancy_id
+
+_SINCE_RE = re.compile(r'^\s*(\d+)\s*([hdwHDW])\s*$')
+_MD_LINK_RE = re.compile(r'\]\((https?://[^)\s]+)\)')
+
+EXPORT_FORMATS = ('csv', 'json', 'jsonl', 'md')
+_EXT_TO_FORMAT = {
+    '.csv': 'csv',
+    '.json': 'json',
+    '.jsonl': 'jsonl',
+    '.ndjson': 'jsonl',
+    '.md': 'md',
+    '.markdown': 'md',
+}
+
+
+def format_vacancy_place(item: dict[str, Any]) -> str:
+    """Return KZ, Remote, or Worldwide based on is_remote, worldwide, and location_country."""
+    if item.get('is_remote'):
+        return 'Worldwide' if item.get('worldwide') else 'Remote'
+    if item.get('location_country') == 'KZ':
+        return 'KZ'
+    return 'Remote'
+
+
+def _compact_amount(val: float) -> str:
+    if val >= 1_000_000:
+        return f'{val / 1_000_000:.1f}M'.replace('.0M', 'M')
+    if val >= 10_000:
+        return f'{round(val / 1_000)}k'
+    if val >= 1_000:
+        return f'{val / 1_000:.1f}k'.replace('.0k', 'k')
+    return str(round(val))
+
+
+def format_vacancy_salary(item: dict[str, Any]) -> str:
+    """Compact salary display for tables and exports (e.g. `300–500k KZT`, `$4.7–14.4k`, `—`)."""
+    lo_raw = item.get('salary_min')
+    hi_raw = item.get('salary_max')
+    lo = float(lo_raw) if isinstance(lo_raw, (int, float)) and lo_raw > 0 else None
+    hi = float(hi_raw) if isinstance(hi_raw, (int, float)) and hi_raw > 0 else None
+    if lo is None and hi is None:
+        return '—'
+    cur = str(item.get('salary_currency') or '').upper()
+    prefix = {'USD': '$', 'EUR': '€'}.get(cur, '')
+    suffix = '' if prefix else (f' {cur}' if cur else '')
+
+    if lo is not None and hi is not None and round(lo) != round(hi):
+        lo_s = _compact_amount(lo)
+        hi_s = _compact_amount(hi)
+        if lo_s.endswith('k') and hi_s.endswith('k') or lo_s.endswith('M') and hi_s.endswith('M'):
+            lo_s = lo_s[:-1]
+        return f'{prefix}{lo_s}–{hi_s}{suffix}'
+    if lo is not None and hi is not None:
+        return f'{prefix}{_compact_amount(lo)}{suffix}'
+    if lo is not None:
+        return f'{prefix}{_compact_amount(lo)}+{suffix}'
+    assert hi is not None
+    return f'≤{prefix}{_compact_amount(hi)}{suffix}'
+
+
+def salary_sort_key(item: dict[str, Any]) -> float:
+    """Rough monthly KZT-equivalent ordering weight so KZT, USD, EUR, and RUB postings sort sensibly."""
+    lo = item.get('salary_min') or 0
+    hi = item.get('salary_max') or 0
+    mid = (lo + hi) / 2 if (lo and hi) else (lo or hi)
+    if not mid:
+        return -1.0
+    period = str(item.get('salary_period') or '').lower()
+    if period in {'annual', 'year', 'yearly'}:
+        mid /= 12.0
+    currency = str(item.get('salary_currency') or '').upper()
+    mult = {'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}.get(currency, 1.0)
+    return float(mid) * mult
+
+
+def parse_published_at(raw: str | None) -> datetime | None:
+    """Parse an ISO timestamp or YYYY-MM-DD date string to a UTC-aware datetime."""
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if len(text) == 10:
+        try:
+            d = date.fromisoformat(text)
+            return datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=UTC)
+        except ValueError:
+            return None
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        try:
+            d = date.fromisoformat(text[:10])
+            return datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=UTC)
+        except ValueError:
+            return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def format_vacancy_age(published_at: str | None, lang: str = 'en', *, now: datetime | None = None) -> str:
+    """Compact relative age string (today / 2d / 1mo) localized for en/ru/kk."""
+    dt = parse_published_at(published_at)
+    if dt is None:
+        return '—'
+    ref = (now or datetime.now(UTC)).astimezone(UTC)
+    days = max(0, (ref.date() - dt.date()).days)
+    if days == 0:
+        return {'ru': 'сегодня', 'kk': 'бүгін'}.get(lang, 'today')
+    if days < 30:
+        unit = {'ru': 'д', 'kk': 'к'}.get(lang, 'd')
+        return f'{days}{unit}'
+    months = days // 30
+    unit = {'ru': 'м', 'kk': 'а'}.get(lang, 'mo')
+    return f'{months}{unit}'
+
+
+def parse_since(raw: str) -> timedelta:
+    """Parse a duration like `24h`, `3d`, `7d`, or `2w` into a timedelta."""
+    match = _SINCE_RE.match(str(raw))
+    if not match:
+        raise ValueError(f'Invalid --since period "{raw}". Use e.g. 24h, 3d, 7d, or 2w.')
+    amount = int(match.group(1))
+    unit = match.group(2).lower()
+    if amount <= 0:
+        raise ValueError(f'Invalid --since period "{raw}". Duration must be positive.')
+    if unit == 'h':
+        return timedelta(hours=amount)
+    if unit == 'd':
+        return timedelta(days=amount)
+    return timedelta(weeks=amount)
+
+
+def filter_since(
+    items: list[dict[str, Any]],
+    since: timedelta,
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Keep items published within `since` of `now` (UTC)."""
+    cutoff = (now or datetime.now(UTC)).astimezone(UTC) - since
+    kept: list[dict[str, Any]] = []
+    for item in items:
+        dt = parse_published_at(item.get('published_at'))
+        if dt is not None and dt >= cutoff:
+            kept.append(item)
+    return kept
+
+
+def _norm_url(url: str | None) -> str:
+    return str(url or '').strip().rstrip('/')
+
+
+def build_applied_map(applications: list[dict[str, Any]]) -> dict[str, str]:
+    """Build lookup map from vacancy ID / URL to application status."""
+    mapping: dict[str, str] = {}
+    for app in applications:
+        status = str(app.get('status') or 'applied')
+        vid = vacancy_id(app)
+        if vid:
+            mapping[vid] = status
+        url = _norm_url(app.get('url'))
+        if url:
+            mapping[url] = status
+    return mapping
+
+
+def applied_status_for(item: dict[str, Any], applied_map: dict[str, str] | None) -> str | None:
+    """Return tracked application status for a vacancy if present in `applied_map`."""
+    if not applied_map:
+        return None
+    vid = vacancy_id(item)
+    if vid and vid in applied_map:
+        return applied_map[vid]
+    url = _norm_url(item.get('url'))
+    if url and url in applied_map:
+        return applied_map[url]
+    return None
+
+
+def _item_dedup_key(item: dict[str, Any]) -> str:
+    vid = vacancy_id(item)
+    if vid:
+        return vid
+    return _norm_url(item.get('url')) or f"{item.get('title', '')}::{item.get('company', '')}"
+
+
+def infer_export_format(path: Path, *, explicit: str | None = None) -> str:
+    """Resolve export format from explicit flag or output file extension."""
+    if explicit:
+        fmt = explicit.lower()
+        if fmt not in EXPORT_FORMATS:
+            raise ValueError(f'Unsupported export format "{explicit}". Use csv, json, jsonl, or md.')
+        return fmt
+    ext = path.suffix.lower()
+    if ext in _EXT_TO_FORMAT:
+        return _EXT_TO_FORMAT[ext]
+    raise ValueError(
+        f'Cannot infer format from "{path.name}". Use extension .csv, .json, .jsonl, or .md (or pass --csv/--json/--md).'
+    )
+
+
+def _csv_columns(has_fit: bool, has_applied: bool) -> list[str]:
+    cols = [
+        'title',
+        'company',
+        'profession',
+        'place',
+        'source',
+        'salary',
+        'salary_min',
+        'salary_max',
+        'salary_currency',
+        'published_at',
+        'skills',
+        'url',
+        'id',
+    ]
+    if has_fit:
+        cols.extend(['fit_matched', 'fit_total', 'missing_skills'])
+    if has_applied:
+        cols.append('applied_status')
+    return cols
+
+
+def _csv_row_dict(
+    item: dict[str, Any],
+    fit: VacancyFit | None = None,
+    applied_status: str | None = None,
+) -> dict[str, str]:
+    skills_raw = item.get('skills') or []
+    skills_str = ', '.join(str(s) for s in skills_raw) if isinstance(skills_raw, list) else str(skills_raw)
+    row: dict[str, str] = {
+        'id': vacancy_id(item),
+        'title': str(item.get('title') or ''),
+        'company': str(item.get('company') or ''),
+        'profession': str(item.get('profession') or ''),
+        'place': format_vacancy_place(item),
+        'source': source_name(item.get('source')),
+        'salary': format_vacancy_salary(item),
+        'salary_min': str(item['salary_min']) if item.get('salary_min') is not None else '',
+        'salary_max': str(item['salary_max']) if item.get('salary_max') is not None else '',
+        'salary_currency': str(item.get('salary_currency') or ''),
+        'published_at': str(item.get('published_at') or ''),
+        'skills': skills_str,
+        'url': str(item.get('url') or ''),
+    }
+    if fit is not None:
+        row['fit_matched'] = str(fit.matched)
+        row['fit_total'] = str(fit.total)
+        row['missing_skills'] = ', '.join(fit.missing)
+    if applied_status:
+        row['applied_status'] = applied_status
+    return row
+
+
+def format_vacancies_csv(
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None = None,
+    applied_map: dict[str, str] | None = None,
+) -> str:
+    """Serialize vacancies to RFC 4180 CSV text."""
+    has_applied = bool(applied_map and any(applied_status_for(i, applied_map) for i in items))
+    header = _csv_columns(fits is not None, has_applied)
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=header, extrasaction='ignore')
+    writer.writeheader()
+    for idx, item in enumerate(items):
+        fit = fits[idx] if fits is not None else None
+        status = applied_status_for(item, applied_map)
+        writer.writerow(_csv_row_dict(item, fit, status))
+    return buf.getvalue()
+
+
+def _md_escape(text: str) -> str:
+    return text.replace('|', '\\|').replace('\n', ' ').replace('\r', '').strip()
+
+
+def _md_row_line(
+    num: int,
+    item: dict[str, Any],
+    *,
+    fit: VacancyFit | None = None,
+    include_fit_cols: bool = False,
+    applied_status: str | None = None,
+    lang: str = 'en',
+) -> str:
+    title = _md_escape(str(item.get('title') or ''))
+    url = str(item.get('url') or '').strip()
+    title_cell = f'[{title}]({url})' if url else title
+    if applied_status:
+        title_cell += f' `[{fmt_app_status(applied_status, lang)}]`'
+    company = _md_escape(str(item.get('company') or '—'))
+    place = format_vacancy_place(item)
+    salary = _md_escape(format_vacancy_salary(item))
+    age = format_vacancy_age(item.get('published_at'), lang)
+    src = _md_escape(source_name(item.get('source')))
+    cells = [str(num), title_cell, company, place, salary, age]
+    if include_fit_cols:
+        if fit is not None:
+            missing = ', '.join(skill_label(s) for s in fit.missing[:4])
+            if len(fit.missing) > 4:
+                missing += f' +{len(fit.missing) - 4}'
+            cells.extend([fit.label, _md_escape(missing or '—')])
+        else:
+            cells.extend(['—', '—'])
+    cells.append(src)
+    return '| ' + ' | '.join(cells) + ' |'
+
+
+def format_vacancies_markdown(
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None = None,
+    applied_map: dict[str, str] | None = None,
+    lang: str = 'en',
+    start_index: int = 1,
+) -> str:
+    """Format vacancies as a GitHub-flavored Markdown table."""
+    cli = tr_cli(lang)
+    include_fit = fits is not None
+    headers = ['#', 'Title', 'Company', 'Place', 'Salary', 'Age']
+    aligns = ['---:', '---', '---', '---', '---:', '---:']
+    if include_fit:
+        headers.extend([cli['vac_col_fit'], cli['vac_col_missing']])
+        aligns.extend(['---:', '---'])
+    headers.append('Source')
+    aligns.append('---')
+    lines = [
+        '| ' + ' | '.join(headers) + ' |',
+        '| ' + ' | '.join(aligns) + ' |',
+    ]
+    for idx, item in enumerate(items):
+        fit = fits[idx] if fits is not None else None
+        status = applied_status_for(item, applied_map)
+        lines.append(
+            _md_row_line(
+                idx + start_index,
+                item,
+                fit=fit,
+                include_fit_cols=include_fit,
+                applied_status=status,
+                lang=lang,
+            )
+        )
+    return '\n'.join(lines) + '\n'
+
+
+def _json_item_payload(
+    item: dict[str, Any],
+    fit: VacancyFit | None = None,
+    applied_status: str | None = None,
+) -> dict[str, Any]:
+    out = dict(item)
+    if fit is not None:
+        out['fit'] = {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)}
+    if applied_status:
+        out['applied_status'] = applied_status
+    return out
+
+
+def export_vacancies_to_file(
+    path: Path,
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None = None,
+    fmt: str | None = None,
+    append: bool = False,
+    applied_map: dict[str, str] | None = None,
+    lang: str = 'en',
+) -> tuple[int, int, int]:
+    """Write or append vacancies to `path` with deduplication. Returns `(added, skipped, total)`."""
+    resolved_fmt = infer_export_format(path, explicit=fmt)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    exists_non_empty = append and path.is_file() and path.stat().st_size > 0
+
+    if resolved_fmt == 'csv':
+        return _export_csv(path, items, fits=fits, append=exists_non_empty, applied_map=applied_map)
+    if resolved_fmt == 'json':
+        return _export_json(path, items, fits=fits, append=exists_non_empty, applied_map=applied_map)
+    if resolved_fmt == 'jsonl':
+        return _export_jsonl(path, items, fits=fits, append=exists_non_empty, applied_map=applied_map)
+    return _export_md(path, items, fits=fits, append=exists_non_empty, applied_map=applied_map, lang=lang)
+
+
+def _export_csv(
+    path: Path,
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None,
+    append: bool,
+    applied_map: dict[str, str] | None,
+) -> tuple[int, int, int]:
+    existing_rows: list[dict[str, str]] = []
+    existing_cols: list[str] = []
+    seen_keys: set[str] = set()
+    if append:
+        with path.open('r', encoding='utf8', newline='') as fh:
+            reader = csv.DictReader(fh)
+            existing_cols = list(reader.fieldnames or [])
+            for row in reader:
+                existing_rows.append(dict(row))
+                key = (row.get('id') or '').strip() or _norm_url(row.get('url'))
+                if key:
+                    seen_keys.add(key)
+                url_key = _norm_url(row.get('url'))
+                if url_key:
+                    seen_keys.add(url_key)
+
+    has_applied = bool(applied_map and any(applied_status_for(i, applied_map) for i in items))
+    target_cols = list(existing_cols) if existing_cols else _csv_columns(fits is not None, has_applied)
+    for col in _csv_columns(fits is not None, has_applied):
+        if col not in target_cols:
+            target_cols.append(col)
+
+    added_rows: list[dict[str, str]] = []
+    skipped = 0
+    for idx, item in enumerate(items):
+        key = _item_dedup_key(item)
+        url_key = _norm_url(item.get('url'))
+        if (key and key in seen_keys) or (url_key and url_key in seen_keys):
+            skipped += 1
+            continue
+        if key:
+            seen_keys.add(key)
+        if url_key:
+            seen_keys.add(url_key)
+        fit = fits[idx] if fits is not None else None
+        status = applied_status_for(item, applied_map)
+        added_rows.append(_csv_row_dict(item, fit, status))
+
+    all_rows = existing_rows + added_rows
+    with path.open('w', encoding='utf8', newline='') as fh:
+        writer = csv.DictWriter(fh, fieldnames=target_cols, extrasaction='ignore')
+        writer.writeheader()
+        writer.writerows(all_rows)
+    return len(added_rows), skipped, len(all_rows)
+
+
+def _export_json(
+    path: Path,
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None,
+    append: bool,
+    applied_map: dict[str, str] | None,
+) -> tuple[int, int, int]:
+    wrapper_dict: dict[str, Any] | None = None
+    existing_items: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    if append:
+        try:
+            raw = json.loads(path.read_text(encoding='utf8'))
+        except (OSError, ValueError) as error:
+            raise ValueError(f'Cannot append to "{path}": existing file is not valid JSON.') from error
+        if isinstance(raw, list):
+            existing_items = [x for x in raw if isinstance(x, dict)]
+        elif isinstance(raw, dict) and isinstance(raw.get('items'), list):
+            wrapper_dict = dict(raw)
+            existing_items = [x for x in raw['items'] if isinstance(x, dict)]
+        else:
+            raise ValueError(f'Cannot append to "{path}": expected a JSON list or an object with an "items" list.')
+        for entry in existing_items:
+            key = _item_dedup_key(entry)
+            url_key = _norm_url(entry.get('url'))
+            if key:
+                seen_keys.add(key)
+            if url_key:
+                seen_keys.add(url_key)
+
+    added: list[dict[str, Any]] = []
+    skipped = 0
+    for idx, item in enumerate(items):
+        key = _item_dedup_key(item)
+        url_key = _norm_url(item.get('url'))
+        if (key and key in seen_keys) or (url_key and url_key in seen_keys):
+            skipped += 1
+            continue
+        if key:
+            seen_keys.add(key)
+        if url_key:
+            seen_keys.add(url_key)
+        fit = fits[idx] if fits is not None else None
+        status = applied_status_for(item, applied_map)
+        added.append(_json_item_payload(item, fit, status))
+
+    merged = existing_items + added
+    if wrapper_dict is not None:
+        wrapper_dict['items'] = merged
+        wrapper_dict['total'] = len(merged)
+        output: Any = wrapper_dict
+    else:
+        output = merged
+    path.write_text(json.dumps(output, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+    return len(added), skipped, len(merged)
+
+
+def _export_jsonl(
+    path: Path,
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None,
+    append: bool,
+    applied_map: dict[str, str] | None,
+) -> tuple[int, int, int]:
+    existing_count = 0
+    seen_keys: set[str] = set()
+    if append:
+        for line in path.read_text(encoding='utf8').splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                entry = json.loads(stripped)
+            except ValueError as error:
+                raise ValueError(f'Cannot append to "{path}": invalid JSONL line.') from error
+            if isinstance(entry, dict):
+                existing_count += 1
+                key = _item_dedup_key(entry)
+                url_key = _norm_url(entry.get('url'))
+                if key:
+                    seen_keys.add(key)
+                if url_key:
+                    seen_keys.add(url_key)
+
+    new_lines: list[str] = []
+    skipped = 0
+    for idx, item in enumerate(items):
+        key = _item_dedup_key(item)
+        url_key = _norm_url(item.get('url'))
+        if (key and key in seen_keys) or (url_key and url_key in seen_keys):
+            skipped += 1
+            continue
+        if key:
+            seen_keys.add(key)
+        if url_key:
+            seen_keys.add(url_key)
+        fit = fits[idx] if fits is not None else None
+        status = applied_status_for(item, applied_map)
+        new_lines.append(json.dumps(_json_item_payload(item, fit, status), ensure_ascii=False))
+
+    if append:
+        if new_lines:
+            existing_text = path.read_text(encoding='utf8')
+            prefix = '' if (not existing_text or existing_text.endswith('\n')) else '\n'
+            with path.open('a', encoding='utf8') as fh:
+                fh.write(prefix + '\n'.join(new_lines) + '\n')
+    else:
+        path.write_text(('\n'.join(new_lines) + '\n') if new_lines else '', encoding='utf8')
+    return len(new_lines), skipped, existing_count + len(new_lines)
+
+
+def _export_md(
+    path: Path,
+    items: list[dict[str, Any]],
+    *,
+    fits: list[VacancyFit] | None,
+    append: bool,
+    applied_map: dict[str, str] | None,
+    lang: str,
+) -> tuple[int, int, int]:
+    if not append:
+        deduped_items: list[dict[str, Any]] = []
+        deduped_fits: list[VacancyFit] | None = [] if fits is not None else None
+        seen_keys: set[str] = set()
+        skipped = 0
+        for idx, item in enumerate(items):
+            key = _item_dedup_key(item)
+            url_key = _norm_url(item.get('url'))
+            if (key and key in seen_keys) or (url_key and url_key in seen_keys):
+                skipped += 1
+                continue
+            if key:
+                seen_keys.add(key)
+            if url_key:
+                seen_keys.add(url_key)
+            deduped_items.append(item)
+            if deduped_fits is not None and fits is not None:
+                deduped_fits.append(fits[idx])
+        md = format_vacancies_markdown(deduped_items, fits=deduped_fits, applied_map=applied_map, lang=lang)
+        path.write_text(md, encoding='utf8')
+        return len(deduped_items), skipped, len(deduped_items)
+
+    existing_text = path.read_text(encoding='utf8')
+    lines = [line for line in existing_text.splitlines() if line.strip()]
+    table_lines = [line for line in lines if line.lstrip().startswith('|')]
+    if len(table_lines) < 2:
+        # Existing file has no Markdown table yet; append a fresh table below it.
+        deduped_items = []
+        deduped_fits = [] if fits is not None else None
+        seen_keys = set()
+        skipped = 0
+        for idx, item in enumerate(items):
+            key = _item_dedup_key(item)
+            if key in seen_keys:
+                skipped += 1
+                continue
+            seen_keys.add(key)
+            deduped_items.append(item)
+            if deduped_fits is not None and fits is not None:
+                deduped_fits.append(fits[idx])
+        md = format_vacancies_markdown(deduped_items, fits=deduped_fits, applied_map=applied_map, lang=lang)
+        sep = '\n\n' if existing_text.strip() else ''
+        path.write_text(existing_text.rstrip() + sep + md, encoding='utf8')
+        return len(deduped_items), skipped, len(deduped_items)
+
+    header_line = table_lines[0]
+    header_cols = [c.strip() for c in header_line.strip().strip('|').split('|')]
+    include_fit = len(header_cols) >= 9
+    existing_data_rows = table_lines[2:]
+    seen_urls: set[str] = set()
+    for row_line in existing_data_rows:
+        for url_match in _MD_LINK_RE.findall(row_line):
+            seen_urls.add(_norm_url(url_match))
+
+    new_row_lines: list[str] = []
+    skipped = 0
+    next_num = len(existing_data_rows) + 1
+    for idx, item in enumerate(items):
+        url_key = _norm_url(item.get('url'))
+        dedup_marker = url_key or _item_dedup_key(item)
+        if dedup_marker in seen_urls:
+            skipped += 1
+            continue
+        seen_urls.add(dedup_marker)
+        fit = fits[idx] if fits is not None else None
+        status = applied_status_for(item, applied_map)
+        new_row_lines.append(
+            _md_row_line(
+                next_num,
+                item,
+                fit=fit,
+                include_fit_cols=include_fit,
+                applied_status=status,
+                lang=lang,
+            )
+        )
+        next_num += 1
+
+    if new_row_lines:
+        prefix = '' if existing_text.endswith('\n') else '\n'
+        with path.open('a', encoding='utf8') as fh:
+            fh.write(prefix + '\n'.join(new_row_lines) + '\n')
+    return len(new_row_lines), skipped, len(existing_data_rows) + len(new_row_lines)

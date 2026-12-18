@@ -29,6 +29,7 @@ from careerflow_cli.i18n import (
     tr_cli,
 )
 from careerflow_cli.professions import local_profession, resolve_profession
+from careerflow_cli.vacancies_store import load_last_vacancies
 
 APPLICATION_STATUSES = ('applied', 'interview', 'offer', 'rejected', 'no_response')
 REJECTION_REASONS = ('skills', 'experience', 'english', 'other', 'unknown')
@@ -313,60 +314,109 @@ async def run_applications(
     return 0
 
 
-async def run_apply(args: argparse.Namespace, console: Console, client: CareerFlowClient) -> int:
-    url = args.url.strip()
-    if not url.startswith(('http://', 'https://')):
-        console.print(f'[bold {RED}]Error:[/] Provide a valid http:// or https:// vacancy link.')
+async def run_apply(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    lang: str = 'en',
+) -> int:
+    cli = tr_cli(lang)
+    raw = str(getattr(args, 'target', None) or getattr(args, 'url', '') or '').strip()
+    if raw.lstrip('-').isdigit():
+        index = int(raw)
+        cached = load_last_vacancies()
+        if not cached:
+            console.print(f"[bold {RED}]{cli['error']}:[/] {cli['open_empty_cache']}")
+            return 2
+        if index < 1 or index > len(cached):
+            console.print(
+                f"[bold {RED}]{cli['error']}:[/] "
+                + cli['open_out_of_range'].format(index=index, total=len(cached))
+            )
+            return 2
+        chosen = cached[index - 1]
+        if chosen.get('source') and chosen.get('source_id'):
+            payload: dict[str, Any] = {
+                'source': chosen['source'],
+                'source_id': chosen['source_id'],
+                'status': args.status,
+                **({'note': args.note} if args.note else {}),
+            }
+            try:
+                item, created = await client.add_application(payload)
+            except ApiError as error:
+                if error.status_code != 404:
+                    raise
+                fallback: dict[str, Any] = {
+                    'title': chosen.get('title') or '',
+                    'company': chosen.get('company') or None,
+                    'url': chosen.get('url') or '',
+                    'status': args.status,
+                    **({'note': args.note} if args.note else {}),
+                    **({'published_at': chosen['published_at']} if chosen.get('published_at') else {}),
+                    **({'skills': chosen['skills']} if chosen.get('skills') else {}),
+                }
+                item, created = await client.add_application(fallback)
+        elif chosen.get('url'):
+            url = str(chosen['url']).strip()
+            imported = await client.import_application(url)
+            item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
+        else:
+            console.print(f"[bold {RED}]{cli['error']}:[/] " + cli['open_no_url'].format(index=index))
+            return 2
+    elif raw.startswith(('http://', 'https://')):
+        url = raw
+        imported = await client.import_application(url)
+        item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
+    else:
+        console.print(f"[bold {RED}]{cli['error']}:[/] {cli['apply_invalid_target']}")
         return 2
-    imported = await client.import_application(url)
+
+    if args.as_json:
+        print(json.dumps({'created': created, 'application': item}, ensure_ascii=False, indent=2))
+        return 0
+    verb = cli['apply_tracked'] if created else cli['apply_already_tracked']
+    raw_status = str(item.get('status') or '')
+    console.print(
+        f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{str(item.get('id', ''))[:8]}[/] "
+        f"[bold #FAFAFA]{item.get('title')}[/] · {item.get('company') or '—'} "
+        f"({fmt_app_status(raw_status, lang)})"
+    )
+    return 0
+
+
+async def _submit_imported_application(
+    client: CareerFlowClient,
+    imported: dict[str, Any],
+    url: str,
+    status: str,
+    note: str | None,
+) -> tuple[dict[str, Any], bool]:
     payload: dict[str, Any]
     if imported.get('source') and imported.get('source_id'):
         payload = {
             'source': imported['source'],
             'source_id': imported['source_id'],
-            'status': args.status,
-            **({'note': args.note} if args.note else {}),
+            'status': status,
+            **({'note': note} if note else {}),
             **({'description': imported['description']} if imported.get('description') else {}),
         }
         try:
-            item, created = await client.add_application(payload)
+            return await client.add_application(payload)
         except ApiError as error:
             if error.status_code != 404:
                 raise
-            payload = {
-                'title': imported['title'],
-                'company': imported.get('company'),
-                'url': imported.get('url') or url,
-                'status': args.status,
-                **({'note': args.note} if args.note else {}),
-                **({'description': imported['description']} if imported.get('description') else {}),
-                **({'published_at': imported['published_at']} if imported.get('published_at') else {}),
-                **({'skills': imported['skills']} if imported.get('skills') else {}),
-            }
-            item, created = await client.add_application(payload)
-    else:
-        payload = {
-            'title': imported['title'],
-            'company': imported.get('company'),
-            'url': imported.get('url') or url,
-            'status': args.status,
-            **({'note': args.note} if args.note else {}),
-            **({'description': imported['description']} if imported.get('description') else {}),
-            **({'published_at': imported['published_at']} if imported.get('published_at') else {}),
-            **({'skills': imported['skills']} if imported.get('skills') else {}),
-        }
-        item, created = await client.add_application(payload)
-
-    if args.as_json:
-        print(json.dumps({'created': created, 'application': item}, ensure_ascii=False, indent=2))
-        return 0
-    verb = 'Tracked' if created else 'Already tracked'
-    console.print(
-        f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{str(item.get('id', ''))[:8]}[/] "
-        f"[bold #FAFAFA]{item.get('title')}[/] · {item.get('company') or '—'} "
-        f"({item.get('status')})"
-    )
-    return 0
+    payload = {
+        'title': imported['title'],
+        'company': imported.get('company'),
+        'url': imported.get('url') or url,
+        'status': status,
+        **({'note': note} if note else {}),
+        **({'description': imported['description']} if imported.get('description') else {}),
+        **({'published_at': imported['published_at']} if imported.get('published_at') else {}),
+        **({'skills': imported['skills']} if imported.get('skills') else {}),
+    }
+    return await client.add_application(payload)
 
 
 async def run_history(
