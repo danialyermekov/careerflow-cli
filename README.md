@@ -200,24 +200,20 @@ careerflow --lang ru roadmap            # en, ru, or kk output (also via `career
 
 ## Commands
 
-Every view is also a plain command for scripts, with `--json` or `--csv` where it makes sense.
+Every view is also a plain command for scripts, with `--json` or `--csv` where it makes sense. For every subcommand, flag, alias, exit code and screenshot, see the full **[Command Reference](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md)**.
 
 ```bash
-careerflow market                       # snapshot, trend and top skills
-careerflow market "data analyst" --place kz
-careerflow compare da ds de --json      # side-by-side profession comparison (--json / --csv)
-careerflow skills ml --limit 10         # top skills bar chart (--json / --csv)
-careerflow salaries ml --csv            # salary spread by currency (--json / --csv)
-careerflow juniors --experience 1-3 --json
-careerflow professions                  # the 20 professions with live counts and aliases
-careerflow profession da                # one profession: demand, salaries, skills
 careerflow vacancies -q "golang" --source hh --salary-only --limit 100
 careerflow vacancies --profession da --skills "python, sql" --fit --missing-max 1
 careerflow open 1                       # open posting #1 from last listing
 careerflow search save da-kz --profession da --place kz
 careerflow new da-kz --watch 300 --notify
+careerflow compare da ds de --json      # side-by-side profession comparison (--json / --csv)
+careerflow skills ml --limit 10         # top skills bar chart (--json / --csv)
+careerflow salaries ml --csv            # salary spread by currency (--json / --csv)
+careerflow market "data analyst" --place kz
+careerflow juniors --experience 1-3 --json
 careerflow match "python, sql, power bi" --save
-careerflow courses "power bi" --free
 careerflow config --lang ru --place kz
 ```
 
@@ -226,23 +222,16 @@ With an account (sign in once in the browser, no password in the terminal):
 ```bash
 careerflow login                        # device code: confirm it on careerflow.live/cli
 careerflow whoami
-careerflow applications
-careerflow --lang ru applications       # personal commands follow --lang or config.toml (en, ru, kk)
-careerflow applications update <id> --status interview --note "HR call"
+careerflow applications                 # --lang en|ru|kk or config.toml
 careerflow apply "https://hh.kz/vacancy/..."
-careerflow history
-careerflow roadmap                      # your plan in order: next step, its free course, hours, vacancies it opens
-careerflow roadmap --done sql           # mark a step; shows how many vacancies you can apply to now
-careerflow roadmap --pace 5 --remind    # 5 h a week with a date per step, Monday reminder in Telegram
+careerflow roadmap                      # ordered plan, --done, --pace 3|5|10, --remind
 careerflow telegram link                # reminders from @careerflow_live_bot
 careerflow logout
 ```
 
-`careerflow ask "Which skill should I learn next?"` asks the assistant with your own key from `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`.
+Profession names match in English, Russian and Kazakh, by slug or by short alias (`da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c` — [full table](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/COMMANDS.md#professions--aliases)). `--place` takes `kz` or `remote`.
 
-Profession names match in English, Russian and Kazakh, by slug or by short alias: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c`. `--place` takes `kz` or `remote`.
-
-Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL` for a local server. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY).
+Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL`. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY).
 
 ## Keys
 
