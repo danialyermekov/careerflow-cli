@@ -39,6 +39,12 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, config_path, load_config, save_config
+from careerflow_cli.fit import (
+    VacancyFit,
+    apply_fit_and_filter,
+    resolve_user_skills,
+    top_missing_skills,
+)
 from careerflow_cli.i18n import fmt_short_day, format_api_error, tr_cli
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
@@ -105,6 +111,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_vac.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
     p_vac.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_vac.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
+    p_vac.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
+    p_vac.add_argument('--fit', action='store_true', help='sort vacancies by skill match')
+    p_vac.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
     p_vac.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
     p_vac.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
     p_vac.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
@@ -201,13 +210,19 @@ def _aliases_for(canonical: str) -> str:
     return ', '.join(found[:3])
 
 
-def _print_vacancies_csv(items: list[dict[str, Any]]) -> None:
+def _print_vacancies_csv(
+    items: list[dict[str, Any]],
+    fits: list[VacancyFit] | None = None,
+) -> None:
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(['title', 'company', 'profession', 'place', 'source', 'salary_min', 'salary_max', 'salary_currency', 'published_at', 'url'])
-    for item in items:
+    header = ['title', 'company', 'profession', 'place', 'source', 'salary_min', 'salary_max', 'salary_currency', 'published_at', 'url']
+    if fits is not None:
+        header.extend(['fit_matched', 'fit_total', 'missing_skills'])
+    writer.writerow(header)
+    for idx, item in enumerate(items):
         place = 'KZ' if item.get('location_country') == 'KZ' else 'Remote'
-        writer.writerow([
+        row = [
             item.get('title') or '',
             item.get('company') or '',
             item.get('profession') or '',
@@ -218,8 +233,22 @@ def _print_vacancies_csv(items: list[dict[str, Any]]) -> None:
             item.get('salary_currency') or '',
             item.get('published_at') or '',
             item.get('url') or '',
-        ])
+        ]
+        if fits is not None:
+            fit = fits[idx]
+            row.extend([fit.matched, fit.total, ', '.join(fit.missing)])
+        writer.writerow(row)
     sys.stdout.write(buf.getvalue())
+
+
+def _fit_style(fit: VacancyFit) -> str:
+    if fit.total == 0:
+        return TEXT_MUTED
+    if len(fit.missing) <= 1:
+        return f'bold {GREEN}'
+    if fit.matched > 0:
+        return AMBER
+    return TEXT_MUTED
 
 
 def _print_vacancies_table(
@@ -229,27 +258,47 @@ def _print_vacancies_table(
     show_urls: bool,
     *,
     lang: str = 'en',
+    fits: list[VacancyFit] | None = None,
 ) -> None:
+    cli = tr_cli(lang)
     tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=46)
-    tbl.add_column('Company', max_width=24)
+    tbl.add_column('Title', max_width=42 if fits is not None else 46)
+    tbl.add_column('Company', max_width=22 if fits is not None else 24)
     tbl.add_column('Place')
+    if fits is not None:
+        tbl.add_column(cli['vac_col_fit'], justify='right')
+        tbl.add_column(cli['vac_col_missing'], max_width=28, style=TEXT_MUTED)
     tbl.add_column('Source')
     if show_urls:
         tbl.add_column('URL', overflow='fold', style=TEXT_MUTED)
-    for num, item in enumerate(items, start=1):
+    for idx, item in enumerate(items):
         place = 'KZ' if item.get('location_country') == 'KZ' else 'Remote'
         title_str = str(item.get('title') or '')
         url = str(item.get('url') or '')
         title_cell = Text(title_str, style=f'link {url}') if (url and not show_urls) else Text(title_str)
-        row: list[Any] = [str(num), title_cell, str(item.get('company') or '—'), place, source_name(item.get('source'))]
+        row: list[Any] = [str(idx + 1), title_cell, str(item.get('company') or '—'), place]
+        if fits is not None:
+            fit = fits[idx]
+            missing_str = ', '.join(skill_label(s) for s in fit.missing[:4])
+            if len(fit.missing) > 4:
+                missing_str += f' +{len(fit.missing) - 4}'
+            row.append(Text(fit.label, style=_fit_style(fit)))
+            row.append(missing_str or '—')
+        row.append(source_name(item.get('source')))
         if show_urls:
             row.append(url)
         tbl.add_row(*row)
     console.print(tbl)
+    if fits is not None and items:
+        top_gaps = top_missing_skills(fits, limit=5)
+        if top_gaps:
+            gaps_str = ', '.join(f'{name} ({count})' for name, count in top_gaps)
+            console.print(f"[{AMBER}]{cli['vac_top_missing']}[/] {gaps_str}")
+        elif any(f.total > 0 for f in fits):
+            console.print(f"[{GREEN}]{cli['vac_all_skills_covered']}[/]")
     if items:
-        console.print(f"[{TEXT_MUTED}]{tr_cli(lang)['vac_open_hint']}[/]")
+        console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")
 
 
 async def _run_subcommand(
@@ -472,10 +521,19 @@ async def _run_subcommand(
                 + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
             )
             return 2
+        if args.missing_max is not None and args.missing_max < 0:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
+            return 2
         profession = resolve_profession(args.profession) if args.profession else None
         place = normalize_place(args.place) if args.place else (cfg.default_place or None)
 
-        async def fetch_filtered(*, fresh: bool = False) -> tuple[list[dict[str, Any]], int]:
+        needs_fit = bool(args.skills or args.fit or args.missing_max is not None)
+        user_skills = await resolve_user_skills(args.skills, client, cfg)
+        if needs_fit and not user_skills:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_no_skills_for_fit']}")
+            return 2
+
+        async def fetch_filtered(*, fresh: bool = False) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
             data = await client.market_vacancies_all(
                 profession=profession,
                 place=place,
@@ -486,18 +544,35 @@ async def _run_subcommand(
                 limit=args.limit,
                 fresh=fresh,
             )
-            items = list(data.get('items') or [])
-            return items, int(data.get('total', 0))
+            raw_items = list(data.get('items') or [])
+            total_count = int(data.get('total', 0))
+            if user_skills:
+                paired = apply_fit_and_filter(
+                    raw_items,
+                    user_skills,
+                    sort_by_fit=bool(args.fit),
+                    missing_max=args.missing_max,
+                )
+                return [p[0] for p in paired], total_count, [p[1] for p in paired]
+            return raw_items, total_count, None
 
-        items, total = await fetch_filtered()
+        items, total, fits = await fetch_filtered()
         save_last_vacancies(items)
         if args.as_json:
-            print(json.dumps({'total': total, 'items': items}, ensure_ascii=False, indent=2))
+            payload: dict[str, Any] = {'total': total, 'items': items}
+            if fits is not None:
+                payload['skills_used'] = user_skills
+                payload['items'] = [
+                    {**item, 'fit': {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)}}
+                    for item, fit in zip(items, fits, strict=True)
+                ]
+                payload['top_missing'] = [{'skill': name, 'count': cnt} for name, cnt in top_missing_skills(fits)]
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
         if args.as_csv:
-            _print_vacancies_csv(items)
+            _print_vacancies_csv(items, fits=fits)
             return 0
-        _print_vacancies_table(console, items, total, show_urls=args.urls, lang=lang)
+        _print_vacancies_table(console, items, total, show_urls=args.urls, lang=lang, fits=fits)
         if args.watch and args.watch > 0:
             interval = max(60, args.watch)
             seen = {str(item.get('url') or item.get('source_id')) for item in items}
@@ -505,7 +580,7 @@ async def _run_subcommand(
             try:
                 while True:
                     await asyncio.sleep(interval)
-                    latest, _ = await fetch_filtered(fresh=True)
+                    latest, _, _ = await fetch_filtered(fresh=True)
                     fresh_items = [i for i in latest if str(i.get('url') or i.get('source_id')) not in seen]
                     for item in fresh_items:
                         seen.add(str(item.get('url') or item.get('source_id')))

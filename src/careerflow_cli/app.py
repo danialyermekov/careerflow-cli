@@ -35,6 +35,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, load_config, save_config
+from careerflow_cli.fit import compute_fit, fit_sort_key, normalize_skill
 from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, format_api_error, tr
 from careerflow_cli.personal import (
     STATUS_STYLES,
@@ -814,7 +815,7 @@ class CareerFlowApp(App[None]):
         j_table.add_columns('Profession', 'Jun', 'Open', 'Share')
 
         v_table = self.query_one('#vac-table', DataTable)
-        v_table.add_columns('Title', 'Company', 'Place', 'Source')
+        v_table.add_columns('Title', 'Company', 'Fit', 'Place', 'Source')
 
         m_table = self.query_one('#match-table', DataTable)
         m_table.add_columns('#', 'Profession', 'Fit', 'Bar')
@@ -853,8 +854,11 @@ class CareerFlowApp(App[None]):
         for pid, btn_id in mapping.items():
             self.query_one(f'#{btn_id}', Button).set_class(pid == pane_id, '-selected')
         self.refresh_bindings()
-        if pane_id == 'pane-vacancies' and not self._vac_items and not skip_vac_autoload:
-            self._load_vacancies(reset=True)
+        if pane_id == 'pane-vacancies':
+            if not self._saved_skills and self.client.is_authenticated and not self._profile_skills_checked:
+                self._load_profile_skills_for_match(auto_run_match=False)
+            if not self._vac_items and not skip_vac_autoload:
+                self._load_vacancies(reset=True)
         if pane_id == 'pane-match':
             if self._saved_skills and self._match_result is None:
                 self._run_match(', '.join(self._saved_skills))
@@ -1460,12 +1464,6 @@ class CareerFlowApp(App[None]):
         self._vac_items = items if reset else [*self._vac_items, *items]
         self._render_vacancies_table()
 
-    def _skill_overlap(self, item: dict[str, Any]) -> int:
-        if not self._saved_skills:
-            return 0
-        user_set = {s.lower() for s in self._saved_skills}
-        return sum(1 for s in (item.get('skills') or []) if str(s).lower() in user_set)
-
     def _render_vacancies_table(self) -> None:
         table = self.query_one('#vac-table', DataTable)
         table.clear()
@@ -1474,14 +1472,17 @@ class CareerFlowApp(App[None]):
         if self._vac_sort == 'salary':
             indexed.sort(key=lambda pair: _salary_sort_key(pair[1]), reverse=True)
         elif self._vac_sort == 'match':
-            indexed.sort(key=lambda pair: self._skill_overlap(pair[1]), reverse=True)
+            indexed.sort(
+                key=lambda pair: fit_sort_key(compute_fit(pair[1].get('skills'), self._saved_skills)),
+                reverse=True,
+            )
 
-        # Compute column widths dynamically from terminal size so Place & Source stay visible at 100x32!
+        # Compute column widths dynamically from terminal size so Fit, Place & Source stay visible at 100x32!
         avail = max(40, int(self.size.width * 0.56) - 6)
-        place_w, src_w = 6, 11
-        rest = max(20, avail - place_w - src_w - 8)
-        title_w = max(14, int(rest * 0.66))
-        comp_w = max(10, rest - title_w)
+        fit_w, place_w, src_w = 5, 6, 11
+        rest = max(18, avail - fit_w - place_w - src_w - 10)
+        title_w = max(12, int(rest * 0.66))
+        comp_w = max(8, rest - title_w)
 
         first_item: dict[str, Any] | None = None
         for idx, item in indexed:
@@ -1493,7 +1494,19 @@ class CareerFlowApp(App[None]):
             src = source_name(item.get('source'))
             if item.get('salary_min') or item.get('salary_max'):
                 title = f'$ {title}'
-            table.add_row(title, comp, place, src[:src_w], key=str(idx))
+            if self._saved_skills:
+                fit = compute_fit(item.get('skills'), self._saved_skills)
+                if fit.total == 0:
+                    fit_cell = Text('—', style=TEXT_MUTED)
+                elif len(fit.missing) <= 1:
+                    fit_cell = Text(fit.label, style=f'bold {GREEN}')
+                elif fit.matched > 0:
+                    fit_cell = Text(fit.label, style=AMBER)
+                else:
+                    fit_cell = Text(fit.label, style=TEXT_MUTED)
+            else:
+                fit_cell = Text('—', style=TEXT_MUTED)
+            table.add_row(title, comp, fit_cell, place, src[:src_w], key=str(idx))
             if first_item is None:
                 first_item = item
 
@@ -1530,11 +1543,16 @@ class CareerFlowApp(App[None]):
 
         skills = item.get('skills') or []
         if skills:
-            user_set = {s.lower() for s in self._saved_skills}
+            if self._saved_skills:
+                fit = compute_fit(skills, self._saved_skills)
+                fit_color = GREEN if len(fit.missing) <= 1 else (AMBER if fit.matched > 0 else TEXT_MUTED)
+                out.append('\nFit: ', style=TEXT_MUTED)
+                out.append(f'{fit.label}\n', style=f'bold {fit_color}')
+            user_set = {normalize_skill(s) for s in self._saved_skills}
             out.append('\nDetected skills:\n', style=TEXT_MUTED)
             if user_set:
                 for i, raw in enumerate(skills):
-                    has = str(raw).lower() in user_set
+                    has = normalize_skill(str(raw)) in user_set
                     marker = '✓ ' if has else '● '
                     out.append(marker + skill_label(str(raw)), style=GREEN if has else AMBER)
                     if i + 1 < len(skills):
@@ -1886,7 +1904,7 @@ class CareerFlowApp(App[None]):
             self.notify(str(strings['plan_unmarked_notify']).format(skill=label))
 
     @work(exclusive=True, group='profile-skills')
-    async def _load_profile_skills_for_match(self) -> None:
+    async def _load_profile_skills_for_match(self, *, auto_run_match: bool = True) -> None:
         self._profile_skills_checked = True
         try:
             skills = await extract_profile_skills(self.client)
@@ -1898,7 +1916,9 @@ class CareerFlowApp(App[None]):
         joined = ', '.join(skills)
         with contextlib.suppress(NoMatches):
             self._base().query_one('#match-input', Input).value = joined
-        if self._match_result is None:
+        if self._vac_items:
+            self._render_vacancies_table()
+        if auto_run_match and self._match_result is None:
             self._run_match(joined)
 
     # ─── Applications tab & tracking ──────────────────────────────────
