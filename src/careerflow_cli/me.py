@@ -70,6 +70,8 @@ def _monthly_salary_midpoint(item: dict[str, Any]) -> tuple[str, float] | None:
     period = str(item.get('salary_period') or '').strip().lower()
     if period in {'annual', 'year', 'yearly'}:
         mid /= 12.0
+    elif period in {'hour', 'hourly'}:
+        mid *= 160.0
     currency = str(item.get('salary_currency') or '').strip().upper() or 'KZT'
     return currency, mid
 

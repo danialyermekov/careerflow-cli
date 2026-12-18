@@ -9,11 +9,11 @@ Live Kazakhstan IT job-market data from `careerflow.live` (aggregating `hh.kz`, 
 
 1. **Prefer the `careerflow` MCP server** when connected for fast, structured read-only queries:
    - `market_overview` — market counts, KZ vs remote split, 7-day new count, sources, top professions/skills.
-   - `search_vacancies` — filter by `profession`, `city`, `work_format`, `eligibility`, `level`, `query`, `salary_only`, `place`, `source`, `limit`.
+   - `search_vacancies` — filter by `profession` (single or comma-separated, e.g. `"ds, ml"`), `city`, `work_format`, `eligibility`, `level`, `query`, `salary_only`, `place`, `source`, `limit`.
    - `top_skills` — most demanded skills across the market or one profession.
    - `salary_stats` — monthly `p25`, `median`, `p75` per currency (`KZT`, `USD`, `EUR`) with sample size `n`.
-   - `compare_professions` — 2 to 6 professions side by side.
-   - `match_skills_to_vacancies` — readiness counts, top missing skills, and best matching vacancies for a candidate's skills.
+   - `compare_professions` — 2 to 6 professions side by side (includes `updated`, `p25`/`median`/`p75`, `with_salary`, sources, top skills in one call).
+   - `match_skills_to_vacancies` — readiness counts, top missing skills, and best matching vacancies for a candidate's skills (supports comma-separated `profession`, e.g. `"ds, ml"`).
 2. **Use the `careerflow` CLI with `--json`** when MCP is unavailable, or for workflows outside the 6 read-only MCP tools:
    - Weekly personal snapshot: `careerflow me --skills "python, sql" --city astana --json`
    - Next-skill marginal impact: `careerflow roi ds --skills "python, sql" --json`
