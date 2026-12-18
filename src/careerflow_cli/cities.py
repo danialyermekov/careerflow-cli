@@ -17,7 +17,7 @@ from careerflow_cli.config import UserConfig
 from careerflow_cli.fit import normalize_skill
 from careerflow_cli.i18n import tr_cli
 from careerflow_cli.me import compute_salary_medians
-from careerflow_cli.professions import local_profession, resolve_profession
+from careerflow_cli.professions import format_professions, profession_value, resolve_professions
 
 DEFAULT_CITIES_LIMIT = 200
 DEFAULT_CITIES_TOP = 15
@@ -160,7 +160,8 @@ async def run_cities(
         console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['cities_top_range']}")
         return 2
 
-    profession = resolve_profession(args.profession) if getattr(args, 'profession', None) else None
+    professions = resolve_professions(getattr(args, 'profession', None))
+    profession = profession_value(professions)
     level = getattr(args, 'level', None)
     source = getattr(args, 'source', None)
 
@@ -227,7 +228,7 @@ async def run_cities(
 
     scope_parts: list[str] = []
     if profession:
-        scope_parts.append(local_profession(profession, lang))
+        scope_parts.append(format_professions(profession, lang))
     if level:
         scope_parts.append(level)
     if source:

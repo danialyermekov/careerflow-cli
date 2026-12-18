@@ -1,6 +1,7 @@
 """Canonical CareerFlow professions, slugs, localized names, and fuzzy alias resolution."""
 import difflib
 import re
+from collections.abc import Sequence
 
 PROFESSIONS: tuple[str, ...] = (
     'Machine Learning Engineer',
@@ -183,6 +184,47 @@ def resolve_profession(raw: str, extra_names: list[str] | None = None) -> str:
     if not suggestions and substring:
         suggestions = substring[:3]
     raise ProfessionNotFoundError(cleaned, suggestions)
+
+
+def resolve_professions(
+    raw: str | Sequence[str] | None,
+    extra_names: list[str] | None = None,
+) -> list[str]:
+    """Resolve one or more profession values (space-separated, comma/semicolon-separated, or repeated)."""
+    if raw is None:
+        return []
+    parts: list[str] = [raw] if isinstance(raw, str) else [str(item) for item in raw]
+    tokens = [
+        tok.strip()
+        for part in parts
+        for tok in part.replace(';', ',').split(',')
+        if tok.strip()
+    ]
+    resolved: list[str] = []
+    seen: set[str] = set()
+    for token in tokens:
+        canonical = resolve_profession(token, extra_names=extra_names)
+        if canonical not in seen:
+            seen.add(canonical)
+            resolved.append(canonical)
+    return resolved
+
+
+def profession_value(professions: Sequence[str]) -> str | list[str] | None:
+    """Compact representation: None for 0, str for 1 (legacy-compatible), list[str] for 2+."""
+    if not professions:
+        return None
+    if len(professions) == 1:
+        return professions[0]
+    return list(professions)
+
+
+def format_professions(professions: str | Sequence[str] | None, lang: str = 'en') -> str:
+    """Render one or more canonical profession names in `lang` joined by ` + `."""
+    if not professions:
+        return ''
+    items = [professions] if isinstance(professions, str) else [str(p) for p in professions if str(p)]
+    return ' + '.join(local_profession(name, lang) for name in items)
 
 
 def normalize_place(raw: str | None) -> str | None:
