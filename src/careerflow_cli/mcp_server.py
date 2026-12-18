@@ -15,6 +15,7 @@ from typing import Any
 
 from careerflow_cli.analytics import _sum_new_recent
 from careerflow_cli.api import (
+    ELIGIBILITY_VALUES,
     VACANCY_LEVELS,
     VACANCY_SOURCES,
     WORK_FORMATS,
@@ -25,6 +26,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.charts import skill_label
 from careerflow_cli.export import (
+    filter_by_eligibility,
     format_vacancy_eligibility,
     format_vacancy_level,
     format_vacancy_place,
@@ -154,6 +156,7 @@ async def tool_search_vacancies(
     profession: str | None = None,
     city: str | None = None,
     work_format: str | None = None,
+    eligibility: str | None = None,
     level: str | None = None,
     query: str | None = None,
     salary_only: bool = False,
@@ -166,6 +169,7 @@ async def tool_search_vacancies(
     resolved_place = normalize_place(place) if place and place.strip() else None
     resolved_city = normalize_city(city)
     resolved_fmt = _normalize_optional_choice(work_format, WORK_FORMATS, 'work_format')
+    resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
     resolved_src = _normalize_optional_choice(source, VACANCY_SOURCES, 'source')
     clamped = max(1, min(int(limit), 50))
@@ -177,12 +181,13 @@ async def tool_search_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
+        eligibility=resolved_elig,
         q=clean_q,
         has_salary=True if salary_only else None,
         source=resolved_src,
         limit=clamped,
     )
-    items = list(data.get('items') or [])
+    items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
     with_salary = sum(1 for i in items if i.get('salary_min') or i.get('salary_max'))
     return {
         'total': int(data.get('total') or len(items)),
@@ -349,6 +354,7 @@ async def tool_match_skills_to_vacancies(
     place: str | None = None,
     city: str | None = None,
     work_format: str | None = None,
+    eligibility: str | None = None,
     level: str | None = None,
     missing_max: int | None = 1,
     limit: int = 20,
@@ -364,6 +370,7 @@ async def tool_match_skills_to_vacancies(
     resolved_place = normalize_place(place) if place and place.strip() else None
     resolved_city = normalize_city(city)
     resolved_fmt = _normalize_optional_choice(work_format, WORK_FORMATS, 'work_format')
+    resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
     clamped_limit = max(1, min(int(limit), 25))
     fetch_limit = min(max(clamped_limit * 3, 50), 100)
@@ -374,9 +381,10 @@ async def tool_match_skills_to_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
+        eligibility=resolved_elig,
         limit=fetch_limit,
     )
-    raw_items = list(data.get('items') or [])
+    raw_items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
     paired = [(item, compute_fit(item.get('skills'), clean_skills)) for item in raw_items]
     ready_count = sum(1 for _, fit in paired if fit.total > 0 and len(fit.missing) <= 1)
 
@@ -498,6 +506,7 @@ def create_mcp_server(
         profession: str | None = None,
         city: str | None = None,
         work_format: str | None = None,
+        eligibility: str | None = None,
         level: str | None = None,
         query: str | None = None,
         salary_only: bool = False,
@@ -511,6 +520,7 @@ def create_mcp_server(
                 profession=profession,
                 city=city,
                 work_format=work_format,
+                eligibility=eligibility,
                 level=level,
                 query=query,
                 salary_only=salary_only,
@@ -590,6 +600,7 @@ def create_mcp_server(
         place: str | None = None,
         city: str | None = None,
         work_format: str | None = None,
+        eligibility: str | None = None,
         level: str | None = None,
         missing_max: int | None = 1,
         limit: int = 20,
@@ -602,6 +613,7 @@ def create_mcp_server(
                 place=place,
                 city=city,
                 work_format=work_format,
+                eligibility=eligibility,
                 level=level,
                 missing_max=missing_max,
                 limit=limit,

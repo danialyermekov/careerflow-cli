@@ -27,7 +27,13 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import UserConfig
-from careerflow_cli.export import filter_since, parse_published_at, parse_since, since_to_published_after
+from careerflow_cli.export import (
+    filter_by_eligibility,
+    filter_since,
+    parse_published_at,
+    parse_since,
+    since_to_published_after,
+)
 from careerflow_cli.fit import apply_fit_and_filter, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import fmt_short_day, tr_cli
 from careerflow_cli.professions import local_profession, normalize_place, resolve_profession
@@ -533,17 +539,19 @@ async def run_companies(
     profession = resolve_profession(args.profession) if args.profession else None
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
 
+    eligibility = getattr(args, 'eligibility', None)
     data = await client.market_vacancies_all(
         profession=profession,
         place=place,
         level=args.level,
         city=getattr(args, 'city', None),
         work_format=getattr(args, 'work_format', None),
+        eligibility=eligibility,
         source=args.source,
         limit=limit,
         fresh=False,
     )
-    items = list(data.get('items') or [])
+    items = filter_by_eligibility(list(data.get('items') or []), eligibility)
     total = int(data.get('total', len(items)))
 
     buckets: dict[str, dict[str, Any]] = {}
@@ -715,6 +723,7 @@ async def run_digest(
             level=spec.get('level'),
             city=spec.get('city'),
             work_format=spec.get('work_format'),
+            eligibility=spec.get('eligibility'),
             published_after=pub_after,
             q=spec.get('query'),
             has_salary=True if spec.get('salary_only') else None,
@@ -722,7 +731,7 @@ async def run_digest(
             limit=int(spec.get('limit') or 50),
             fresh=False,
         )
-        items = list(data.get('items') or [])
+        items = filter_by_eligibility(list(data.get('items') or []), spec.get('eligibility'))
         if spec.get('since'):
             with contextlib.suppress(ValueError):
                 items = filter_since(items, parse_since(str(spec['since'])), now=ref_now)

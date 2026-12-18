@@ -50,6 +50,27 @@ def format_vacancy_eligibility(item: dict[str, Any], lang: str = 'en') -> str:
     return _ELIGIBILITY_LABELS.get(lang, _ELIGIBILITY_LABELS['en']).get(key, raw.strip())
 
 
+def _infer_eligibility(item: dict[str, Any]) -> str:
+    raw = item.get('eligibility')
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip().lower()
+    if item.get('location_country') == 'KZ':
+        return 'kz'
+    if item.get('is_remote') and item.get('worldwide'):
+        return 'worldwide'
+    if item.get('is_remote'):
+        return 'kz_listed'
+    return ''
+
+
+def filter_by_eligibility(items: list[dict[str, Any]], eligibility: str | None) -> list[dict[str, Any]]:
+    """Keep postings matching `eligibility` (`kz`, `worldwide`, `kz_listed`), with fallback for older servers."""
+    if not eligibility or not str(eligibility).strip():
+        return list(items)
+    target = str(eligibility).strip().lower()
+    return [item for item in items if _infer_eligibility(item) == target]
+
+
 def format_work_format(fmt: str | None, lang: str = 'en') -> str:
     if not fmt:
         return ''

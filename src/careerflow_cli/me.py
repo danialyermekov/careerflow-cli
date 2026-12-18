@@ -21,6 +21,7 @@ from careerflow_cli.api import (
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig
 from careerflow_cli.export import (
+    filter_by_eligibility,
     filter_since,
     format_vacancy_age,
     format_vacancy_eligibility,
@@ -104,6 +105,7 @@ def _build_scope_label(
     place: str | None,
     city: str | None,
     work_format: str | None,
+    eligibility: str | None,
     level: str | None,
     lang: str,
 ) -> str:
@@ -116,6 +118,8 @@ def _build_scope_label(
         parts.append(city_label(city, lang))
     if work_format:
         parts.append(format_work_format(work_format, lang))
+    if eligibility:
+        parts.append(format_vacancy_eligibility({'eligibility': eligibility}, lang))
     if level:
         parts.append(level)
     return ' · '.join(parts)
@@ -195,6 +199,7 @@ async def run_me(
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     city = normalize_city(getattr(args, 'city', None))
     work_format = getattr(args, 'work_format', None)
+    eligibility = getattr(args, 'eligibility', None)
     level = getattr(args, 'level', None)
 
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
@@ -209,6 +214,7 @@ async def run_me(
         level=level,
         city=city,
         work_format=work_format,
+        eligibility=eligibility,
         limit=limit,
         fresh=False,
     )
@@ -218,13 +224,17 @@ async def run_me(
         level=level,
         city=city,
         work_format=work_format,
+        eligibility=eligibility,
         published_after=cutoff_iso,
         limit=min(limit, 100),
         fresh=False,
     )
 
-    current_raw = list(current_data.get('items') or [])
-    recent_raw = filter_since(list(recent_data.get('items') or []), window, now=ref_now)
+    current_raw = filter_by_eligibility(list(current_data.get('items') or []), eligibility)
+    recent_raw = filter_by_eligibility(
+        filter_since(list(recent_data.get('items') or []), window, now=ref_now),
+        eligibility,
+    )
     total_open = int(current_data.get('total') or len(current_raw))
     all_items = _merge_dedup(current_raw, recent_raw)
 
@@ -264,6 +274,7 @@ async def run_me(
             'place': place,
             'city': city,
             'work_format': work_format,
+            'eligibility': eligibility,
             'level': level,
         },
         'scanned': len(all_items),
@@ -295,6 +306,7 @@ async def run_me(
         place=place,
         city=city,
         work_format=work_format,
+        eligibility=eligibility,
         level=level,
         lang=lang,
     )
