@@ -46,6 +46,7 @@ from careerflow_cli.fit import (
     top_missing_skills,
 )
 from careerflow_cli.i18n import fmt_short_day, format_api_error, tr_cli
+from careerflow_cli.notify import send_notification
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
@@ -70,8 +71,30 @@ from careerflow_cli.professions import (
     profession_slug,
     resolve_profession,
 )
+from careerflow_cli.searches import (
+    MIN_WATCH_SECONDS,
+    load_searches,
+    load_seen,
+    remove_search,
+    save_search,
+    update_seen,
+    vacancy_id,
+)
 from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
 from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
+
+
+def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
+    parser.add_argument('--profession', default=None, help='profession name or alias')
+    parser.add_argument('--place', default=None, help='kz (or country) | remote')
+    parser.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
+    parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
+    parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
+    parser.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
+    parser.add_argument('--fit', action='store_true', help='sort vacancies by skill match')
+    parser.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
+    parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -105,24 +128,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
-    p_vac.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
-    p_vac.add_argument('--profession', default=None, help='profession name or alias')
-    p_vac.add_argument('--place', default=None, help='kz (or country) | remote')
-    p_vac.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
-    p_vac.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
-    p_vac.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
-    p_vac.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
-    p_vac.add_argument('--fit', action='store_true', help='sort vacancies by skill match')
-    p_vac.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
-    p_vac.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
+    _add_vacancy_filter_args(p_vac)
     p_vac.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
     p_vac.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
-    p_vac.add_argument('--watch', type=int, default=0, metavar='SEC', help='poll every SEC seconds (min 60s) and print newly seen vacancies')
     p_vac.add_argument('--json', action='store_true', dest='as_json')
 
     p_open = sub.add_parser('open', help='open the N-th vacancy from the last listing in your browser')
     p_open.add_argument('index', type=int, help='1-based vacancy number from the last listing')
     p_open.add_argument('--print-url', action='store_true', help='print the URL instead of opening a browser')
+
+    p_search = sub.add_parser('search', help='manage saved vacancy searches (save, list, rm)')
+    search_sub = p_search.add_subparsers(dest='search_action')
+    p_search_save = search_sub.add_parser('save', help='save a named vacancy search')
+    p_search_save.add_argument('name', help='search name (e.g. da-kz, go-hh)')
+    _add_vacancy_filter_args(p_search_save)
+    p_search_list = search_sub.add_parser('list', help='list saved vacancy searches')
+    p_search_list.add_argument('--json', action='store_true', dest='as_json')
+    p_search_rm = search_sub.add_parser('rm', help='remove a saved search and its seen history')
+    p_search_rm.add_argument('name', help='saved search name to remove')
+
+    p_new = sub.add_parser('new', help='show newly appeared vacancies for a saved search (or all saved searches)')
+    p_new.add_argument('name', nargs='?', default=None, help='saved search name (omit to check all saved searches)')
+    p_new.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
+    p_new.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_new.add_argument('--json', action='store_true', dest='as_json')
+    p_new.add_argument('--watch', type=int, default=0, metavar='SEC', help=f'poll saved searches every SEC seconds (min {MIN_WATCH_SECONDS}s)')
+    p_new.add_argument('--notify', action='store_true', help='send OS desktop notification when new vacancies appear')
 
     p_match = sub.add_parser('match', help='rank IT professions by your comma-separated skills')
     p_match.add_argument('skills', nargs='?', default=None, help='comma-separated skills, e.g. "python, sql, docker" (omit with --from-profile)')
@@ -251,6 +282,187 @@ def _fit_style(fit: VacancyFit) -> str:
     return TEXT_MUTED
 
 
+def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
+    parts: list[str] = []
+    if spec.get('profession'):
+        parts.append(local_profession(str(spec['profession']), lang))
+    if spec.get('query'):
+        parts.append(f'q="{spec["query"]}"')
+    if spec.get('place'):
+        parts.append('KZ' if spec['place'] == 'country' else str(spec['place']))
+    if spec.get('level'):
+        parts.append(str(spec['level']))
+    if spec.get('source'):
+        parts.append(source_name(str(spec['source'])))
+    if spec.get('salary_only'):
+        parts.append('salary')
+    if spec.get('fit'):
+        parts.append('fit')
+    if spec.get('missing_max') is not None:
+        parts.append(f'missing<={spec["missing_max"]}')
+    if spec.get('limit') and spec['limit'] != 15:
+        parts.append(f'limit={spec["limit"]}')
+    return ' · '.join(parts) or '(all)'
+
+
+async def _fetch_for_search_spec(
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    spec: dict[str, Any],
+    *,
+    fresh: bool = True,
+) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
+    data = await client.market_vacancies_all(
+        profession=spec.get('profession'),
+        place=spec.get('place'),
+        level=spec.get('level'),
+        q=spec.get('query'),
+        has_salary=True if spec.get('salary_only') else None,
+        source=spec.get('source'),
+        limit=int(spec.get('limit') or 50),
+        fresh=fresh,
+    )
+    raw_items = list(data.get('items') or [])
+    total_count = int(data.get('total', 0))
+    user_skills = await resolve_user_skills(spec.get('skills'), client, cfg)
+    if user_skills:
+        paired = apply_fit_and_filter(
+            raw_items,
+            user_skills,
+            sort_by_fit=bool(spec.get('fit')),
+            missing_max=spec.get('missing_max'),
+        )
+        return [p[0] for p in paired], total_count, [p[1] for p in paired]
+    return raw_items, total_count, None
+
+
+async def run_new_searches(
+    args: argparse.Namespace,
+    console: Console,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+    lang: str,
+    *,
+    poll_sleep: Any = asyncio.sleep,
+    max_watch_cycles: int | None = None,
+) -> int:
+    cli = tr_cli(lang)
+    all_searches = load_searches()
+    if args.name:
+        if args.name not in all_searches:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['search_not_found'].format(name=args.name))
+            return 2
+        targets = [(args.name, all_searches[args.name])]
+    else:
+        if not all_searches:
+            console.print(f"[{TEXT_MUTED}]{cli['search_empty']}[/]")
+            return 0
+        targets = list(all_searches.items())
+
+    async def check_once() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Run all target searches once; returns (per_search_reports, all_new_items)."""
+        reports: list[dict[str, Any]] = []
+        all_new: list[dict[str, Any]] = []
+        for s_name, spec in targets:
+            items, total, fits = await _fetch_for_search_spec(client, cfg, spec, fresh=True)
+            seen = set(load_seen(s_name))
+            new_items: list[dict[str, Any]] = []
+            new_fits: list[VacancyFit] | None = [] if fits is not None else None
+            fetched_ids: list[str] = []
+            for idx, item in enumerate(items):
+                vid = vacancy_id(item)
+                fetched_ids.append(vid)
+                if vid and vid not in seen:
+                    new_items.append(item)
+                    if new_fits is not None and fits is not None:
+                        new_fits.append(fits[idx])
+            update_seen(s_name, fetched_ids)
+            all_new.extend(new_items)
+            reports.append({'name': s_name, 'total': total, 'items': new_items, 'fits': new_fits})
+        if all_new:
+            save_last_vacancies(all_new)
+        return reports, all_new
+
+    def notify_reports(reports: list[dict[str, Any]]) -> None:
+        if not getattr(args, 'notify', False):
+            return
+        for rep in reports:
+            new_items = rep['items']
+            if not new_items:
+                continue
+            title = cli['new_notify_title'].format(count=len(new_items), name=rep['name'])
+            preview = ', '.join(str(i.get('title') or '') for i in new_items[:2])
+            if len(new_items) > 2:
+                preview += f' (+{len(new_items) - 2})'
+            send_notification(title, preview)
+
+    reports, all_new = await check_once()
+    notify_reports(reports)
+
+    if args.as_json:
+        out_json = [
+            {
+                'name': rep['name'],
+                'new_count': len(rep['items']),
+                'items': (
+                    [
+                        {**item, 'fit': {'matched': f.matched, 'total': f.total, 'missing': list(f.missing)}}
+                        for item, f in zip(rep['items'], rep['fits'], strict=True)
+                    ]
+                    if rep['fits'] is not None
+                    else rep['items']
+                ),
+            }
+            for rep in reports
+        ]
+        print(json.dumps(out_json[0] if args.name else out_json, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.as_csv:
+        _print_vacancies_csv(all_new)
+        return 0
+
+    def render_reports(rep_list: list[dict[str, Any]], *, quiet_empty: bool = False) -> None:
+        offset = 0
+        for rep in rep_list:
+            new_items = rep['items']
+            if not new_items:
+                if not quiet_empty:
+                    console.print(f"[{TEXT_MUTED}]{cli['new_none'].format(name=rep['name'])}[/]")
+                continue
+            console.print(f"[bold #16A34A]{cli['new_header'].format(name=rep['name'], count=len(new_items))}[/]")
+            _print_vacancies_table(
+                console,
+                new_items,
+                len(new_items),
+                show_urls=args.urls,
+                lang=lang,
+                fits=rep['fits'],
+                start_index=offset + 1,
+            )
+            offset += len(new_items)
+
+    render_reports(reports)
+
+    watch_sec = int(getattr(args, 'watch', 0) or 0)
+    if watch_sec > 0:
+        if watch_sec < MIN_WATCH_SECONDS:
+            console.print(f"[{TEXT_MUTED}]{cli['watch_min_hint'].format(sec=MIN_WATCH_SECONDS)}[/]")
+            watch_sec = MIN_WATCH_SECONDS
+        console.print(f"[{TEXT_MUTED}]{cli['new_watching'].format(sec=watch_sec)}[/]")
+        cycles = 0
+        try:
+            while max_watch_cycles is None or cycles < max_watch_cycles:
+                await poll_sleep(watch_sec)
+                cycles += 1
+                next_reports, _ = await check_once()
+                render_reports(next_reports, quiet_empty=True)
+                notify_reports(next_reports)
+        except KeyboardInterrupt:
+            return 0
+    return 0
+
+
 def _print_vacancies_table(
     console: Console,
     items: list[dict[str, Any]],
@@ -259,6 +471,7 @@ def _print_vacancies_table(
     *,
     lang: str = 'en',
     fits: list[VacancyFit] | None = None,
+    start_index: int = 1,
 ) -> None:
     cli = tr_cli(lang)
     tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
@@ -277,7 +490,7 @@ def _print_vacancies_table(
         title_str = str(item.get('title') or '')
         url = str(item.get('url') or '')
         title_cell = Text(title_str, style=f'link {url}') if (url and not show_urls) else Text(title_str)
-        row: list[Any] = [str(idx + 1), title_cell, str(item.get('company') or '—'), place]
+        row: list[Any] = [str(idx + start_index), title_cell, str(item.get('company') or '—'), place]
         if fits is not None:
             fit = fits[idx]
             missing_str = ', '.join(skill_label(s) for s in fit.missing[:4])
@@ -513,6 +726,68 @@ async def _run_subcommand(
         )
         return 0
 
+    if args.command == 'search':
+        cli = tr_cli(lang)
+        action = getattr(args, 'search_action', None) or 'list'
+        if action == 'save':
+            if args.limit < 1 or args.limit > MAX_VACANCIES_LIMIT:
+                console.print(
+                    f"[bold #EF4444]{cli['error']}:[/] "
+                    + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
+                )
+                return 2
+            if args.missing_max is not None and args.missing_max < 0:
+                console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
+                return 2
+            profession = resolve_profession(args.profession) if args.profession else None
+            place = normalize_place(args.place) if args.place else None
+            spec = {
+                'profession': profession,
+                'place': place,
+                'level': args.level,
+                'query': args.query.strip()[:100] if args.query and args.query.strip() else None,
+                'source': args.source,
+                'salary_only': bool(args.salary_only),
+                'skills': args.skills,
+                'fit': bool(args.fit),
+                'missing_max': args.missing_max,
+                'limit': args.limit,
+            }
+            saved = save_search(args.name, spec)
+            console.print(
+                f"[bold #16A34A]{cli['search_saved']}[/] [bold #FAFAFA]{args.name}[/] · "
+                f'{_format_search_filters(saved, lang)}'
+            )
+            return 0
+        if action == 'rm':
+            if not remove_search(args.name):
+                console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['search_not_found'].format(name=args.name))
+                return 2
+            console.print(f"[bold #16A34A]{cli['search_removed']}[/] [bold #FAFAFA]{args.name}[/].")
+            return 0
+        all_searches = load_searches()
+        if getattr(args, 'as_json', False):
+            out = {
+                name: {**spec, 'seen_count': len(load_seen(name))}
+                for name, spec in all_searches.items()
+            }
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0
+        if not all_searches:
+            console.print(f"[{TEXT_MUTED}]{cli['search_empty']}[/]")
+            return 0
+        tbl = Table(title=cli['search_title'], border_style='#27272A', header_style='bold #A1A1AA')
+        tbl.add_column(cli['search_col_name'], style='bold #FAFAFA')
+        tbl.add_column(cli['search_col_filters'])
+        tbl.add_column(cli['search_col_seen'], justify='right', style=TEXT_MUTED)
+        for s_name, spec in all_searches.items():
+            tbl.add_row(s_name, _format_search_filters(spec, lang), str(len(load_seen(s_name))))
+        console.print(tbl)
+        return 0
+
+    if args.command == 'new':
+        return await run_new_searches(args, console, client, cfg, lang)
+
     if args.command == 'vacancies':
         cli = tr_cli(lang)
         if args.limit < 1 or args.limit > MAX_VACANCIES_LIMIT:
@@ -573,23 +848,6 @@ async def _run_subcommand(
             _print_vacancies_csv(items, fits=fits)
             return 0
         _print_vacancies_table(console, items, total, show_urls=args.urls, lang=lang, fits=fits)
-        if args.watch and args.watch > 0:
-            interval = max(60, args.watch)
-            seen = {str(item.get('url') or item.get('source_id')) for item in items}
-            console.print(f'[{TEXT_MUTED}]Watching every {interval}s for new vacancies (Ctrl+C to stop)...[/]')
-            try:
-                while True:
-                    await asyncio.sleep(interval)
-                    latest, _, _ = await fetch_filtered(fresh=True)
-                    fresh_items = [i for i in latest if str(i.get('url') or i.get('source_id')) not in seen]
-                    for item in fresh_items:
-                        seen.add(str(item.get('url') or item.get('source_id')))
-                        console.print(
-                            f"[bold #16A34A]NEW[/] [link={item.get('url', '')}]{item.get('title', '')}[/] · "
-                            f"{item.get('company') or '—'} ({source_name(item.get('source'))})"
-                        )
-            except KeyboardInterrupt:
-                return 0
         return 0
 
     if args.command == 'login':
