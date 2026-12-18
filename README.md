@@ -22,6 +22,14 @@
 
 ## Install
 
+### Try instantly without installing (`uvx`)
+
+```bash
+uvx --from careerflow-cli careerflow
+```
+
+Runs the latest dashboard in an isolated ephemeral environment — zero permanent install needed.
+
 ### Recommended: `uv` (no pre-installed Python needed)
 
 Install `uv` first if you do not have it yet:
@@ -44,8 +52,6 @@ uv tool install careerflow-cli
 uv tool update-shell             # ensures ~/.local/bin is on PATH; reopen your terminal if needed
 careerflow
 ```
-
-Try it without installing: `uvx --from careerflow-cli careerflow`.
 
 ### Windows (Scoop)
 

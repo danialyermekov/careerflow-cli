@@ -1,0 +1,26 @@
+# Created according to WinGet manifest schema v1.6.0
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+#
+# NOTE: microsoft/winget-pkgs requires a standalone Windows archive (.zip with careerflow.exe)
+# or installer (.exe / .msi) — bare Python .whl files are not accepted by WinGet.
+# Before submitting a PR to microsoft/winget-pkgs:
+#   1. Attach a standalone Windows portable archive `careerflow-0.4.2-windows-x64.zip`
+#      (containing `careerflow.exe`) to the GitHub Release v0.4.2 (or v0.5.0).
+#   2. Replace InstallerSha256 below with the actual uppercase SHA-256 of that zip asset.
+
+PackageIdentifier: DanialYermekov.CareerFlowCLI
+PackageVersion: 0.4.2
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: careerflow.exe
+    PortableCommandAlias: careerflow
+UpgradeBehavior: install
+Commands:
+  - careerflow
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/danialyermekov/careerflow-cli/releases/download/v0.4.2/careerflow-0.4.2-windows-x64.zip
+    InstallerSha256: REPLACE_WITH_SHA256_OF_WINDOWS_PORTABLE_ZIP
+ManifestType: installer
+ManifestVersion: 1.6.0
