@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif?v=2" width="960" alt="CareerFlow CLI: terminal commands and interactive TUI dashboard for market trends, junior roles, vacancies and skill match">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif?v=3" width="960" alt="CareerFlow CLI: terminal commands and interactive TUI dashboard for market trends, junior roles, vacancies and ordered learning plan">
 </p>
 
 ## Install
@@ -95,10 +95,27 @@ Needs a terminal of at least 100 × 30. Works on Linux, macOS and Windows Termin
 | **1 Market** | open vacancies today, the daily trend, top skills, sources and salaries, filterable by profession, place and level |
 | **2 Juniors** | roles open to people without experience, where entry is easier, junior skills, salaries and employers |
 | **3 Vacancies** | every open posting with salary, skills and a link to the original; add one to your tracker with `a` |
-| **4 Match** | type your skills and see the 20 professions ranked by fit, the missing skills and free courses for each |
+| **4 Match** | type your skills and see the 20 professions ranked by fit with an ordered learning plan (next step, free course, `+N vacancies`, hours and ready-vacancies summary); press `d` to mark a step done when signed in |
 | **5 Applications** | your tracked applications and their status (after `careerflow login`) |
 
 The numbers are the same as on careerflow.live: postings open to candidates in Kazakhstan, on-site or remote, from hh.kz, freehire.me, Himalayas and Remote OK.
+
+## Learning plan
+
+Both the **4 Match** tab in the TUI and `careerflow roadmap` in the CLI show the same ordered learning plan as careerflow.live:
+
+- **Ordered steps** ranked by impact (`+N vacancies` or vacancy share), approximate study hours, and a ready-vacancies summary (`now X of N → Y after plan`).
+- **Next step** with its first free course (paid courses are skipped); press `o` in the TUI to open it.
+- **Progress tracking** when signed in: press `d` (`D` to undo) in the TUI or pass `--done <skill>` / `--undone <skill>` in the CLI to save progress and see how many more vacancies open up.
+- **Pace & reminders:** set weekly hours (`--pace 3|5|10`, `0` clears) to calculate target dates per step, and `--remind` / `--no-remind` for the Monday Telegram reminder.
+
+```bash
+careerflow match "python, sql, excel" --save
+careerflow roadmap                      # ordered plan: next step, free course, hours, +N vacancies
+careerflow roadmap --done "power bi"    # mark a step done and see updated ready-vacancies count
+careerflow roadmap --pace 5 --remind    # target dates at 5 h/week + Monday Telegram reminder
+careerflow --lang ru roadmap            # en, ru, or kk output (also via `careerflow config --lang ru`)
+```
 
 ## Commands
 
@@ -125,6 +142,7 @@ With an account (sign in once in the browser, no password in the terminal):
 careerflow login                        # device code: confirm it on careerflow.live/cli
 careerflow whoami
 careerflow applications
+careerflow --lang ru applications       # personal commands follow --lang or config.toml (en, ru, kk)
 careerflow applications update <id> --status interview --note "HR call"
 careerflow apply "https://hh.kz/vacancy/..."
 careerflow history
@@ -139,7 +157,7 @@ careerflow logout
 
 Profession names match in English, Russian and Kazakh, by slug or by short alias: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `fe`, `be`, `fs`, `devops`, `sec`, `sysadmin`, `1c`. `--place` takes `kz` or `remote`.
 
-Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL` for a local server.
+Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), `--api-url URL` for a local server. Set `CAREERFLOW_NO_UPDATE_CHECK=1` to disable the daily PyPI version check (automatically skipped when output is not a TTY).
 
 ## Keys
 
@@ -153,6 +171,7 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 | `p` | profession picker (Vacancies) |
 | `v` | vacancies for the selected profession |
 | `a` | add the vacancy to your applications |
+| `d` / `D` | mark next learning-plan step done / undo (Match, signed in) |
 | `o` | open the posting, profession page or course in the browser |
 | `e` | juniors only / plus 1–3 years (Juniors) |
 | `t` | open the Telegram bot (Juniors) |
@@ -164,7 +183,7 @@ Global flags: `--lang en|ru|kk`, `--no-splash`, `--no-color` (or `NO_COLOR=1`), 
 
 ## Privacy
 
-- Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills.
+- Settings live in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows): language, default place, API URL and saved skills. The daily PyPI update check caches the latest release version in `update_check.json` in the same folder.
 - The sign-in token is kept in the OS keyring, with an owner-only `credentials.json` fallback. `careerflow logout` revokes it on the server.
 - AI keys are read from the environment only and never written to disk.
 - Without signing in, the CLI only reads public market data.
