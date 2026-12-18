@@ -14,6 +14,11 @@ from careerflow_cli.i18n import fmt_app_status, tr_cli
 from careerflow_cli.searches import vacancy_id
 
 _SINCE_RE = re.compile(r'^\s*(\d+)\s*([hdwHDW])\s*$')
+_MIN_SALARY_RE = re.compile(
+    r'^\s*([$€])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге)?\s*$',
+    re.IGNORECASE,
+)
+_CURRENCY_TO_KZT = {'KZT': 1.0, 'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}
 _MD_LINK_RE = re.compile(r'\]\((https?://[^)\s]+)\)')
 
 EXPORT_FORMATS = ('csv', 'json', 'jsonl', 'md')
@@ -160,8 +165,86 @@ def salary_sort_key(item: dict[str, Any]) -> float:
     if period in {'annual', 'year', 'yearly'}:
         mid /= 12.0
     currency = str(item.get('salary_currency') or '').upper()
-    mult = {'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}.get(currency, 1.0)
+    mult = _CURRENCY_TO_KZT.get(currency, 1.0)
     return float(mid) * mult
+
+
+def parse_min_salary(raw: str) -> float:
+    """Parse a human-friendly monthly salary threshold (e.g. `500k`, `1.2m`, `$3k`, `2500eur`) into KZT."""
+    cleaned = re.sub(r'[\s_]+', '', str(raw or ''))
+    match = _MIN_SALARY_RE.match(cleaned)
+    if not match:
+        raise ValueError(
+            f'Invalid --min-salary "{raw}". Use e.g. 500k, 1.2m, 600000, $3k, 3000usd, or 2500eur.'
+        )
+    prefix, num_raw, suffix, cur_raw = match.groups()
+    amount = float(num_raw.replace(',', '.'))
+    if suffix:
+        amount *= 1_000_000.0 if suffix.lower() == 'm' else 1_000.0
+    if amount <= 0:
+        raise ValueError(f'Invalid --min-salary "{raw}". Threshold must be positive.')
+
+    cur = 'KZT'
+    if prefix == '$':
+        cur = 'USD'
+    elif prefix == '€':
+        cur = 'EUR'
+    elif cur_raw:
+        low = cur_raw.lower()
+        cur = 'KZT' if low in {'kzt', 'тг', 'тенге'} else low.upper()
+    return amount * _CURRENCY_TO_KZT.get(cur, 1.0)
+
+
+def _vacancy_monthly_upper_kzt(item: dict[str, Any]) -> float | None:
+    lo_raw = item.get('salary_min')
+    hi_raw = item.get('salary_max')
+    lo = float(lo_raw) if isinstance(lo_raw, (int, float)) and lo_raw > 0 else None
+    hi = float(hi_raw) if isinstance(hi_raw, (int, float)) and hi_raw > 0 else None
+    upper = hi if hi is not None else lo
+    if upper is None:
+        return None
+    period = str(item.get('salary_period') or '').strip().lower()
+    if period in {'annual', 'year', 'yearly'}:
+        upper /= 12.0
+    currency = str(item.get('salary_currency') or '').strip().upper() or 'KZT'
+    return upper * _CURRENCY_TO_KZT.get(currency, 1.0)
+
+
+def filter_min_salary(items: list[dict[str, Any]], threshold_kzt: float) -> list[dict[str, Any]]:
+    """Keep postings whose stated monthly salary upper bound meets `threshold_kzt`."""
+    out: list[dict[str, Any]] = []
+    for item in items:
+        val = _vacancy_monthly_upper_kzt(item)
+        if val is not None and val >= threshold_kzt:
+            out.append(item)
+    return out
+
+
+def parse_exclude_terms(raw: str | None) -> list[str]:
+    """Parse comma/semicolon-separated case-insensitive exclusion terms."""
+    if not raw:
+        return []
+    seen: set[str] = set()
+    terms: list[str] = []
+    for part in str(raw).replace(';', ',').split(','):
+        clean = part.strip().lower()
+        if clean and clean not in seen:
+            seen.add(clean)
+            terms.append(clean)
+    return terms
+
+
+def filter_exclude(items: list[dict[str, Any]], terms: list[str]) -> list[dict[str, Any]]:
+    """Drop postings matching any term in title, company, or detected skills."""
+    if not terms:
+        return list(items)
+    out: list[dict[str, Any]] = []
+    for item in items:
+        skills_text = ' '.join(str(s) for s in (item.get('skills') or []))
+        haystack = f"{item.get('title') or ''} {item.get('company') or ''} {skills_text}".lower()
+        if not any(term in haystack for term in terms):
+            out.append(item)
+    return out
 
 
 def parse_published_at(raw: str | None) -> datetime | None:
