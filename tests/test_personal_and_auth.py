@@ -584,6 +584,7 @@ def test_roadmap_follows_the_learning_path_and_saves_only_the_settings_asked(
     from careerflow_cli.personal import order_steps, step_dates
 
     monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('COLUMNS', '200')  # one line per row on every runner
     session = SAMPLE_REC_SESSION['id']
     roadmap = {'analytics': {'tableau': {'courses': [
         {'title': 'Paid Tableau', 'price_type': 'paid', 'course_url': 'https://example.com/paid'},
@@ -625,7 +626,7 @@ def test_roadmap_follows_the_learning_path_and_saves_only_the_settings_asked(
     out = capsys.readouterr().out
     assert saved == []  # only viewing saves nothing
     assert out.index('Power BI') < out.index('Tableau') < out.index('Python')
-    assert 'NEXT STEP' in out and '+8 vacancies' in out and 'You could apply to 20 of 70' in out and '70 h of study' in ' '.join(out.split())
+    assert 'NEXT STEP' in out and '+8 vacancies' in out and 'You could apply to 20 of 70' in out and '70 h of study' in out
 
     assert main(['roadmap', '--done', 'power bi'], client=client()) == 0
     out = capsys.readouterr().out
