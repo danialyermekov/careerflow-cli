@@ -18,7 +18,7 @@ def test_collect_command_catalog_covers_all_commands_and_flags() -> None:
     vac_flags = {f for opt in by_name['vacancies']['flags'] for f in opt['flags']}
     assert {'--city', '--format', '--eligibility', '--min-salary', '--exclude', '--fit'}.issubset(vac_flags)
     assert 'apps' in by_name['applications']['aliases']
-    assert [s['name'] for s in by_name['search']['subcommands']] == ['save', 'list', 'rm']
+    assert [s['name'] for s in by_name['search']['subcommands']] == ['save', 'list', 'run', 'rm']
 
 
 def test_cli_commands_overview_detail_json_and_unknown(

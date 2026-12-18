@@ -185,3 +185,17 @@ def test_completions_include_last_and_search_run() -> None:
         assert 'last' in script
         assert 'run' in script
         assert 'show' in script
+
+
+def test_last_cache_keeps_place_level_and_salary(tmp_path):
+    from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
+
+    path = tmp_path / 'last_vacancies.json'
+    save_last_vacancies([{
+        'title': 'BI analyst', 'company': 'Neocode', 'url': 'https://hh.kz/vacancy/1', 'source': 'hh', 'source_id': '1',
+        'seniority': 'Mid-level', 'location_country': 'KZ', 'location_city': 'almaty', 'work_format': 'office',
+        'is_remote': False, 'eligibility': 'kz', 'salary_min': 500000, 'salary_currency': 'KZT', 'salary_period': 'month',
+    }], path=path)
+    cached = load_last_vacancies(path=path)[0]
+    assert (cached['location_city'], cached['work_format'], cached['is_remote'], cached['seniority']) == ('almaty', 'office', False, 'Mid-level')
+    assert (cached['eligibility'], cached['salary_min'], cached['salary_currency']) == ('kz', 500000, 'KZT')
