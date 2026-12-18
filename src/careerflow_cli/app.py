@@ -17,7 +17,7 @@ from textual.timer import Timer
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Static
 
 from careerflow_cli import __version__
-from careerflow_cli.api import ApiError, CareerFlowClient, source_name
+from careerflow_cli.api import VACANCY_SOURCES, ApiError, CareerFlowClient, source_name
 from careerflow_cli.art import render_splash_logo
 from careerflow_cli.auth_store import clear_token, save_token
 from careerflow_cli.charts import (
@@ -358,6 +358,7 @@ class CareerFlowApp(App[None]):
         Binding('slash', 'focus_search', 'Search'),
         Binding('o', 'open_selected', 'Open URL'),
         Binding('p', 'pick_profession', 'Role'),
+        Binding('s', 'cycle_source', 'Source'),
         Binding('v', 'view_vacancies', 'Vacancies'),
         Binding('a', 'track_vacancy', 'Track'),
         Binding('d', 'mark_step_done', 'Done'),
@@ -419,8 +420,10 @@ class CareerFlowApp(App[None]):
         self._vac_place: str = self._config.default_place
         self._vac_level: str = ''
         self._vac_salary_only: bool = False
+        self._vac_source: str = ''
         self._vac_sort: str = 'date'
         self._vac_query: str = ''
+        self._vac_search_debounce: Timer | None = None
         self._vac_items: list[dict[str, Any]] = []
         self._vac_total: int = 0
         self._vac_selected: dict[str, Any] | None = None
@@ -461,7 +464,7 @@ class CareerFlowApp(App[None]):
             except (NoMatches, IndexError):
                 return False
             return pane == 'pane-vacancies'
-        if action == 'pick_profession':
+        if action in {'pick_profession', 'cycle_source'}:
             try:
                 pane = self._base().query_one('#switcher', ContentSwitcher).current
             except (NoMatches, IndexError):
@@ -564,6 +567,7 @@ class CareerFlowApp(App[None]):
                     yield Button('Remote', id='vf-place-remote', classes='pill')
                     yield Button('Junior', id='vf-level-junior', classes='pill')
                     yield Button('With salary', id='vf-salary-only', classes='pill')
+                    yield Button('Source: All (s)', id='vf-source-btn', classes='pill pill-muted')
                     yield Button('Sort: Date', id='vf-sort-btn', classes='pill pill-muted')
                 with Horizontal(classes='split-h'):
                     with Vertical(id='vac-list-zone', classes='zone col-vac-list') as vlist_zone:
@@ -770,6 +774,7 @@ class CareerFlowApp(App[None]):
             if suffix != 'all':
                 self.query_one(f'#ast-{suffix}', Button).label = str(strings[key])
         self._update_vac_prof_pill()
+        self._update_vac_source_pill()
         self._update_vac_sort_pill()
         self._render_update_banner()
 
@@ -935,6 +940,18 @@ class CareerFlowApp(App[None]):
         if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
             return
         self._open_profession_picker()
+
+    def action_cycle_source(self) -> None:
+        if isinstance(self.focused, Input):
+            return
+        if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
+            return
+        choices = ('', *VACANCY_SOURCES)
+        idx = (choices.index(self._vac_source) + 1) % len(choices)
+        self._vac_source = choices[idx]
+        self._update_vac_source_pill()
+        self._active_table().focus()
+        self._load_vacancies(reset=True)
 
     def _open_profession_picker(self) -> None:
         def _apply_choice(choice: str | None) -> None:
@@ -1393,12 +1410,32 @@ class CareerFlowApp(App[None]):
             btn.add_class('-hidden')
         btn.refresh(layout=True)
 
+    def _update_vac_source_pill(self) -> None:
+        strings = tr(self._lang)
+        btn = self.query_one('#vf-source-btn', Button)
+        if self._vac_source:
+            btn.label = str(strings['source_btn']).format(src=source_name(self._vac_source))
+            btn.add_class('-selected')
+        else:
+            btn.label = str(strings['source_all'])
+            btn.remove_class('-selected')
+        btn.refresh(layout=True)
+
     def _update_vac_sort_pill(self) -> None:
         strings = tr(self._lang)
         key = {'date': 'sort_date', 'salary': 'sort_salary', 'match': 'sort_match'}[self._vac_sort]
         btn = self.query_one('#vf-sort-btn', Button)
         btn.label = str(strings[key])
         btn.refresh(layout=True)
+
+    def _schedule_vac_search(self, *, immediate: bool = False) -> None:
+        if self._vac_search_debounce is not None:
+            self._vac_search_debounce.stop()
+            self._vac_search_debounce = None
+        if immediate:
+            self._load_vacancies(reset=True)
+        else:
+            self._vac_search_debounce = self.set_timer(0.3, lambda: self._load_vacancies(reset=True))
 
     @work(exclusive=True, group='vacancies')
     async def _load_vacancies(self, *, reset: bool = False, fresh: bool = False) -> None:
@@ -1408,6 +1445,9 @@ class CareerFlowApp(App[None]):
                 profession=self._vac_profession,
                 place=self._vac_place or None,
                 level=self._vac_level or None,
+                q=self._vac_query or None,
+                has_salary=True if self._vac_salary_only else None,
+                source=self._vac_source or None,
                 offset=offset,
                 limit=25,
                 fresh=fresh,
@@ -1429,17 +1469,7 @@ class CareerFlowApp(App[None]):
     def _render_vacancies_table(self) -> None:
         table = self.query_one('#vac-table', DataTable)
         table.clear()
-        needle = self._vac_query.strip().lower()
-        indexed: list[tuple[int, dict[str, Any]]] = []
-        for idx, item in enumerate(self._vac_items):
-            if self._vac_salary_only and not (item.get('salary_min') or item.get('salary_max')):
-                continue
-            hay = ' '.join(
-                [str(item.get('title') or ''), str(item.get('company') or ''), ' '.join(item.get('skills') or [])]
-            ).lower()
-            if needle and needle not in hay:
-                continue
-            indexed.append((idx, item))
+        indexed: list[tuple[int, dict[str, Any]]] = list(enumerate(self._vac_items))
 
         if self._vac_sort == 'salary':
             indexed.sort(key=lambda pair: _salary_sort_key(pair[1]), reverse=True)
@@ -2070,7 +2100,9 @@ class CareerFlowApp(App[None]):
             self._vac_salary_only = not self._vac_salary_only
             event.button.set_class(self._vac_salary_only, '-selected')
             self._active_table().focus()
-            self._render_vacancies_table()
+            self._load_vacancies(reset=True)
+        elif bid == 'vf-source-btn':
+            self.action_cycle_source()
         elif bid == 'vf-sort-btn':
             idx = (VAC_SORTS.index(self._vac_sort) + 1) % len(VAC_SORTS)
             self._vac_sort = VAC_SORTS[idx]
@@ -2117,7 +2149,13 @@ class CareerFlowApp(App[None]):
     @on(Input.Changed, '#vac-search')
     def _on_vac_search(self, event: Input.Changed) -> None:
         self._vac_query = event.value
-        self._render_vacancies_table()
+        self._schedule_vac_search(immediate=False)
+
+    @on(Input.Submitted, '#vac-search')
+    def _on_vac_search_submit(self, event: Input.Submitted) -> None:
+        self._vac_query = event.value
+        self._schedule_vac_search(immediate=True)
+        self._active_table().focus()
 
     @on(Input.Submitted, '#match-input')
     def _on_match_submit(self, event: Input.Submitted) -> None:

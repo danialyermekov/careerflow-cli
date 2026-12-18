@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import webbrowser
 from typing import Any
 
 import httpx
@@ -16,7 +17,14 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli import __version__
-from careerflow_cli.api import DEFAULT_API_URL, ApiError, CareerFlowClient, source_name
+from careerflow_cli.api import (
+    DEFAULT_API_URL,
+    MAX_VACANCIES_LIMIT,
+    VACANCY_SOURCES,
+    ApiError,
+    CareerFlowClient,
+    source_name,
+)
 from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import (
@@ -57,6 +65,7 @@ from careerflow_cli.professions import (
     resolve_profession,
 )
 from careerflow_cli.update_check import check_for_update, format_update_notice, update_check_disabled
+from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,15 +99,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
+    p_vac.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
     p_vac.add_argument('--profession', default=None, help='profession name or alias')
     p_vac.add_argument('--place', default=None, help='kz (or country) | remote')
     p_vac.add_argument('--level', choices=('junior', 'junior-1-3'), default=None)
-    p_vac.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary')
-    p_vac.add_argument('--limit', type=int, default=15)
+    p_vac.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
+    p_vac.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
+    p_vac.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
     p_vac.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
     p_vac.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
-    p_vac.add_argument('--watch', type=int, default=0, metavar='SEC', help='poll every SEC seconds and print newly seen vacancies')
+    p_vac.add_argument('--watch', type=int, default=0, metavar='SEC', help='poll every SEC seconds (min 60s) and print newly seen vacancies')
     p_vac.add_argument('--json', action='store_true', dest='as_json')
+
+    p_open = sub.add_parser('open', help='open the N-th vacancy from the last listing in your browser')
+    p_open.add_argument('index', type=int, help='1-based vacancy number from the last listing')
+    p_open.add_argument('--print-url', action='store_true', help='print the URL instead of opening a browser')
 
     p_match = sub.add_parser('match', help='rank IT professions by your comma-separated skills')
     p_match.add_argument('skills', nargs='?', default=None, help='comma-separated skills, e.g. "python, sql, docker" (omit with --from-profile)')
@@ -207,24 +222,34 @@ def _print_vacancies_csv(items: list[dict[str, Any]]) -> None:
     sys.stdout.write(buf.getvalue())
 
 
-def _print_vacancies_table(console: Console, items: list[dict[str, Any]], total: int, show_urls: bool) -> None:
+def _print_vacancies_table(
+    console: Console,
+    items: list[dict[str, Any]],
+    total: int,
+    show_urls: bool,
+    *,
+    lang: str = 'en',
+) -> None:
     tbl = Table(title=f'Open vacancies ({fmt_count(total)} total)', border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column('#', justify='right', style=TEXT_MUTED)
     tbl.add_column('Title', max_width=46)
     tbl.add_column('Company', max_width=24)
     tbl.add_column('Place')
     tbl.add_column('Source')
     if show_urls:
         tbl.add_column('URL', overflow='fold', style=TEXT_MUTED)
-    for item in items:
+    for num, item in enumerate(items, start=1):
         place = 'KZ' if item.get('location_country') == 'KZ' else 'Remote'
         title_str = str(item.get('title') or '')
         url = str(item.get('url') or '')
         title_cell = Text(title_str, style=f'link {url}') if (url and not show_urls) else Text(title_str)
-        row = [title_cell, str(item.get('company') or '—'), place, source_name(item.get('source'))]
+        row: list[Any] = [str(num), title_cell, str(item.get('company') or '—'), place, source_name(item.get('source'))]
         if show_urls:
             row.append(url)
         tbl.add_row(*row)
     console.print(tbl)
+    if items:
+        console.print(f"[{TEXT_MUTED}]{tr_cli(lang)['vac_open_hint']}[/]")
 
 
 async def _run_subcommand(
@@ -410,33 +435,76 @@ async def _run_subcommand(
             console.print(f'Top employers: {comp_str}')
         return 0
 
+    if args.command == 'open':
+        cli = tr_cli(lang)
+        cached = load_last_vacancies()
+        if not cached:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['open_empty_cache']}")
+            return 2
+        if args.index < 1 or args.index > len(cached):
+            console.print(
+                f"[bold #EF4444]{cli['error']}:[/] "
+                + cli['open_out_of_range'].format(index=args.index, total=len(cached))
+            )
+            return 2
+        chosen = cached[args.index - 1]
+        url = str(chosen.get('url') or '').strip()
+        if not url:
+            console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['open_no_url'].format(index=args.index))
+            return 2
+        if args.print_url:
+            print(url)
+            return 0
+        with contextlib.suppress(webbrowser.Error, OSError):
+            webbrowser.open(url)
+        console.print(
+            f"[bold #16A34A]{cli['open_opened']}[/] [bold #FAFAFA]#{args.index}[/] "
+            f"{chosen.get('title') or ''} · {chosen.get('company') or '—'}\n"
+            f'  [underline #A1A1AA link={url}]{url}[/]'
+        )
+        return 0
+
     if args.command == 'vacancies':
+        cli = tr_cli(lang)
+        if args.limit < 1 or args.limit > MAX_VACANCIES_LIMIT:
+            console.print(
+                f"[bold #EF4444]{cli['error']}:[/] "
+                + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
+            )
+            return 2
         profession = resolve_profession(args.profession) if args.profession else None
         place = normalize_place(args.place) if args.place else (cfg.default_place or None)
 
         async def fetch_filtered(*, fresh: bool = False) -> tuple[list[dict[str, Any]], int]:
-            data = await client.market_vacancies(
-                profession=profession, place=place, level=args.level, limit=args.limit, fresh=fresh
+            data = await client.market_vacancies_all(
+                profession=profession,
+                place=place,
+                level=args.level,
+                q=args.query,
+                has_salary=True if args.salary_only else None,
+                source=args.source,
+                limit=args.limit,
+                fresh=fresh,
             )
             items = list(data.get('items') or [])
-            if args.salary_only:
-                items = [i for i in items if i.get('salary_min') or i.get('salary_max')]
             return items, int(data.get('total', 0))
 
         items, total = await fetch_filtered()
+        save_last_vacancies(items)
         if args.as_json:
             print(json.dumps({'total': total, 'items': items}, ensure_ascii=False, indent=2))
             return 0
         if args.as_csv:
             _print_vacancies_csv(items)
             return 0
-        _print_vacancies_table(console, items, total, show_urls=args.urls)
+        _print_vacancies_table(console, items, total, show_urls=args.urls, lang=lang)
         if args.watch and args.watch > 0:
+            interval = max(60, args.watch)
             seen = {str(item.get('url') or item.get('source_id')) for item in items}
-            console.print(f'[{TEXT_MUTED}]Watching every {args.watch}s for new vacancies (Ctrl+C to stop)...[/]')
+            console.print(f'[{TEXT_MUTED}]Watching every {interval}s for new vacancies (Ctrl+C to stop)...[/]')
             try:
                 while True:
-                    await asyncio.sleep(args.watch)
+                    await asyncio.sleep(interval)
                     latest, _ = await fetch_filtered(fresh=True)
                     fresh_items = [i for i in latest if str(i.get('url') or i.get('source_id')) not in seen]
                     for item in fresh_items:
