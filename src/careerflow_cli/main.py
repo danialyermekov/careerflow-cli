@@ -17,6 +17,7 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli import __version__
+from careerflow_cli.analytics import run_compare, run_salaries, run_skills
 from careerflow_cli.api import (
     DEFAULT_API_URL,
     MAX_VACANCIES_LIMIT,
@@ -126,6 +127,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_prof = sub.add_parser('profession', help='detailed summary for one IT profession')
     p_prof.add_argument('name', help='profession name, slug, or alias (e.g. "Data Analyst", "da", "аналитик данных")')
     p_prof.add_argument('--json', action='store_true', dest='as_json')
+
+    p_compare = sub.add_parser('compare', help='compare IT professions side by side (open, new/7d, juniors, salary, top skills)')
+    p_compare.add_argument('professions', nargs='+', help='two or more profession names or aliases, e.g. da ds de')
+    p_compare.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_compare.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_compare.add_argument('--json', action='store_true', dest='as_json')
+
+    p_skills = sub.add_parser('skills', help='top skills in demand with vacancy share bars (overall or per profession)')
+    p_skills.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    p_skills.add_argument('--place', default=None, help='filter by place: kz (or country) | remote')
+    p_skills.add_argument('--level', choices=('junior',), default=None)
+    p_skills.add_argument('--limit', type=int, default=15, help='number of top skills to show (1-50)')
+    p_skills.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_skills.add_argument('--json', action='store_true', dest='as_json')
+
+    p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
+    p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
+    p_salaries.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_salaries.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
@@ -555,6 +575,15 @@ async def _run_subcommand(
         console.print(f'  api_url       = {cfg.api_url or DEFAULT_API_URL}')
         console.print(f'  skills        = {", ".join(cfg.skills) or "(none)"}')
         return 0
+
+    if args.command == 'compare':
+        return await run_compare(args, console, client, cfg, lang)
+
+    if args.command == 'skills':
+        return await run_skills(args, console, client, cfg, lang)
+
+    if args.command == 'salaries':
+        return await run_salaries(args, console, client, lang)
 
     if args.command == 'professions':
         history = await client.market_history(days=30)
