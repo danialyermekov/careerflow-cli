@@ -509,7 +509,7 @@ async def test_mcp_tools_support_country_ru_and_keep_kz_compatible() -> None:
 
         vac = await tool_search_vacancies(client, profession='ml', city='moscow', eligibility='ru', country='ru')
         assert vac['country'] == 'RU'
-        assert vac['aggregates']['sources']['hh.ru'] == 2
+        assert vac['page_aggregates']['sources']['hh.ru'] == 2
 
         sk = await tool_top_skills(client, profession='ml', country='RU')
         assert sk['country'] == 'RU'
@@ -526,7 +526,7 @@ async def test_mcp_tools_support_country_ru_and_keep_kz_compatible() -> None:
             client, skills=['python', 'sql'], profession='ml', country='RU', missing_max=1,
         )
         assert match['country'] == 'RU'
-        assert match['aggregates']['sources']['hh.ru'] == 2
+        assert match['page_aggregates']['sources']['hh.ru'] == 2
 
         assert seen
         for req in seen:

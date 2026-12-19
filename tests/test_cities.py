@@ -71,13 +71,15 @@ def test_compute_city_breakdown_groups_and_formats() -> None:
     assert rows[0]['open'] == 2
     assert rows[0]['share_pct'] == 40.0
     assert (rows[0]['office'], rows[0]['hybrid'], rows[0]['remote']) == (1, 1, 0)
-    assert rows[0]['medians'] == [{'currency': 'KZT', 'median': 700000, 'count': 2}]
+    # Below MIN_SALARY_SAMPLE (5), medians are intentionally omitted
+    assert rows[0]['medians'] == []
     assert rows[0]['top_skills'][0] == 'SQL'
 
     by_key = {r['key']: r for r in rows}
     assert by_key['astana']['location'] == 'Астана'
     assert by_key['__worldwide__']['location'] == 'Мир (удалённо)'
-    assert by_key['__worldwide__']['medians'] == [{'currency': 'USD', 'median': 5000, 'count': 1}]
+    assert by_key['__worldwide__']['with_salary'] == 1
+    assert by_key['__worldwide__']['medians'] == []
     assert by_key['__kz_listed__']['location'] == 'КЗ в списке (удал.)'
 
 

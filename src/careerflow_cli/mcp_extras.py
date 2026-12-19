@@ -17,6 +17,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.charts import skill_label
 from careerflow_cli.config import load_config, normalize_country
+from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
@@ -107,6 +108,7 @@ async def tool_role_brief(
         'remote': int(snap.get('remote') or 0),
         'new_7d': _sum_new_7d(list(hist.get('series') or [])),
         'with_salary': int(sal.get('with_salary') or 0),
+        'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'salaries': [
             {
                 'currency': g.get('currency'),
@@ -208,6 +210,7 @@ async def tool_get_cities_breakdown(
                 'remote': sample_row['remote'],
             }
             row['sample_with_salary'] = sample_row['with_salary']
+            row['sample_hourly'] = sample_row['hourly']
             if sample_row.get('medians'):
                 row['sample_salaries'] = sample_row['medians']
             if sample_row.get('top_skills'):
@@ -230,6 +233,7 @@ async def tool_get_cities_breakdown(
                 'remote': sample_row['remote'],
             },
             'sample_with_salary': sample_row['with_salary'],
+            'sample_hourly': sample_row['hourly'],
             **({'sample_salaries': sample_row['medians']} if sample_row.get('medians') else {}),
             **({'sample_top_skills': sample_row['top_skills'][:4]} if sample_row.get('top_skills') else {}),
         })
@@ -237,15 +241,18 @@ async def tool_get_cities_breakdown(
     merged_rows.sort(key=lambda r: (-int(r['open']), str(r['location'])))
 
     return {
+        'updated': data.get('updated'),
         'country': resolved_country.upper(),
         'profession': resolved_prof,
         'level': resolved_level,
         'source': resolved_source,
         'total_open': total_open,
         'sample_size': len(items),
+        'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'sample_note': (
             f'City open counts with count_source="server" cover the full market; '
-            f'sample_formats, sample_salaries, and sample_top_skills are computed from {len(items)} sampled postings.'
+            f'sample_formats, sample_salaries (min {MIN_SALARY_SAMPLE} per currency, month/annual only), '
+            f'and sample_top_skills are computed from {len(items)} sampled postings.'
         ),
         'locations': merged_rows[:clamped_top],
     }
