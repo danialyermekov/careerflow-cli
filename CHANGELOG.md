@@ -4,6 +4,9 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- CLI (`mcp install|uninstall codex`): add Codex support via `codex mcp add|remove` (with manual command and `~/.codex/config.toml` fallback snippet when `codex` is not on PATH), matching `docs/MCP.md`.
+- CLI (`completion`): sync PowerShell, Bash, and Zsh completions with `init`, `show`, `vacancies --dedupe`, `digest --short`, and `mcp install|uninstall` (`claude-desktop`, `cursor`, `claude-code`, `codex`, `--mode`).
+
 ## [0.5.2] - 2026-12-19
 
 **MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.

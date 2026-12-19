@@ -20,7 +20,7 @@ from rich.markup import escape as markup_escape
 
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED
 
-MCP_CLIENTS = ('claude-desktop', 'cursor', 'claude-code')
+MCP_CLIENTS = ('claude-desktop', 'cursor', 'claude-code', 'codex')
 MCP_MODES = ('auto', 'uvx', 'local')
 SERVER_KEY = 'careerflow'
 
@@ -49,6 +49,8 @@ def default_mcp_config_path(
         return (root / '.cursor' / 'mcp.json') if project else (Path.home() / '.cursor' / 'mcp.json')
     if client == 'claude-code':
         raise ValueError('claude-code uses `claude mcp add|remove` instead of editing ~/.claude.json directly.')
+    if client == 'codex':
+        raise ValueError('codex uses `codex mcp add|remove` instead of editing ~/.codex/config.toml directly.')
     raise ValueError(f'Unsupported MCP client "{client}". Use: {", ".join(MCP_CLIENTS)}.')
 
 
@@ -97,6 +99,101 @@ def build_claude_code_command(
             *(str(a) for a in (entry.get('args') or [])),
         ]
     return ['claude', 'mcp', 'remove', '--scope', scope, SERVER_KEY]
+
+
+def build_codex_command(
+    action: str,
+    *,
+    entry: dict[str, Any] | None = None,
+) -> list[str]:
+    if action == 'install':
+        if entry is None:
+            raise ValueError('entry is required for install')
+        return [
+            'codex',
+            'mcp',
+            'add',
+            SERVER_KEY,
+            '--',
+            str(entry['command']),
+            *(str(a) for a in (entry.get('args') or [])),
+        ]
+    return ['codex', 'mcp', 'remove', SERVER_KEY]
+
+
+def format_codex_toml_snippet(entry: dict[str, Any]) -> str:
+    args_toml = ', '.join(json.dumps(str(a)) for a in (entry.get('args') or []))
+    return (
+        f'[mcp_servers.{SERVER_KEY}]\n'
+        f'command = {json.dumps(str(entry["command"]))}\n'
+        f'args = [{args_toml}]'
+    )
+
+
+def _run_codex_mcp(
+    action: str,
+    *,
+    entry: dict[str, Any] | None = None,
+    dry_run: bool = False,
+    which_fn: Callable[[str], str | None] | None = None,
+    run_fn: Callable[..., subprocess.CompletedProcess[str]] | None = None,
+) -> dict[str, Any]:
+    cmd = build_codex_command(action, entry=entry)
+    manual_cmd = shlex.join(cmd)
+    extra: dict[str, Any] = {}
+    if entry is not None:
+        extra['entry'] = entry
+        extra['toml_snippet'] = format_codex_toml_snippet(entry)
+    if dry_run:
+        return {
+            'action': action,
+            'client': 'codex',
+            'dry_run': True,
+            'command': cmd,
+            'manual_command': manual_cmd,
+            **extra,
+        }
+
+    resolver = which_fn or shutil.which
+    executor = run_fn or subprocess.run
+    codex_bin = resolver('codex')
+    if not codex_bin:
+        return {
+            'action': action,
+            'client': 'codex',
+            'dry_run': False,
+            'codex_found': False,
+            'ok': False,
+            'command': cmd,
+            'manual_command': manual_cmd,
+            **extra,
+        }
+
+    exec_cmd = [codex_bin, *cmd[1:]]
+    proc = executor(
+        exec_cmd,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        check=False,
+    )
+    ok = proc.returncode == 0
+    return {
+        'action': action,
+        'client': 'codex',
+        'dry_run': False,
+        'codex_found': True,
+        'ok': ok,
+        'returncode': proc.returncode,
+        'command': cmd,
+        'manual_command': manual_cmd,
+        'stdout': (proc.stdout or '').strip(),
+        'stderr': (proc.stderr or '').strip(),
+        **extra,
+        **({'removed': ok} if action == 'uninstall' else {}),
+    }
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
@@ -234,6 +331,14 @@ def install_mcp_client(
             which_fn=which_fn,
             run_fn=run_fn,
         )
+    if client == 'codex' and path is None:
+        return _run_codex_mcp(
+            'install',
+            entry=entry,
+            dry_run=dry_run,
+            which_fn=which_fn,
+            run_fn=run_fn,
+        )
 
     target = path or default_mcp_config_path(client, project=project)
     data = _load_json_object(target)
@@ -278,6 +383,13 @@ def uninstall_mcp_client(
         return _run_claude_code_mcp(
             'uninstall',
             project=project,
+            dry_run=dry_run,
+            which_fn=which_fn,
+            run_fn=run_fn,
+        )
+    if client == 'codex' and path is None:
+        return _run_codex_mcp(
+            'uninstall',
             dry_run=dry_run,
             which_fn=which_fn,
             run_fn=run_fn,
@@ -377,6 +489,34 @@ def run_mcp_install_cli(
             return 1
         verb = 'Configured' if action == 'install' else 'Removed'
         console.print(f'[bold {GREEN}]{verb}[/] CareerFlow MCP via Claude Code CLI.')
+        console.print(f'  [{TEXT_MUTED}]Command:[/] {safe_cmd}')
+        return 0
+
+    if client == 'codex' and target is None:
+        safe_cmd = markup_escape(str(result['manual_command']))
+        snippet = result.get('toml_snippet')
+        if dry_run:
+            console.print('[bold #F59E0B]Dry run:[/] Codex MCP command')
+            console.print(f'  {safe_cmd}')
+            if snippet:
+                console.print(f'[{TEXT_MUTED}]Or add to ~/.codex/config.toml:[/]')
+                console.print(markup_escape(str(snippet)))
+            return 0
+        if result.get('codex_found') is False:
+            console.print(f'[bold {AMBER}]`codex` CLI not found on PATH.[/]')
+            console.print('Run this command manually once Codex is installed:')
+            console.print(f'  {safe_cmd}')
+            if snippet:
+                console.print('Or add this block to ~/.codex/config.toml:')
+                console.print(markup_escape(str(snippet)))
+            return 1
+        if not result.get('ok'):
+            err = markup_escape(str(result.get('stderr') or result.get('stdout') or f"exit {result.get('returncode')}"))
+            console.print(f'[bold #EF4444]Error:[/] `codex mcp` failed: {err}')
+            console.print(f'  [{TEXT_MUTED}]Command:[/] {safe_cmd}')
+            return 1
+        verb = 'Configured' if action == 'install' else 'Removed'
+        console.print(f'[bold {GREEN}]{verb}[/] CareerFlow MCP via Codex CLI.')
         console.print(f'  [{TEXT_MUTED}]Command:[/] {safe_cmd}')
         return 0
 
