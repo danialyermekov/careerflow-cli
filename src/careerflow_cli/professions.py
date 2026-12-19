@@ -227,6 +227,9 @@ def format_professions(professions: str | Sequence[str] | None, lang: str = 'en'
     return ' + '.join(local_profession(name, lang) for name in items)
 
 
+PLACE_VALUES: tuple[str, ...] = ('country', 'remote')
+
+
 def normalize_place(raw: str | None) -> str | None:
     """Accept country, local, kz, ru, remote (case-insensitive) and normalize to API values."""
     if raw is None or not raw.strip():

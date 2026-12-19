@@ -4,6 +4,10 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- MCP: expose JSON Schema `enum` hints (derived from shared constants) for `country`, `work_format`, `eligibility`, `level`, `source`, `action`, `status`, `reason`, and `place` while preserving case-insensitive and synonym normalization at runtime (verified on `mcp` 1.x and 2.x).
+- MCP: format unknown-profession and missing-skills errors with valid profession aliases/names directly instead of telling agents to run CLI commands (auth errors still mention `careerflow login`).
+- MCP (`market_overview`, `compare_professions`): remove duplicate `kz`/`ru` count field in favor of `in_country`.
+
 ## [0.5.1] - 2026-12-19
 
 - MCP: skills are matched against every open posting on the server, not only the loaded page, with exact ready and missing-skill counts.
