@@ -13,7 +13,10 @@ top-level aggregates.
 from __future__ import annotations
 
 import asyncio
+<<<<<<< HEAD
 import contextlib
+=======
+>>>>>>> docs/compact-mcp-and-skill
 import inspect
 import sys
 from collections import Counter
@@ -856,19 +859,19 @@ def create_mcp_server(
 
     init_kwargs: dict[str, Any] = {
         'instructions': (
-            'Live IT job market data for Kazakhstan (country="KZ", default) and Russia (country="RU") '
-            'plus personal application tracking from careerflow.live. Market tools work without '
-            'authentication; `track_application`, `list_applications`, and `hide_applied` use the '
-            'user\'s saved `careerflow login` token. Always cite vacancy URLs. After presenting a '
-            'shortlist of vacancies to the user, call `manage_seen(action="mark", urls=[...])` with '
-            'the URLs you actually showed so repeat searches skip them automatically (pass '
-            '`exclude_seen=False` for market analysis or when the user asks to see all postings). '
-            'Call `track_application` only when the user explicitly asks to track or update an application.'
+            'IT job market data for Kazakhstan (country="KZ", default) and Russia (country="RU"), '
+            'updated daily by careerflow.live. Market tools need no login; `track_application`, '
+            '`list_applications`, and `hide_applied` use your `careerflow login` token. '
+            'Always cite vacancy URLs. After showing a shortlist, call `manage_seen(action="mark", urls=[...])` '
+            'with the exact URLs shown; pass `exclude_seen=False` for market analysis or full listings. '
+            'Call `track_application` only on explicit user request.'
         ),
     }
     try:
         sig = inspect.signature(fastmcp_cls.__init__)
-        if 'lifespan' in sig.parameters:
+        if 'lifespan' in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
             init_kwargs['lifespan'] = _lifespan
     except (TypeError, ValueError):
         pass
@@ -876,15 +879,20 @@ def create_mcp_server(
     server = fastmcp_cls('careerflow', **init_kwargs)
     server._careerflow_close = _close_client
 
+    try:
+        _supports_structured_output = 'structured_output' in inspect.signature(server.tool).parameters
+    except (TypeError, ValueError):
+        _supports_structured_output = False
+
+    _tool_opts: dict[str, Any] = {'structured_output': False} if _supports_structured_output else {}
+
     @server.tool(
         name='market_overview',
         description=(
-            'Get a read-only snapshot of Kazakhstan or Russia IT job market activity: open vacancies, '
-            'in-country vs remote split, new postings in the last 7 days, source breakdown, '
-            'top professions, and top skills. Accepts optional country ("KZ" default, or "RU"), '
-            'profession name/alias (e.g. "da", "ml", "Backend Developer"), place ("country"/"kz"/"ru" '
-            'or "remote"), and level ("junior", "junior-1-3", "middle", "senior", "lead").'
+            'Daily-updated IT market snapshot (KZ default, RU optional): open counts, in-country vs remote, '
+            '7d new, sources, top professions/skills. Filters: country, profession/alias, place, level.'
         ),
+        **_tool_opts,
     )
     async def market_overview(
         profession: str | None = None,
@@ -899,19 +907,12 @@ def create_mcp_server(
     @server.tool(
         name='search_vacancies',
         description=(
-            'Search live IT vacancies open to candidates in Kazakhstan (country="KZ", default) or '
-            'Russia (country="RU"). Supports filtering by profession (single or comma-separated '
-            'names/aliases like "da", "ds, ml", "be"), city (KZ: "astana", "almaty"; RU: "moscow", '
-            '"saint-petersburg", "kazan", "novosibirsk", "innopolis", etc.), work_format ("office", '
-            '"hybrid", "remote"), eligibility (KZ: "kz", "worldwide", "kz_listed"; RU: "ru", '
-            '"worldwide", "ru_listed"), level ("junior", "junior-1-3", "middle", "senior", "lead"), '
-            'free-text query, salary_only flag, place ("country" or "remote"), '
-            'source ("hh", "freehire", "himalayas", "remoteok"), and limit (1-50). '
-            'By default `exclude_seen=True` skips vacancies previously marked seen in `seen_bucket` '
-            '(pass `exclude_seen=False` to disable, or `mark_seen=True` to mark returned items immediately). '
-            'Pass `hide_applied=True` (requires `careerflow login`) to omit already-tracked applications. '
-            'Returns compact metadata including salary_period (month/year/hourly) without descriptions.'
+            'Search IT vacancies (updated daily; KZ default, RU optional). Filters: profession (single or '
+            'comma-separated aliases), city, work_format (office|hybrid|remote), eligibility '
+            '(kz|kz_listed|ru|ru_listed|worldwide), level, query, salary_only, place, source, limit (1-50). '
+            'exclude_seen=True skips seen_bucket; hide_applied=True needs login. No descriptions.'
         ),
+        **_tool_opts,
     )
     async def search_vacancies(
         profession: str | None = None,
@@ -953,10 +954,10 @@ def create_mcp_server(
     @server.tool(
         name='top_skills',
         description=(
-            'List the most demanded IT skills in Kazakhstan or Russia with vacancy share (%) and open counts. '
-            'Pass optional country ("KZ" default, or "RU"), omit profession for the entire IT market or '
-            'pass a profession name/alias (e.g. "da", "ml", "qa"), optional place, level, and limit (1-30).'
+            'Top IT skills by vacancy share (%) and open count (updated daily). '
+            'Filters: country (KZ|RU), optional profession/alias, place, level, limit (1-30).'
         ),
+        **_tool_opts,
     )
     async def top_skills(
         profession: str | None = None,
@@ -972,10 +973,10 @@ def create_mcp_server(
     @server.tool(
         name='salary_stats',
         description=(
-            'Get monthly salary percentiles (p25, median, p75) separated by currency (KZT, RUB, USD, EUR) '
-            'for an IT profession in Kazakhstan (country="KZ", default) or Russia (country="RU"). '
-            'Pass a profession name or alias (e.g. "da", "ml", "Backend Developer") and optional place and level.'
+            'Monthly salary percentiles (p25, median, p75, n) by currency (KZT/RUB/USD/EUR), updated daily. '
+            'Pass profession/alias plus optional country (KZ|RU), place, level.'
         ),
+        **_tool_opts,
     )
     async def salary_stats(
         profession: str,
@@ -990,12 +991,10 @@ def create_mcp_server(
     @server.tool(
         name='compare_professions',
         description=(
-            'Compare 2 to 6 IT professions side by side on Kazakhstan (country="KZ", default) or '
-            'Russia (country="RU") market demand: open vacancies, in-country vs remote split, new '
-            'postings in the last 7 days, junior share, monthly salary percentiles (p25, median, p75, '
-            'count, with_salary), sources, updated date, and top 5 skills. Pass professions as a list '
-            'of names or aliases (e.g. ["da", "ds", "de"]) plus optional place, level, and country.'
+            'Compare 2-6 IT professions side by side (updated daily): open, in-country/remote, 7d new, '
+            'junior share, salary percentiles, sources, top 5 skills. Pass professions list, country, place, level.'
         ),
+        **_tool_opts,
     )
     async def compare_professions(
         professions: list[str],
@@ -1010,15 +1009,12 @@ def create_mcp_server(
     @server.tool(
         name='match_skills_to_vacancies',
         description=(
-            'Match a list of candidate skills (e.g. ["python", "sql", "docker"]) against live open '
-            'vacancies for Kazakhstan (country="KZ", default) or Russia (country="RU"). Returns '
-            'readiness counts, most frequently missing skills, and top matching vacancies filtered by '
-            'optional profession (single or comma-separated like "ds, ml"), place, city, work_format, '
-            'eligibility, level, country, missing_max (default 1 = ready to apply; pass null to inspect '
-            'all), and limit (1-25). By default `exclude_seen=True` skips vacancies marked seen in '
-            '`seen_bucket` (set `exclude_seen=False` to disable; `mark_seen=True` marks returned items '
-            'immediately; `hide_applied=True` skips tracked applications when signed in).'
+            'Match candidate skills against daily-updated vacancies (KZ default, RU optional). Returns '
+            'readiness counts, top missing skills, and top matches. Filters: profession (single or comma-separated), '
+            'place, city, work_format, eligibility, level, missing_max (default 1; null=all), limit (1-25), '
+            'exclude_seen (default True), mark_seen, seen_bucket, hide_applied.'
         ),
+        **_tool_opts,
     )
     async def match_skills_to_vacancies(
         skills: list[str],
@@ -1058,12 +1054,10 @@ def create_mcp_server(
     @server.tool(
         name='manage_seen',
         description=(
-            'Manage local seen-vacancy buckets (`agent_seen.json`) so repeat searches skip postings '
-            'you already showed to the user. Actions: "mark" (record `urls` in `bucket`, default "default"), '
-            '"unmark" (remove specific `urls` from `bucket`), "list" (inspect buckets and recent entries), '
-            '"clear" (clear one `bucket` or all buckets when `bucket` is omitted or "*"). '
-            'Call with action="mark" for the exact vacancy URLs included in your final answer.'
+            'Manage local seen-vacancy buckets (`agent_seen.json`): action="mark"|"unmark"|"list"|"clear", '
+            'urls, bucket (default "default"; omit/"*" clears/lists all). Mark exact URLs shown to user.'
         ),
+        **_tool_opts,
     )
     async def manage_seen(
         action: str = 'list',
@@ -1082,14 +1076,11 @@ def create_mcp_server(
     @server.tool(
         name='track_application',
         description=(
-            'Track a vacancy in the user\'s CareerFlow applications tracker or update an existing '
-            'application\'s status/note. Requires the user to be signed in via `careerflow login`. '
-            'ONLY call when the user explicitly confirms they applied or asks to track/update an application. '
-            'Pass `url` (https://...) to track a posting or `application_id` (full ID or prefix) to update it; '
-            '`status` is one of "applied" (default), "interview", "offer", "rejected", "no_response"; '
-            'optional `note`, `reason` ("skills", "experience", "english", "other", "unknown"), '
-            '`mark_seen` (default True), and `seen_bucket` (default "default").'
+            'Track or update a job application (requires `careerflow login`). Call ONLY on explicit user '
+            'request. Pass url or application_id; status (applied|interview|offer|rejected|no_response), '
+            'optional note, reason (skills|experience|english|other|unknown), mark_seen (default True), seen_bucket.'
         ),
+        **_tool_opts,
     )
     async def track_application(
         url: str | None = None,
@@ -1115,11 +1106,10 @@ def create_mcp_server(
     @server.tool(
         name='list_applications',
         description=(
-            'List the signed-in user\'s tracked job applications and funnel summary (total, interviews, '
-            'offers, answer rate, top missing skills in rejections). Requires `careerflow login`. '
-            'Accepts optional `status` filter ("applied", "interview", "offer", "rejected", "no_response") '
-            'and `limit` (1-100, default 30).'
+            'List signed-in user applications and funnel summary (requires `careerflow login`). '
+            'Optional status filter and limit (1-100, default 30).'
         ),
+        **_tool_opts,
     )
     async def list_applications(
         status: str | None = None,
