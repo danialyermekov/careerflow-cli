@@ -38,13 +38,13 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 ## Tools
 
 - `market_overview` — open counts, KZ/RU vs remote split, 7-day new count, sources, top professions, and top skills
-- `role_brief` (0.5.1+) — single-turn dossier for one profession: open counts, 7d new, salaries with `n`, top 10 skills, sources, and top cities
+- `role_brief` (0.5.1+) — single-turn dossier for one profession: open counts, 7d new, salaries with `n`, top 10 skills, sources, and top cities (with `top_cities_note`)
 - `search_vacancies` — search by profession (single or comma-separated aliases), city, work format, eligibility, level, text query, salary, source, plus toggleable `exclude_seen` / `seen_bucket` and `hide_applied`
 - `match_skills_to_vacancies` — server-side full-market matching (`POST /market/vacancies/match`): readiness counts, top missing skills, and best matching vacancies (with `exclude_seen` / `seen_bucket` / `hide_applied`)
 - `compare_professions` — side-by-side comparison of 2–6 professions
 - `top_skills` — most demanded skills across the market or one profession
 - `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), filterable by place and level
-- `get_cities_breakdown` (0.5.1+) — server open counts per city plus sampled work-format split, salaries, and top skills
+- `get_cities_breakdown` (0.5.1+) — server open counts per city plus sampled work-format split, salaries, top skills, and `top_cities_note`
 - `get_my_profile` (0.5.1+) — read saved local defaults (country, language, place, saved skills, saved search names; no secrets)
 - `saved_searches` (0.5.1+) — list saved CLI searches or check unseen new vacancies across them
 - `manage_seen` — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`)
@@ -53,7 +53,7 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 
 ## Data limits
 
-Responses carry no vacancy descriptions. All sources, hh.kz and hh.ru included, return the same extracted fields: title, company, link, city, work format, level, salary, date, skills and how they match yours. Skills are extracted automatically, so check the original posting before applying.
+Responses carry no vacancy descriptions. All sources, hh.kz and hh.ru included, return the same extracted fields: title, company (omitted when empty), link, city, work format, level (`junior`/`middle`/`senior`/`lead`), salary, date, skills and how they match yours. Skills are extracted automatically, so check the original posting before applying.
 
 ## Agent Skill
 

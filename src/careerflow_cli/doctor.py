@@ -15,6 +15,7 @@ from careerflow_cli import __version__
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.charts import AMBER, GREEN, RED, TEXT_MUTED, fmt_count
 from careerflow_cli.config import UserConfig, config_path, normalize_country
+from careerflow_cli.fit import ResolvedSkills, resolve_user_skills_detail
 from careerflow_cli.i18n import country_market_label, format_api_error, tr_cli
 from careerflow_cli.searches import load_searches
 from careerflow_cli.updater import InstallMethod, detect_install_method
@@ -23,6 +24,21 @@ from careerflow_cli.vacancies_store import load_last_vacancies
 
 def _mcp_installed() -> bool:
     return importlib.util.find_spec('mcp') is not None
+
+
+def _format_doctor_skills(detail: ResolvedSkills, *, authenticated: bool) -> str:
+    cfg_part = f'config {detail.config_count}'
+    if detail.source == 'config':
+        cfg_part += ' (used for fit)'
+    if not authenticated:
+        return cfg_part
+    if detail.account_error is not None:
+        acct_part = 'account unavailable'
+    else:
+        acct_part = f'account {detail.account_count or 0}'
+        if detail.source == 'account':
+            acct_part += ' (used for fit)'
+    return f'{acct_part}, {cfg_part}'
 
 
 async def run_doctor(
@@ -101,6 +117,8 @@ async def run_doctor(
             auth_state = 'error'
             auth_error = cli['err_unreachable'].format(url=client.base_url)
 
+    skills_detail = await resolve_user_skills_detail(None, client, cfg)
+
     ok = api_ok and auth_state in {'not_signed_in', 'signed_in'}
 
     payload: dict[str, Any] = {
@@ -135,6 +153,10 @@ async def run_doctor(
             'country': eff_country.upper(),
             'default_place': cfg.default_place or 'all',
             'saved_skills_count': len(cfg.skills),
+            'account_skills_count': skills_detail.account_count,
+            'account_skills_error': skills_detail.account_error,
+            'skills_source': skills_detail.source,
+            'effective_skills_count': len(skills_detail.skills),
             'saved_searches_count': searches_count,
             'last_vacancies_count': last_vac_count,
         },
@@ -195,9 +217,11 @@ async def run_doctor(
 
     cfg_detail = (
         f'{cfg_file} · lang={lang} · place={cfg.default_place or "all"} · '
-        f'skills={len(cfg.skills)} · searches={searches_count} · cached_vacancies={last_vac_count}'
+        f'searches={searches_count} · cached_vacancies={last_vac_count}'
     )
     _row('ok', cli['doctor_config'], cfg_detail)
+    skills_str = _format_doctor_skills(skills_detail, authenticated=client.is_authenticated)
+    _row('warn' if skills_detail.account_error else 'ok', 'Skills', skills_str)
 
     console.print(Panel(body, title=cli['doctor_title'], border_style='#27272A'))
     return 0 if ok else 1

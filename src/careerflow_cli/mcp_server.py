@@ -39,9 +39,9 @@ from careerflow_cli.export import (
     build_applied_map,
     filter_by_eligibility,
     format_vacancy_eligibility,
-    format_vacancy_level,
     format_vacancy_place,
     format_vacancy_salary,
+    normalize_vacancy_level,
 )
 from careerflow_cli.fit import canonicalize_skills, fit_from_match_item
 from careerflow_cli.mcp_extras import (
@@ -101,12 +101,14 @@ def _compact_vacancy(
 ) -> dict[str, Any]:
     """Serialize one vacancy compactly without its description; all sources return the same fields."""
     raw_source = str(item.get('source') or '').strip().lower()
+    clean_company = str(item.get('company') or '').strip()
     base: dict[str, Any] = {
         'title': str(item.get('title') or ''),
-        'company': str(item.get('company') or ''),
         'url': str(item.get('url') or ''),
         'source': raw_source or 'unknown',
     }
+    if clean_company:
+        base['company'] = clean_company
     app_status = applied_status_for(item, applied_map) if applied_map else None
     if app_status:
         base['applied_status'] = app_status
@@ -114,8 +116,8 @@ def _compact_vacancy(
     out = dict(base)
     if item.get('profession'):
         out['profession'] = str(item['profession'])
-    lvl = format_vacancy_level(item)
-    if lvl != '—':
+    lvl = normalize_vacancy_level(item)
+    if lvl:
         out['level'] = lvl
     out['place'] = format_vacancy_place(item, lang='en')
     if item.get('work_format'):
@@ -231,10 +233,12 @@ def _compact_application(item: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {
         'id': str(item.get('id') or ''),
         'title': str(item.get('title') or ''),
-        'company': item.get('company'),
         'url': str(item.get('url') or ''),
         'status': str(item.get('status') or ''),
     }
+    clean_company = str(item.get('company') or '').strip()
+    if clean_company:
+        out['company'] = clean_company
     if item.get('note'):
         out['note'] = str(item['note'])
     if item.get('reason'):

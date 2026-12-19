@@ -20,6 +20,8 @@ from careerflow_cli.config import load_config, normalize_country
 from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
+TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that accept this country.'
+
 
 def _sum_new_7d(series: list[dict[str, Any]]) -> int:
     real = [pt for pt in series if not pt.get('reconstructed')]
@@ -132,6 +134,7 @@ async def tool_role_brief(
             for s in (hist.get('skills') or [])[:10]
         ],
         'top_cities': top_cities,
+        'top_cities_note': TOP_CITIES_NOTE,
     }
     if juniors is not None:
         jrow = next(
@@ -247,6 +250,7 @@ async def tool_get_cities_breakdown(
             f'City open counts with count_source="server" cover the full market; '
             f'sample_formats, sample_salaries, and sample_top_skills are computed from {len(items)} sampled postings.'
         ),
+        'top_cities_note': TOP_CITIES_NOTE,
         'locations': merged_rows[:clamped_top],
     }
 

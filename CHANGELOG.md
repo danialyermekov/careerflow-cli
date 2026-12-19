@@ -4,6 +4,11 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- CLI (`doctor`): display both account profile skills count and `config.toml` skills count alongside which source is used for `--fit` (using the same resolution helper as `--fit`), and report when the account profile cannot be loaded without failing `doctor`.
+- CLI & MCP (`skill_label`): fix capitalization for `MLOps`, `MongoDB`, `XML`, `A/B testing`, `BPMN`, `UML`, `JSON`, `SOAP`, `VPN`, `ITIL`, `TCP/IP`, `Android`, and 24 additional real skills observed in the KZ and RU markets (`NoSQL`, `BigQuery`, `ClickHouse`, `gRPC`, `IAM`, `ISO 27001`, `OWASP`, `PMP`, `RabbitMQ`, `SAP`, `SIEM`, `SOC`, `UX research`, `VMware`, etc.).
+- MCP: return canonical filter values for vacancy `level` (`junior`/`middle`/`senior`/`lead` instead of `Jun`/`Mid`/`Sen`; CLI tables keep compact abbreviations), omit empty `company` fields, and add `top_cities_note` to `role_brief` and `get_cities_breakdown`.
+- Docs (`SKILL.md`, `COMMANDS.md`, `MCP.md`): document that `vacancies --exclude-seen`/`--mark-seen`/`--seen-bucket`, `careerflow seen`, and MCP `manage_seen` share `agent_seen.json` while saved searches (`new`, `digest --mark-seen`, MCP `saved_searches`) use `seen_vacancies.json`; document that `--dedupe` skips postings with an empty company.
+
 ## [0.5.1] - 2026-12-19
 
 - MCP: skills are matched against every open posting on the server, not only the loaded page, with exact ready and missing-skill counts.

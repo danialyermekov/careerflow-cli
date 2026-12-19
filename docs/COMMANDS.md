@@ -122,6 +122,8 @@ careerflow vacancies [flags]
 | `--since PERIOD` | Keep postings published within `PERIOD` (e.g. `24h`, `3d`, `7d`, `2w`; sends `published_after` to the server and filters client-side) |
 | `--missing-max N` | Keep only postings with detected skills missing at most `N` skills (e.g. `1` = ready to apply) |
 | `--hide-applied` | Hide vacancies already tracked in your Applications (requires `careerflow login`) |
+| `--dedupe` | Merge duplicate postings of the same role across boards (same normalized title, company, city, and work format; postings with an empty company are never merged so unrelated roles are not collapsed) |
+| `--exclude-seen` / `--mark-seen` / `--seen-bucket NAME` | Skip or record shown vacancy URLs in `agent_seen.json` (shared with `careerflow seen` and MCP `manage_seen`; separate from saved-search tracking in `seen_vacancies.json`) |
 | `--limit N` | Number of vacancies to fetch (`1`–`200`; paginated in 50-item server pages; default `15`) |
 | `--urls` | Show full URL column instead of clickable titles |
 | `-o, --output PATH` | Write vacancies to file (`.csv`, `.json`, `.jsonl`, or `.md`; inferred from extension or `--csv`/`--json`/`--md`) |
@@ -172,7 +174,7 @@ careerflow search rm <name>
 
 ### `careerflow new [name]`
 
-Show only postings that have appeared since the previous run of that saved search. Seen vacancy IDs are stored in `seen_vacancies.json` (capped at 2000 IDs per search). Results are also cached for `careerflow open <N>` and `careerflow apply <N>`.
+Show only postings that have appeared since the previous run of that saved search. Saved-search seen IDs (`careerflow new`, `digest --mark-seen`, and MCP `saved_searches`) are stored in `seen_vacancies.json` (capped at 2000 IDs per search), separate from `agent_seen.json` used by `vacancies --exclude-seen/--mark-seen`, `careerflow seen`, and MCP `manage_seen`. Results are also cached for `careerflow open <N>` and `careerflow apply <N>`.
 
 ![CLI compare and new](screenshots/cli-compare-new.png)
 
@@ -526,7 +528,8 @@ Files stored in the config directory:
 | `config.toml` | Default language, place, API URL, and saved skills |
 | `last_vacancies.json` | Numbered cache from the last `vacancies` / `new` listing for `careerflow open <N>` and `careerflow apply <N>` |
 | `searches.json` | Named saved searches from `careerflow search save` |
-| `seen_vacancies.json` | Seen vacancy IDs per saved search (max 2000 per search) |
+| `seen_vacancies.json` | Seen vacancy IDs per saved search (`new`, `digest --mark-seen`, MCP `saved_searches`; max 2000 per search) |
+| `agent_seen.json` | Bucketed seen vacancy URLs shared by `vacancies --exclude-seen`/`--mark-seen`/`--seen-bucket`, `careerflow seen`, and MCP `manage_seen` |
 | `update_check.json` | 24-hour cache of the latest PyPI release version and optional skipped version |
 | `credentials.json` | Owner-only fallback token store if OS keyring is unavailable |
 

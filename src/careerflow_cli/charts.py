@@ -45,19 +45,31 @@ def fmt_signed(value: int) -> tuple[str, str]:
     return '0', TEXT_MUTED
 
 
+_SKILL_LABELS: dict[str, str] = {
+    'sql': 'SQL', 'aws': 'AWS', 'gcp': 'GCP', 'llm': 'LLM', 'dbt': 'dbt', 'php': 'PHP',
+    'c#': 'C#', 'c++': 'C++', 'powerbi': 'Power BI', 'power bi': 'Power BI',
+    'react.js': 'React', 'vue.js': 'Vue', 'angular.js': 'Angular', 'node.js': 'Node.js',
+    'next.js': 'Next.js', 'postgresql': 'PostgreSQL', 'mongodb': 'MongoDB',
+    'javascript': 'JavaScript', 'typescript': 'TypeScript', 'ci/cd': 'CI/CD', 'ios': 'iOS',
+    'android': 'Android', 'rest api': 'REST API', 'rag': 'RAG', 'numpy': 'NumPy',
+    'pytorch': 'PyTorch', 'tensorflow': 'TensorFlow', 'scikit-learn': 'scikit-learn',
+    'fastapi': 'FastAPI', 'graphql': 'GraphQL', 'grpc': 'gRPC', 'api': 'API', 'ml': 'ML',
+    'mlops': 'MLOps', 'ai': 'AI', 'nosql': 'NoSQL', 'no-sql': 'NoSQL', 'html': 'HTML',
+    'css': 'CSS', 'xml': 'XML', 'json': 'JSON', 'soap': 'SOAP', 'go': 'Go', 'mysql': 'MySQL',
+    'etl': 'ETL', 'nlp': 'NLP', '1c': '1C', 'bi': 'BI', 'a/b testing': 'A/B testing',
+    'bpmn': 'BPMN', 'uml': 'UML', 'vpn': 'VPN', 'itil': 'ITIL', 'tcp/ip': 'TCP/IP',
+    'bigquery': 'BigQuery', 'clickhouse': 'ClickHouse', 'iam': 'IAM', 'iso 27001': 'ISO 27001',
+    'ms project': 'MS Project', 'owasp': 'OWASP', 'pmp': 'PMP', 'rabbitmq': 'RabbitMQ',
+    'react native': 'React Native', 'ruby on rails': 'Ruby on Rails', 'sap': 'SAP',
+    'siem': 'SIEM', 'soc': 'SOC', 'ux research': 'UX research', 'vmware': 'VMware',
+    'windows server': 'Windows Server', 'active directory': 'Active Directory',
+    'adobe illustrator': 'Adobe Illustrator', 'adobe indesign': 'Adobe InDesign',
+    'adobe photoshop': 'Adobe Photoshop', 'microsoft 365': 'Microsoft 365',
+}
+
+
 def skill_label(skill: str) -> str:
-    known = {
-        'sql': 'SQL', 'aws': 'AWS', 'gcp': 'GCP', 'llm': 'LLM', 'dbt': 'dbt', 'php': 'PHP',
-        'c#': 'C#', 'c++': 'C++', 'powerbi': 'Power BI', 'power bi': 'Power BI',
-        'react.js': 'React', 'vue.js': 'Vue', 'node.js': 'Node.js', 'postgresql': 'PostgreSQL',
-        'javascript': 'JavaScript', 'typescript': 'TypeScript', 'ci/cd': 'CI/CD', 'ios': 'iOS',
-        'rest api': 'REST API', 'rag': 'RAG', 'numpy': 'NumPy', 'pytorch': 'PyTorch',
-        'tensorflow': 'TensorFlow', 'scikit-learn': 'scikit-learn', 'fastapi': 'FastAPI',
-        'graphql': 'GraphQL', 'api': 'API', 'ml': 'ML', 'ai': 'AI', 'nosql': 'NoSQL',
-        'html': 'HTML', 'css': 'CSS', 'go': 'Go', 'mysql': 'MySQL', 'etl': 'ETL', 'nlp': 'NLP',
-        '1c': '1C', 'bi': 'BI',
-    }
-    return known.get(skill.lower(), skill[:1].upper() + skill[1:])
+    return _SKILL_LABELS.get(skill.lower(), skill[:1].upper() + skill[1:])
 
 
 def pixel_line_chart(
