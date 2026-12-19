@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow whatif <skills...>`: simulate adding skills to your stack (e.g. `careerflow whatif +pytorch +airflow --profession ds`) and see exact before/after vacancy counts and newly unlocked postings (`--md`, `--json`).
+
 ## [0.5.2] - 2026-12-19
 
 **MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.
