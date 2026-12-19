@@ -335,17 +335,23 @@ class CareerFlowClient:
         )
 
     @property
+    def token(self) -> str | None:
+        return self._token
+
+    @property
     def is_authenticated(self) -> bool:
         return bool(self._token)
 
     def set_token(self, token: str | None) -> None:
         clean = token.strip() if token and token.strip() else None
+        if clean == self._token:
+            return
         self._token = clean
         if clean:
             self._client.headers['Authorization'] = f'Bearer {clean}'
         else:
             self._client.headers.pop('Authorization', None)
-        self.clear_cache()
+        self.clear_private_cache()
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -358,6 +364,11 @@ class CareerFlowClient:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+
+    def clear_private_cache(self) -> None:
+        """Drop cached personal/account responses while preserving public `/market/*` cache."""
+        for key in [k for k in self._cache if not k[0].startswith('/market/')]:
+            self._cache.pop(key, None)
 
     def _parse_json(self, response: httpx.Response, path: str) -> Any:
         try:
@@ -999,10 +1010,12 @@ class CareerFlowClient:
     async def account(self) -> dict[str, Any]:
         return await self._get('/account', fresh=True)
 
-    # --- Applications tracker ---
+    # --- Applications tracker (never cached) ---
 
-    async def list_applications(self, *, fresh: bool = False) -> dict[str, Any]:
-        return await self._get('/applications', fresh=fresh)
+    async def list_applications(self, *, fresh: bool = True) -> dict[str, Any]:
+        del fresh  # Applications are always fetched live so tracker state never goes stale.
+        response = await self._request('GET', '/applications')
+        return self._parse_json(response, '/applications')
 
     async def import_application(self, url: str) -> dict[str, Any]:
         response = await self._request('POST', '/applications/import', json={'url': url})
@@ -1010,19 +1023,19 @@ class CareerFlowClient:
 
     async def add_application(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         response = await self._request('POST', '/applications', json=payload)
-        self.clear_cache()
+        self.clear_private_cache()
         return self._parse_json(response, '/applications'), response.status_code == 201
 
     async def update_application(self, application_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         path = f'/applications/{application_id}'
         response = await self._request('PATCH', path, json=changes)
-        self.clear_cache()
+        self.clear_private_cache()
         return self._parse_json(response, path)
 
     async def delete_application(self, application_id: str) -> dict[str, Any]:
         path = f'/applications/{application_id}'
         response = await self._request('DELETE', path)
-        self.clear_cache()
+        self.clear_private_cache()
         return self._parse_json(response, path)
 
     # --- Recommendation history & roadmap progress ---
