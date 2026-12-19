@@ -4,7 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
-- MCP (`search_vacancies`, `match_skills_to_vacancies`): move page-scoped `sources` and `with_salary` to `page_aggregates` and move `seen_skipped` / `applied_skipped` / `marked_seen` / `seen_bucket` to `filters`; keep `aggregates` strictly for full-selection server fields (`top_missing_skills`, plus root `sources`/`with_salary` when provided by the server).
+- MCP (`search_vacancies`, `match_skills_to_vacancies`): move page-scoped `sources` and `with_salary` to `page_aggregates` and move `seen_skipped` / `applied_skipped` / `marked_seen` / `seen_bucket` to `filters`; keep `aggregates` strictly for full-selection server fields (`top_missing_skills`, plus root `sources` translated via `source_name` and `with_salary` including hourly postings when provided by the server; `salary_stats.with_salary` excludes hourly).
 - MCP (`match_skills_to_vacancies`): rename `counts` buckets to `all`, `missing_0`, `missing_1`, `missing_2_3` (removing ambiguous `almost`/`matched`), return applied `missing_max`, and drop duplicate `scanned` field.
 - MCP (`get_cities_breakdown`, `salary_stats`, `role_brief`, `compare_professions`) & CLI (`cities`): align city salary counting with the server rule (month/annual period, non-empty currency, amount > 0), separate hourly postings into `sample_hourly` (`hourly` in CLI JSON), enforce `MIN_SALARY_SAMPLE = 5` per currency before reporting medians, and include `min_sample_per_currency: 5`.
 - MCP (`salary_stats`, `get_cities_breakdown`, `search_vacancies`, `match_skills_to_vacancies`) & CLI (`vacancies --json`): propagate `updated` from the server root response (`null` when absent).

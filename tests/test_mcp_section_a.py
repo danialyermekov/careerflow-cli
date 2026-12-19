@@ -305,3 +305,47 @@ def test_a4_cli_vacancies_json_propagates_updated_or_null(
     out_without = json.loads(capsys.readouterr().out)
     assert 'updated' in out_without
     assert out_without['updated'] is None
+
+
+async def test_a1_a3_server_sources_translate_for_ru_and_tool_descriptions_explain_hourly_with_salary() -> None:
+    from careerflow_cli.mcp_server import create_mcp_server
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                'updated': '2026-12-19',
+                'total': 15,
+                'sources': {'hh': 9, 'freehire': 4, 'himalayas': 1, 'remoteok': 1},
+                'with_salary': 8,
+                'items': [_vac(1, source='hh')],
+            },
+        )
+
+    async with CareerFlowClient(transport=httpx.MockTransport(handler), retries=0) as client:
+        res_ru = await tool_search_vacancies(client, country='RU', exclude_seen=False)
+    assert res_ru['aggregates']['sources'] == {
+        'hh.ru': 9,
+        'freehire.me': 4,
+        'Himalayas': 1,
+        'Remote OK': 1,
+    }
+    assert res_ru['aggregates']['with_salary'] == 8
+
+    class _StubMCP:
+        def __init__(self, name: str, instructions: str = '') -> None:
+            self.descs: dict[str, str] = {}
+
+        def tool(self, *, name: str, description: str = '') -> Any:
+            self.descs[name] = description
+            return lambda fn: fn
+
+    srv = create_mcp_server(
+        client_factory=lambda: CareerFlowClient(transport=httpx.MockTransport(handler), retries=0),
+        fastmcp_cls=_StubMCP,
+        warmup=False,
+    )
+    assert 'hourly' in srv.descs['search_vacancies'].lower()
+    assert 'hourly' in srv.descs['match_skills_to_vacancies'].lower()
+    assert 'hourly' in srv.descs['salary_stats'].lower()
+

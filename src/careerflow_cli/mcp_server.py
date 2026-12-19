@@ -973,6 +973,7 @@ def create_mcp_server(
             'Search IT vacancies (updated daily; KZ default, RU optional). Filters: profession (single or '
             'comma-separated aliases), city, work_format (office|hybrid|remote), eligibility '
             '(kz|kz_listed|ru|ru_listed|worldwide), level, query, salary_only, place, source, limit (1-50). '
+            'aggregates.with_salary includes hourly postings (salary_stats excludes hourly). '
             'exclude_seen=True skips seen_bucket; hide_applied=True needs login. No descriptions.'
         ),
         **_tool_opts,
@@ -1037,6 +1038,7 @@ def create_mcp_server(
         name='salary_stats',
         description=(
             'Monthly salary percentiles (p25, median, p75, n) by currency (KZT/RUB/USD/EUR), updated daily. '
+            'with_salary counts month/annual postings only (excludes hourly). '
             'Pass profession/alias plus optional country (KZ|RU), place, level.'
         ),
         **_tool_opts,
@@ -1074,9 +1076,10 @@ def create_mcp_server(
         description=(
             'Match candidate skills against daily-updated vacancies (KZ default, RU optional). Returns '
             'counts (all, missing_0, missing_1, missing_2_3), ready_count (missing_0+missing_1), '
-            'matched_count (passing missing_max), top_missing_skills, and top matches. Filters: profession '
-            '(single or comma-separated), place, city, work_format, eligibility, level, missing_max (default 1; '
-            'null=all), limit (1-25), exclude_seen (default True), mark_seen, seen_bucket, hide_applied.'
+            'matched_count (passing missing_max), top_missing_skills, and top matches (with_salary includes '
+            'hourly postings; salary_stats excludes hourly). Filters: profession (single or comma-separated), '
+            'place, city, work_format, eligibility, level, missing_max (default 1; null=all), limit (1-25), '
+            'exclude_seen (default True), mark_seen, seen_bucket, hide_applied.'
         ),
         **_tool_opts,
     )
