@@ -26,6 +26,10 @@ Open vacancies from hh.kz, hh.ru, freehire.me, Himalayas and Remote OK, collecte
 
 ## MCP server
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo-mcp.gif" width="960" alt="Claude Code with the CareerFlow MCP server: a question about ML vacancies in Moscow, two tool calls, then five vacancies with links and the three skills missing most">
+</p>
+
 You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Nothing else to install or sign up for.
 
 **Claude Code**
@@ -68,13 +72,19 @@ Use it together with the MCP server, or with the CLI alone. Source: [`skills/car
 ## CLI and terminal dashboard
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo.gif?v=4" width="960" alt="CareerFlow in the terminal: vacancy search with skill fit, saved searches, market analytics and the dashboard">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo-cli.gif" width="960" alt="CareerFlow commands: vacancies with skill fit, profession comparison, salaries, top skills and profession match">
 </p>
 
 ```bash
 uvx --from careerflow-cli careerflow    # try it without installing
 uv tool install careerflow-cli          # install, then run: careerflow
 ```
+
+`careerflow` without arguments opens the dashboard:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo-tui.gif" width="960" alt="CareerFlow dashboard: the market of Kazakhstan and Russia, profession match with a learning plan, ML vacancies in Moscow, openings for juniors">
+</p>
 
 Scoop, pipx, updating and removing: [install guide](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/INSTALL.md).
 
