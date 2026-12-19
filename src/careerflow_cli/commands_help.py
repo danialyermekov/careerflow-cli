@@ -16,6 +16,7 @@ _GROUP_ORDER = ('vacancies', 'analytics', 'personal', 'tools')
 _COMMAND_GROUPS: dict[str, str] = {
     'vacancies': 'vacancies',
     'open': 'vacancies',
+    'show': 'vacancies',
     'last': 'vacancies',
     'search': 'vacancies',
     'new': 'vacancies',

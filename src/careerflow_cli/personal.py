@@ -355,6 +355,50 @@ async def run_applications(
     return 0
 
 
+MAX_APPLY_BATCH = 10
+
+
+def _expand_apply_targets(raw_targets: list[str], *, lang: str) -> list[str | int]:
+    """Expand positional targets into URLs and 1-based cache indices (supports `1 3`, `1-4`, `2,5`)."""
+    cli = tr_cli(lang)
+    expanded: list[str | int] = []
+    seen_indices: set[int] = set()
+    for raw_item in raw_targets:
+        piece = str(raw_item).strip()
+        if not piece:
+            continue
+        if piece.startswith(('http://', 'https://')):
+            expanded.append(piece)
+            continue
+        tokens = [t.strip() for t in piece.split(',') if t.strip()]
+        for tok in tokens:
+            if '-' in tok and not tok.startswith('-'):
+                left, right = tok.split('-', 1)
+                if not (left.isdigit() and right.isdigit()):
+                    raise ValueError(cli['apply_invalid_target'])
+                start, end = int(left), int(right)
+                if start < 1 or end < start:
+                    raise ValueError(cli['apply_invalid_target'])
+                if end - start + 1 > MAX_APPLY_BATCH:
+                    raise ValueError(f'Too many vacancies at once (max {MAX_APPLY_BATCH}).')
+                for idx in range(start, end + 1):
+                    if idx not in seen_indices:
+                        seen_indices.add(idx)
+                        expanded.append(idx)
+            elif tok.lstrip('-').isdigit():
+                idx = int(tok)
+                if idx not in seen_indices:
+                    seen_indices.add(idx)
+                    expanded.append(idx)
+            else:
+                raise ValueError(cli['apply_invalid_target'])
+    if not expanded:
+        raise ValueError(cli['apply_invalid_target'])
+    if len(expanded) > MAX_APPLY_BATCH:
+        raise ValueError(f'Too many vacancies at once (max {MAX_APPLY_BATCH}).')
+    return expanded
+
+
 async def run_apply(
     args: argparse.Namespace,
     console: Console,
@@ -362,67 +406,93 @@ async def run_apply(
     lang: str = 'en',
 ) -> int:
     cli = tr_cli(lang)
-    raw = str(getattr(args, 'target', None) or getattr(args, 'url', '') or '').strip()
-    if raw.lstrip('-').isdigit():
-        index = int(raw)
+    raw_targets = getattr(args, 'targets', None)
+    if not raw_targets:
+        single = str(getattr(args, 'target', None) or getattr(args, 'url', '') or '').strip()
+        raw_targets = [single] if single else []
+
+    try:
+        targets = _expand_apply_targets(list(raw_targets), lang=lang)
+    except ValueError as error:
+        console.print(f"[bold {RED}]{cli['error']}:[/] {error}")
+        return 2
+
+    cached: list[dict[str, Any]] | None = None
+    if any(isinstance(t, int) for t in targets):
         cached = load_last_vacancies()
         if not cached:
             console.print(f"[bold {RED}]{cli['error']}:[/] {cli['open_empty_cache']}")
             return 2
-        if index < 1 or index > len(cached):
-            console.print(
-                f"[bold {RED}]{cli['error']}:[/] "
-                + cli['open_out_of_range'].format(index=index, total=len(cached))
-            )
-            return 2
-        chosen = cached[index - 1]
-        if chosen.get('source') and chosen.get('source_id'):
-            payload: dict[str, Any] = {
-                'source': chosen['source'],
-                'source_id': chosen['source_id'],
-                'status': args.status,
-                **({'note': args.note} if args.note else {}),
-            }
-            try:
-                item, created = await client.add_application(payload)
-            except ApiError as error:
-                if error.status_code != 404:
-                    raise
-                fallback: dict[str, Any] = {
-                    'title': chosen.get('title') or '',
-                    'company': chosen.get('company') or None,
-                    'url': chosen.get('url') or '',
+        for t in targets:
+            if isinstance(t, int) and (t < 1 or t > len(cached)):
+                console.print(
+                    f"[bold {RED}]{cli['error']}:[/] "
+                    + cli['open_out_of_range'].format(index=t, total=len(cached))
+                )
+                return 2
+
+    results: list[tuple[dict[str, Any], bool]] = []
+    for target in targets:
+        if isinstance(target, int):
+            assert cached is not None
+            chosen = cached[target - 1]
+            if chosen.get('source') and chosen.get('source_id'):
+                payload: dict[str, Any] = {
+                    'source': chosen['source'],
+                    'source_id': chosen['source_id'],
                     'status': args.status,
                     **({'note': args.note} if args.note else {}),
-                    **({'published_at': chosen['published_at']} if chosen.get('published_at') else {}),
-                    **({'skills': chosen['skills']} if chosen.get('skills') else {}),
                 }
-                item, created = await client.add_application(fallback)
-        elif chosen.get('url'):
-            url = str(chosen['url']).strip()
+                try:
+                    item, created = await client.add_application(payload)
+                except ApiError as error:
+                    if error.status_code != 404:
+                        raise
+                    fallback: dict[str, Any] = {
+                        'title': chosen.get('title') or '',
+                        'company': chosen.get('company') or None,
+                        'url': chosen.get('url') or '',
+                        'status': args.status,
+                        **({'note': args.note} if args.note else {}),
+                        **({'published_at': chosen['published_at']} if chosen.get('published_at') else {}),
+                        **({'skills': chosen['skills']} if chosen.get('skills') else {}),
+                    }
+                    item, created = await client.add_application(fallback)
+            elif chosen.get('url'):
+                url = str(chosen['url']).strip()
+                imported = await client.import_application(url)
+                item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
+            else:
+                console.print(f"[bold {RED}]{cli['error']}:[/] " + cli['open_no_url'].format(index=target))
+                return 2
+        else:
+            url = target
             imported = await client.import_application(url)
             item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
-        else:
-            console.print(f"[bold {RED}]{cli['error']}:[/] " + cli['open_no_url'].format(index=index))
-            return 2
-    elif raw.startswith(('http://', 'https://')):
-        url = raw
-        imported = await client.import_application(url)
-        item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
-    else:
-        console.print(f"[bold {RED}]{cli['error']}:[/] {cli['apply_invalid_target']}")
-        return 2
+        results.append((item, created))
 
     if args.as_json:
-        print(json.dumps({'created': created, 'application': item}, ensure_ascii=False, indent=2))
+        if len(results) == 1:
+            item, created = results[0]
+            print(json.dumps({'created': created, 'application': item}, ensure_ascii=False, indent=2))
+        else:
+            print(
+                json.dumps(
+                    {'results': [{'created': created, 'application': item} for item, created in results]},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
         return 0
-    verb = cli['apply_tracked'] if created else cli['apply_already_tracked']
-    raw_status = str(item.get('status') or '')
-    console.print(
-        f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{str(item.get('id', ''))[:8]}[/] "
-        f"[bold #FAFAFA]{item.get('title')}[/] · {item.get('company') or '—'} "
-        f"({fmt_app_status(raw_status, lang)})"
-    )
+
+    for item, created in results:
+        verb = cli['apply_tracked'] if created else cli['apply_already_tracked']
+        raw_status = str(item.get('status') or '')
+        console.print(
+            f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{str(item.get('id', ''))[:8]}[/] "
+            f"[bold #FAFAFA]{item.get('title')}[/] · {item.get('company') or '—'} "
+            f"({fmt_app_status(raw_status, lang)})"
+        )
     return 0
 
 
