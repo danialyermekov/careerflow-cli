@@ -346,7 +346,7 @@ On the **Market** and **Vacancies** tabs, clicking the **Level** pill cycles `Al
 
 ## MCP server (Claude Desktop & Cursor)
 
-Run a read-only stdio MCP server (`careerflow mcp`) so AI assistants can query live Kazakhstan and Russia IT job-market data without signing in. All tools accept optional `country` (`"KZ"` default, or `"RU"`). The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
+Run a stdio MCP server (`careerflow mcp`) so AI assistants can query Kazakhstan and Russia IT job-market data (updated daily by careerflow.live) without signing in, and optionally read/write your personal applications tracker once signed in via `careerflow login`. Market tools accept optional `country` (`"KZ"` default, or `"RU"`). The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
 
 Tools exposed (compact responses without vacancy descriptions; `hh.kz` items return title, company, link, user-owned application status if tracked, and aggregates only):
 
