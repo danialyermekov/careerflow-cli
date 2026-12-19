@@ -286,6 +286,19 @@ def test_country_query_param_sent_only_for_ru_and_omitted_for_kz(
             return httpx.Response(200, json=RU_SALARIES)
         if path == '/market/vacancies':
             return httpx.Response(200, json={'total': len(vacancies), 'items': vacancies, 'cities': RU_CITIES_META})
+        if path == '/market/vacancies/match' and request.method == 'POST':
+            return httpx.Response(200, json={
+                'total': len(vacancies),
+                'offset': 0,
+                'counts': {'all': len(vacancies), 'exact': 1, 'one': 2, 'almost': 0, 'matched': len(vacancies)},
+                'top_missing': [{'skill': 'pytorch', 'count': 1, 'only_missing': 1}],
+                'cities': RU_CITIES_META,
+                'items': [
+                    {**vacancies[0], 'matched_skills': ['python', 'sql'], 'missing_skills': ['pytorch']},
+                    {**vacancies[1], 'matched_skills': ['python', 'sql'], 'missing_skills': []},
+                    {**vacancies[2], 'matched_skills': ['python', 'sql'], 'missing_skills': ['docker']},
+                ],
+            })
         return httpx.Response(404)
 
     _patch_env(monkeypatch, tmp_path, handler)
@@ -310,7 +323,11 @@ def test_country_query_param_sent_only_for_ru_and_omitted_for_kz(
     assert main_mod.main(['me', '--country', 'ru', '--skills', 'python, sql']) == 0
 
     assert len(seen) >= 10
-    assert all(req.url.params.get('country') == 'RU' for req in seen)
+    for req in seen:
+        if req.method == 'POST':
+            assert json.loads(req.content).get('country') == 'RU'
+        else:
+            assert req.url.params.get('country') == 'RU'
 
     out = capsys.readouterr().out
     assert 'hh.ru' in out
@@ -461,6 +478,19 @@ async def test_mcp_tools_support_country_ru_and_keep_kz_compatible() -> None:
             return httpx.Response(200, json=RU_SALARIES)
         if path == '/market/vacancies':
             return httpx.Response(200, json={'total': len(vacancies), 'items': vacancies, 'cities': RU_CITIES_META})
+        if path == '/market/vacancies/match' and request.method == 'POST':
+            return httpx.Response(200, json={
+                'total': len(vacancies),
+                'offset': 0,
+                'counts': {'all': len(vacancies), 'exact': 1, 'one': 2, 'almost': 0, 'matched': len(vacancies)},
+                'top_missing': [{'skill': 'pytorch', 'count': 1, 'only_missing': 1}],
+                'cities': RU_CITIES_META,
+                'items': [
+                    {**vacancies[0], 'matched_skills': ['python', 'sql'], 'missing_skills': ['pytorch']},
+                    {**vacancies[1], 'matched_skills': ['python', 'sql'], 'missing_skills': []},
+                    {**vacancies[2], 'matched_skills': ['python', 'sql'], 'missing_skills': ['docker']},
+                ],
+            })
         return httpx.Response(404)
 
     client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
@@ -499,7 +529,11 @@ async def test_mcp_tools_support_country_ru_and_keep_kz_compatible() -> None:
         assert match['aggregates']['sources']['hh.ru'] == 2
 
         assert seen
-        assert all(req.url.params.get('country') == 'RU' for req in seen)
+        for req in seen:
+            if req.method == 'POST':
+                assert json.loads(req.content).get('country') == 'RU'
+            else:
+                assert req.url.params.get('country') == 'RU'
 
     # Server wrapper surfaces cross-country eligibility as structured error dict
     class _StubMCP:

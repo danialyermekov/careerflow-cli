@@ -92,6 +92,7 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import (
     VacancyFit,
     apply_fit_and_filter,
+    fit_from_match_item,
     normalize_skill,
     parse_skills_csv,
     resolve_user_skills,
@@ -152,8 +153,10 @@ from careerflow_cli.seen_store import (
     DEFAULT_SEEN_BUCKET,
     clear_seen,
     filter_unseen,
+    get_seen_keys,
     list_seen_summary,
     normalize_bucket,
+    normalize_seen_key,
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
@@ -1626,40 +1629,123 @@ async def _run_subcommand(
 
         applied_map = await _load_applied_map(client)
         pub_after = since_to_published_after(args.since) if args.since else None
-        data = await client.market_vacancies_all(
-            profession=profession,
-            place=place,
-            level=args.level,
-            city=normalize_city(args.city),
-            work_format=args.work_format,
-            eligibility=eligibility,
-            published_after=pub_after,
-            q=args.query,
-            has_salary=True if (args.salary_only or args.min_salary) else None,
-            source=args.source,
-            country=country,
-            limit=args.limit,
-            fresh=False,
-        )
-        raw_items = list(data.get('items') or [])
-        total = int(data.get('total', 0))
+        min_salary_kzt = parse_min_salary(args.min_salary, default_country=country) if args.min_salary else None
         seen_bucket = normalize_bucket(getattr(args, 'seen_bucket', None))
+        exclude_seen = bool(getattr(args, 'exclude_seen', False))
         seen_skipped = 0
-        if getattr(args, 'exclude_seen', False):
-            raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
-        items, fits = _apply_post_filters_and_sort(
-            raw_items,
-            user_skills=user_skills,
-            sort_mode=sort_mode,
-            since=args.since,
-            missing_max=args.missing_max,
-            hide_applied=bool(args.hide_applied),
-            applied_map=applied_map,
-            eligibility=eligibility,
-            min_salary=args.min_salary,
-            exclude=args.exclude,
-            country=country,
-        )
+        match_counts: dict[str, int] | None = None
+        match_top_missing: list[dict[str, Any]] | None = None
+
+        used_server_match = False
+        if needs_fit and user_skills:
+            seen_keys = get_seen_keys(seen_bucket) if exclude_seen else set()
+            since_delta = parse_since(args.since) if args.since else None
+            exclude_terms = parse_exclude_terms(args.exclude) if args.exclude else []
+            server_sort = {'date': 'newest', 'salary': 'salary', 'fit': 'fit'}.get(sort_mode, 'fit')
+
+            def _keep_cli_item(item: dict[str, Any]) -> bool:
+                nonlocal seen_skipped
+                if since_delta is not None and not filter_since([item], since_delta):
+                    return False
+                if eligibility and not filter_by_eligibility([item], eligibility):
+                    return False
+                if min_salary_kzt is not None and not filter_min_salary([item], min_salary_kzt):
+                    return False
+                if exclude_terms and not filter_exclude([item], exclude_terms):
+                    return False
+                if args.hide_applied and applied_map and applied_status_for(item, applied_map):
+                    return False
+                if exclude_seen and seen_keys:
+                    key = normalize_seen_key(item)
+                    if key and key in seen_keys:
+                        seen_skipped += 1
+                        return False
+                return True
+
+            has_post_filter = bool(
+                since_delta is not None
+                or eligibility
+                or min_salary_kzt is not None
+                or exclude_terms
+                or (args.hide_applied and applied_map)
+                or (exclude_seen and seen_keys)
+            )
+            try:
+                match_data = await client.market_vacancies_match_all(
+                    skills=user_skills,
+                    profession=profession,
+                    place=place,
+                    level=args.level,
+                    city=normalize_city(args.city),
+                    work_format=args.work_format,
+                    eligibility=eligibility,
+                    published_after=pub_after,
+                    q=args.query,
+                    exclude=args.exclude,
+                    has_salary=True if (args.salary_only or args.min_salary) else None,
+                    min_salary=min_salary_kzt,
+                    source=args.source,
+                    sort=server_sort,
+                    missing_max=args.missing_max,
+                    country=country,
+                    limit=args.limit,
+                    max_pages=6,
+                    item_filter=_keep_cli_item if has_post_filter else None,
+                    fresh=False,
+                )
+                used_server_match = True
+                items = list(match_data.get('items') or [])
+                fits = [fit_from_match_item(item, user_skills) for item in items]
+                match_counts = dict(match_data.get('counts') or {})
+                raw_top = list(match_data.get('top_missing') or [])
+                if raw_top:
+                    match_top_missing = [
+                        {
+                            'skill': skill_label(str(r.get('skill') or '')),
+                            'count': int(r.get('count') or 0),
+                            'only_missing': int(r.get('only_missing') or 0),
+                        }
+                        for r in raw_top[:5]
+                        if str(r.get('skill') or '').strip()
+                    ]
+                total = int(match_data.get('total') if match_data.get('total') is not None else len(items))
+            except ApiError as error:
+                if error.status_code not in {404, 405}:
+                    raise
+
+        if not used_server_match:
+            data = await client.market_vacancies_all(
+                profession=profession,
+                place=place,
+                level=args.level,
+                city=normalize_city(args.city),
+                work_format=args.work_format,
+                eligibility=eligibility,
+                published_after=pub_after,
+                q=args.query,
+                has_salary=True if (args.salary_only or args.min_salary) else None,
+                source=args.source,
+                country=country,
+                limit=args.limit,
+                fresh=False,
+            )
+            raw_items = list(data.get('items') or [])
+            total = int(data.get('total', 0))
+            if exclude_seen:
+                raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
+            items, fits = _apply_post_filters_and_sort(
+                raw_items,
+                user_skills=user_skills,
+                sort_mode=sort_mode,
+                since=args.since,
+                missing_max=args.missing_max,
+                hide_applied=bool(args.hide_applied),
+                applied_map=applied_map,
+                eligibility=eligibility,
+                min_salary=args.min_salary,
+                exclude=args.exclude,
+                country=country,
+            )
         if getattr(args, 'mark_seen', False) and items:
             store_mark_seen(items, bucket=seen_bucket)
         save_last_vacancies(items)
@@ -1687,7 +1773,9 @@ async def _run_subcommand(
 
         if args.as_json:
             payload: dict[str, Any] = {'country': country.upper(), 'total': total, 'items': items}
-            if getattr(args, 'exclude_seen', False):
+            if match_counts is not None:
+                payload['counts'] = match_counts
+            if exclude_seen:
                 payload['seen_skipped'] = seen_skipped
                 payload['seen_bucket'] = seen_bucket
             if fits is not None:
@@ -1696,7 +1784,11 @@ async def _run_subcommand(
                     {**item, 'fit': {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)}}
                     for item, fit in zip(items, fits, strict=True)
                 ]
-                payload['top_missing'] = [{'skill': name, 'count': cnt} for name, cnt in top_missing_skills(fits)]
+                payload['top_missing'] = (
+                    match_top_missing
+                    if match_top_missing is not None
+                    else [{'skill': name, 'count': cnt} for name, cnt in top_missing_skills(fits)]
+                )
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
         if args.as_csv:

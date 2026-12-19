@@ -13,6 +13,7 @@ from rich.text import Text
 
 from careerflow_cli.api import (
     MAX_VACANCIES_LIMIT,
+    ApiError,
     CareerFlowClient,
     city_label,
     normalize_city,
@@ -25,7 +26,7 @@ from careerflow_cli.export import (
     format_vacancy_eligibility,
     format_work_format,
 )
-from careerflow_cli.fit import compute_fit, normalize_skill, resolve_user_skills
+from careerflow_cli.fit import fit_from_match_item, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import country_market_label, country_short, tr_cli
 from careerflow_cli.me import compute_salary_medians
 from careerflow_cli.professions import (
@@ -44,6 +45,8 @@ def compute_skill_roi(
     user_skills: list[str],
     *,
     top: int = DEFAULT_ROI_TOP,
+    counts: dict[str, Any] | None = None,
+    server_top_missing: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Rank missing skills by how many not-ready/almost-ready postings each single skill unlocks."""
     with_skills = 0
@@ -56,7 +59,7 @@ def compute_skill_roi(
     demand_items: dict[str, list[dict[str, Any]]] = {}
 
     for item in items:
-        fit = compute_fit(item.get('skills'), user_skills)
+        fit = fit_from_match_item(item, user_skills)
         if fit.total == 0:
             continue
         with_skills += 1
@@ -80,10 +83,32 @@ def compute_skill_roi(
             elif missing_count == 1:
                 unlocks_exact[norm] = unlocks_exact.get(norm, 0) + 1
 
+    server_demand: dict[str, int] = {}
+    if server_top_missing:
+        for entry in server_top_missing:
+            raw_s = str(entry.get('skill') or '').strip()
+            norm = normalize_skill(raw_s)
+            if not norm:
+                continue
+            if norm not in display_names:
+                display_names[norm] = skill_label(raw_s)
+            server_demand[norm] = max(server_demand.get(norm, 0), int(entry.get('count') or 0))
+            only_m = int(entry.get('only_missing') or 0)
+            if only_m > unlocks_exact.get(norm, 0):
+                unlocks_exact[norm] = only_m
+
+    denom = int((counts or {}).get('all') or 0) or with_skills
+    if counts:
+        exact_now = int(counts.get('exact') or 0)
+        ready_now = exact_now + int(counts.get('one') or 0)
+        with_skills = denom
+
+    all_norms = set(demand_items.keys()) | set(server_demand.keys())
     rows: list[dict[str, Any]] = []
-    for norm, matched_postings in demand_items.items():
-        demand = len(matched_postings)
-        share_pct = round(demand / with_skills * 100.0, 1) if with_skills else 0.0
+    for norm in all_norms:
+        matched_postings = demand_items.get(norm) or []
+        demand = max(len(matched_postings), server_demand.get(norm, 0))
+        share_pct = round(demand / denom * 100.0, 1) if denom else 0.0
         rows.append({
             'skill': display_names[norm],
             'unlocks_ready': unlocks_ready.get(norm, 0),
@@ -95,7 +120,7 @@ def compute_skill_roi(
 
     rows.sort(key=lambda r: (-r['unlocks_ready'], -r['unlocks_exact'], -r['demand'], r['skill']))
     return {
-        'scanned': len(items),
+        'scanned': denom if counts else len(items),
         'with_skills': with_skills,
         'ready_now': ready_now,
         'exact_now': exact_now,
@@ -175,20 +200,55 @@ async def run_roi(
     eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
     level = getattr(args, 'level', None)
 
-    data = await client.market_vacancies_all(
-        profession=profession,
-        place=place,
-        level=level,
-        city=city,
-        work_format=work_format,
-        eligibility=eligibility,
-        country=eff_country,
-        limit=limit,
-        fresh=False,
+    used_server_match = False
+    counts: dict[str, Any] | None = None
+    server_top_missing: list[dict[str, Any]] | None = None
+    try:
+        match_data = await client.market_vacancies_match_all(
+            skills=user_skills,
+            profession=profession,
+            place=place,
+            level=level,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            country=eff_country,
+            missing_max=2,
+            sort='fit',
+            limit=limit,
+            max_pages=4,
+            fresh=False,
+        )
+        used_server_match = True
+        items = filter_by_eligibility(list(match_data.get('items') or []), eligibility)
+        counts = dict(match_data.get('counts') or {})
+        server_top_missing = list(match_data.get('top_missing') or [])
+        total_open = int(counts.get('all') or match_data.get('total') or len(items))
+    except ApiError as error:
+        if error.status_code not in {404, 405}:
+            raise
+
+    if not used_server_match:
+        data = await client.market_vacancies_all(
+            profession=profession,
+            place=place,
+            level=level,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            country=eff_country,
+            limit=limit,
+            fresh=False,
+        )
+        items = filter_by_eligibility(list(data.get('items') or []), eligibility)
+        total_open = int(data.get('total') or len(items))
+    result = compute_skill_roi(
+        items,
+        user_skills,
+        top=top,
+        counts=counts,
+        server_top_missing=server_top_missing,
     )
-    items = filter_by_eligibility(list(data.get('items') or []), eligibility)
-    total_open = int(data.get('total') or len(items))
-    result = compute_skill_roi(items, user_skills, top=top)
 
     payload: dict[str, Any] = {
         'skills_used': user_skills,
