@@ -1,30 +1,34 @@
 ---
 name: careerflow
-description: Query daily-updated Kazakhstan (KZ) and Russia (RU) IT job-market data via CareerFlow MCP or CLI (vacancies, skill fit/ROI, salaries in KZT/RUB/USD/EUR, cities, companies, profession comparisons, application tracking).
+description: Query Kazakhstan (KZ) and Russia (RU) IT job-market data (updated daily) via CareerFlow MCP or CLI: vacancy search, skill-gap fit, role briefs, city splits, salary percentiles, saved searches, and application tracking.
 ---
 
-IT job-market data for Kazakhstan (`KZ`, default) and Russia (`RU`), updated daily by `careerflow.live` (`hh.kz`/`hh.ru`, `freehire.me`, `himalayas.app`, `remoteok.com`). Market queries need no login.
+Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.live` (`hh.kz`/`hh.ru`, `freehire.me`, `himalayas.app`, `remoteok.com`). Market tools need no login; application tracking needs `careerflow login`.
 
-## MCP vs CLI
+## Question -> tool routing (prefer MCP)
 
-1. **Prefer MCP** (all 6 market tools take `country="KZ"` default or `"RU"`):
-   - `market_overview` — counts, in-country/remote, 7d new, sources, top professions/skills.
-   - `search_vacancies` — `country`, `profession` (or `"ds, ml"`), `city`, `work_format`, `eligibility`, `level`, `query`, `salary_only`, `place`, `source`, `limit`, `exclude_seen` (default `True`), `mark_seen`, `seen_bucket`, `hide_applied`.
-   - `top_skills` — top skills by share (%) and open count.
-   - `salary_stats` — monthly `p25`/`median`/`p75` + `n` per currency (`KZT`, `RUB`, `USD`, `EUR`).
-   - `compare_professions` — 2–6 professions side by side with `updated`, salaries, sources, top skills.
-   - `match_skills_to_vacancies` — readiness counts, top missing skills, best matches (`missing_max=1` default).
-   - `manage_seen` — `mark` / `unmark` / `list` / `clear` local seen buckets.
-   - `track_application` / `list_applications` — track/update/list applications (requires `careerflow login`).
-2. **Use CLI (`--json`)** when MCP is unavailable or for `me`, `roi`, `cities`, `companies`, `digest`, `search`, `new`, `seen`, `commands <cmd> --json`, or exports (`-o file.csv --append`). Fallback without install: `uvx --from careerflow-cli careerflow ...`. Setup: [`references/setup.md`](references/setup.md).
+| Question | Tool |
+| --- | --- |
+| Full analytics for one role (open, 7d new, salaries, skills, cities, sources) | `role_brief` |
+| Compare 2-6 roles side by side | `compare_professions` |
+| Skill match, readiness counts & top missing skills (`skills` optional -> uses saved profile) | `match_skills_to_vacancies` |
+| Search vacancies (city, format, eligibility, level, salary, keyword, source) | `search_vacancies` |
+| City & remote breakdown (server city counts + sampled formats/salaries/skills) | `get_cities_breakdown` |
+| Overall market snapshot & trend | `market_overview` |
+| Top skills list only | `top_skills` |
+| Salary percentiles only (`p25`/`median`/`p75`/`n`) | `salary_stats` |
+| User's saved skills, default market & saved search names | `get_my_profile` |
+| Saved CLI searches & unseen new vacancies | `saved_searches` |
+| Mark/unmark/list/clear shown URLs (`agent_seen.json`) | `manage_seen` |
+| Track/update or list job applications (only on explicit user request) | `track_application`, `list_applications` |
+
+CLI fallback: `careerflow <cmd> --json` (or `me`, `roi`, `companies`, `digest`, `show`, `apply`, `-o file.csv --append`). Run `careerflow commands <cmd> --json` offline for exact flags. Setup: [`references/setup.md`](references/setup.md).
 
 ## Conventions & rules
 
-- **Countries**: `KZ` (`kz`, `kz_listed`, `worldwide`; `astana`, `almaty`, `shymkent`, ...) and `RU` (`ru`, `ru_listed`, `worldwide`; `moscow`, `saint-petersburg`, `kazan`, `novosibirsk`, `innopolis`, ...). Never mix cross-country eligibility; small/empty initial RU counts are expected.
+- **Country**: default `country="KZ"`. On Russian cities (`Moscow`, `Москва`, `SPb`, `СПб`, `Kazan`, `Novosibirsk`, `Yekaterinburg`, `Innopolis`, etc.) or RUB, pass `country="RU"` on the first call.
 - **Aliases**: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `proj`, `ux`, `mobile`, `fe`, `fs`, `be`, `1c`, `cloud`/`devops`, `sec`, `sysadmin`, `support`, `architect`, `se`.
-- **Formats / levels**: `office|hybrid|remote`; `junior|junior-1-3|middle|senior|lead`. Readiness bar: `missing_max=1`.
-- **Accuracy**: cite `updated`, salary sample `n`, and direct vacancy URLs; keep currencies separate; do not interpolate empty salary groups.
-- **`hh` boundary**: for `source="hh"` (`hh.kz`/`hh.ru`) use only title, company, URL, and aggregates; never scrape or pass `hh` descriptions to third-party services.
-- **Rate limit**: 240 GET/min per IP to `/market/*`; batch queries.
-- **Seen**: `exclude_seen=True` by default; pass `exclude_seen=False` for market analysis or full listings. Call `manage_seen(action="mark", urls=[...])` only with the exact URLs included in your final answer.
-- **Applications**: call `track_application` ONLY on explicit user confirmation/request; on auth error ask the user to run `careerflow login`.
+- **Filters**: KZ eligibility `kz|worldwide|kz_listed`; RU `ru|worldwide|ru_listed` (never mix across countries). Formats: `office|hybrid|remote`. Levels: `junior|junior-1-3|middle|senior|lead`. Readiness bar: `missing_max=1`.
+- **Accuracy**: cite `updated` date, salary sample size `n`, direct URLs, and both shown and total/ready counts (e.g. "shown 10 of 52 ready"). Keep `KZT`/`RUB`/`USD`/`EUR` separate; never invent medians when `groups` is empty.
+- **`hh` boundary**: `source="hh"` rows are title, company, URL, and aggregates only; never scrape `hh` or send `hh` descriptions elsewhere.
+- **Seen & rate limit**: `exclude_seen=True` skips shown URLs (pass `False` for full market analysis). Mark only URLs included in your final answer with `manage_seen(action="mark")`. Limit: 240 GET/min per IP.
