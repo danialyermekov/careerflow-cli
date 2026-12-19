@@ -10,6 +10,8 @@ compact without vacancy descriptions, and `source="hh"` rows remain strictly lim
 to title, company, url, source, user-owned application status (if tracked), and
 top-level aggregates.
 """
+from __future__ import annotations
+
 import asyncio
 import sys
 from collections import Counter
@@ -17,7 +19,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from careerflow_cli.analytics import _sum_new_recent
 from careerflow_cli.api import (
     ELIGIBILITY_VALUES,
     VACANCY_LEVELS,
@@ -42,12 +43,6 @@ from careerflow_cli.export import (
     format_vacancy_salary,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, top_missing_skills
-from careerflow_cli.personal import (
-    APPLICATION_STATUSES,
-    REJECTION_REASONS,
-    _match_id_prefix,
-    _submit_imported_application,
-)
 from careerflow_cli.professions import (
     ProfessionNotFoundError,
     normalize_place,
@@ -65,6 +60,15 @@ from careerflow_cli.seen_store import (
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+
+_APPLICATION_STATUSES = ('applied', 'interview', 'offer', 'rejected', 'no_response')
+_REJECTION_REASONS = ('skills', 'experience', 'english', 'other', 'unknown')
+
+
+def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int:
+    real = [row for row in series if not row.get('reconstructed')]
+    window = (real or series)[-days:]
+    return sum(int(row.get('new') or 0) for row in window)
 
 MCP_INSTALL_HINT = (
     'The optional `mcp` package is required for `careerflow mcp`.\n'
@@ -663,8 +667,10 @@ async def tool_track_application(
     """Track a vacancy application or update an existing application's status (requires `careerflow login`)."""
     if not client.is_authenticated:
         raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
-    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status') or 'applied'
-    resolved_reason = _normalize_optional_choice(reason, REJECTION_REASONS, 'reason')
+    from careerflow_cli.personal import _match_id_prefix, _submit_imported_application
+
+    resolved_status = _normalize_optional_choice(status, _APPLICATION_STATUSES, 'status') or 'applied'
+    resolved_reason = _normalize_optional_choice(reason, _REJECTION_REASONS, 'reason')
     clean_url = str(url).strip() if url and str(url).strip() else None
     clean_app_id = str(application_id).strip() if application_id and str(application_id).strip() else None
     clean_note = str(note).strip() if note is not None and str(note).strip() else None
@@ -740,7 +746,7 @@ async def tool_list_applications(
     """List the signed-in user's tracked job applications and funnel summary (requires `careerflow login`)."""
     if not client.is_authenticated:
         raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
-    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status')
+    resolved_status = _normalize_optional_choice(status, _APPLICATION_STATUSES, 'status')
     clamped = max(1, min(int(limit), 100))
 
     data = await client.list_applications(fresh=True)

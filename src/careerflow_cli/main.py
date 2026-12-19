@@ -1,4 +1,6 @@
 """CLI entry point for CareerFlow: launches the pixel TUI or runs fast stdout subcommands."""
+from __future__ import annotations
+
 import argparse
 import asyncio
 import contextlib
@@ -11,7 +13,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -40,7 +41,6 @@ from careerflow_cli.api import (
     source_name,
     validate_eligibility_for_country,
 )
-from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.apps_analytics import run_applications_export, run_applications_stats
 from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import (
@@ -1854,9 +1854,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     api_url = args.api_url or cfg.api_url or None
     no_color = bool(args.no_color or os.environ.get('NO_COLOR'))
 
-    token = get_token(api_url) if client is None else None
-
     if args.command is None:
+        token = get_token(api_url) if client is None else None
         if no_color:
             os.environ['NO_COLOR'] = '1'
         relaunch_argv = _build_relaunch_argv(args)
@@ -1874,6 +1873,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
                             return relaunch_careerflow(relaunch_argv, console=console, lang=lang)
                         return rc
                     skip_tui_update_check = True
+        from careerflow_cli.app import CareerFlowApp
+
         app = CareerFlowApp(
             client=client,
             api_url=api_url,
@@ -1931,6 +1932,15 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
 
     console = Console(no_color=no_color)
     cli = tr_cli(lang)
+    _PUBLIC_ONLY_COMMANDS = frozenset({
+        'market', 'juniors', 'professions', 'profession', 'compare',
+        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
+    })
+    token = (
+        get_token(api_url)
+        if (client is None and args.command not in _PUBLIC_ONLY_COMMANDS)
+        else None
+    )
     spinner_hook = None
     if client is None and _should_use_spinner(args):
         target_host = urlparse(api_url or DEFAULT_API_URL).netloc or (api_url or DEFAULT_API_URL)
@@ -1973,14 +1983,18 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     except ApiError as error:
         console.print(f"[bold #EF4444]{cli['error']}:[/] {format_api_error(error, lang, default_url=api_url or DEFAULT_API_URL)}")
         return 1
-    except httpx.TimeoutException:
-        msg = cli['err_cold_start_timeout'].format(url=api_url or DEFAULT_API_URL)
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
-        return 1
-    except httpx.HTTPError:
-        msg = cli['err_unreachable'].format(url=api_url or DEFAULT_API_URL)
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
-        return 1
+    except Exception as error:
+        import httpx
+
+        if isinstance(error, httpx.TimeoutException):
+            msg = cli['err_cold_start_timeout'].format(url=api_url or DEFAULT_API_URL)
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
+            return 1
+        if isinstance(error, httpx.HTTPError):
+            msg = cli['err_unreachable'].format(url=api_url or DEFAULT_API_URL)
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
+            return 1
+        raise
 
 
 if __name__ == '__main__':
