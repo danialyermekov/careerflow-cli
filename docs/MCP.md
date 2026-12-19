@@ -33,7 +33,7 @@ args = ["--from", "careerflow-cli[mcp]", "careerflow", "mcp"]
 
 If you installed it with `uv tool install "careerflow-cli[mcp]"`, the command is `careerflow` with the argument `mcp`.
 
-From version 0.5.1 the CLI can write these settings itself: `careerflow mcp install claude-code` (or `claude-desktop`, `cursor`, `codex`).
+From version 0.5.1 the CLI can write these settings itself: `careerflow mcp install claude-code` (or `claude-desktop`, `cursor`).
 
 ## Tools
 

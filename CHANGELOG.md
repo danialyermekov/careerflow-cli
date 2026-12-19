@@ -4,17 +4,23 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
-- MCP (`search_vacancies`, `match_skills_to_vacancies`): move page-scoped `sources` and `with_salary` to `page_aggregates` and move `seen_skipped` / `applied_skipped` / `marked_seen` / `seen_bucket` to `filters`; keep `aggregates` strictly for full-selection server fields (`top_missing_skills`, plus root `sources` translated via `source_name` and `with_salary` including hourly postings when provided by the server; `salary_stats.with_salary` excludes hourly).
-- MCP (`match_skills_to_vacancies`): rename `counts` buckets to `all`, `missing_0`, `missing_1`, `missing_2_3` (removing ambiguous `almost`/`matched`), return applied `missing_max`, and drop duplicate `scanned` field.
-- MCP (`get_cities_breakdown`, `salary_stats`, `role_brief`, `compare_professions`) & CLI (`cities`): align city salary counting with the server rule (month/annual period, non-empty currency, amount > 0), separate hourly postings into `sample_hourly` (`hourly` in CLI JSON), enforce `MIN_SALARY_SAMPLE = 5` per currency before reporting medians, and include `min_sample_per_currency: 5`.
-- MCP (`salary_stats`, `get_cities_breakdown`, `search_vacancies`, `match_skills_to_vacancies`) & CLI (`vacancies --json`): propagate `updated` from the server root response (`null` when absent).
-- MCP: expose JSON Schema `enum` hints (derived from shared constants) for `country`, `work_format`, `eligibility`, `level`, `source`, `action`, `status`, `reason`, and `place` while preserving case-insensitive and synonym normalization at runtime (verified on `mcp` 1.x and 2.x).
-- MCP: format unknown-profession and missing-skills errors with valid profession aliases/names directly instead of telling agents to run CLI commands (auth errors still mention `careerflow login`).
-- MCP (`market_overview`, `compare_professions`): remove duplicate `kz`/`ru` count field in favor of `in_country`.
-- CLI (`doctor`): display both account profile skills count and `config.toml` skills count alongside which source is used for `--fit` (using the same resolution helper as `--fit`), and report when the account profile cannot be loaded without failing `doctor`.
-- CLI & MCP (`skill_label`): fix capitalization for `MLOps`, `MongoDB`, `XML`, `A/B testing`, `BPMN`, `UML`, `JSON`, `SOAP`, `VPN`, `ITIL`, `TCP/IP`, `Android`, and 24 additional real skills observed in the KZ and RU markets (`NoSQL`, `BigQuery`, `ClickHouse`, `gRPC`, `IAM`, `ISO 27001`, `OWASP`, `PMP`, `RabbitMQ`, `SAP`, `SIEM`, `SOC`, `UX research`, `VMware`, etc.).
-- MCP: return canonical filter values for vacancy `level` (`junior`/`middle`/`senior`/`lead` instead of `Jun`/`Mid`/`Sen`; CLI tables keep compact abbreviations), omit empty `company` fields, and add `top_cities_note` to `role_brief` and `get_cities_breakdown`.
-- Docs (`SKILL.md`, `COMMANDS.md`, `MCP.md`): document that `vacancies --exclude-seen`/`--mark-seen`/`--seen-bucket`, `careerflow seen`, and MCP `manage_seen` share `agent_seen.json` while saved searches (`new`, `digest --mark-seen`, MCP `saved_searches`) use `seen_vacancies.json`; document that `--dedupe` skips postings with an empty company.
+## [0.5.2] - 2026-12-19
+
+**MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.
+
+- `match_skills_to_vacancies`: `counts` is now `all`, `missing_0`, `missing_1`, `missing_2_3` (was `exact`, `one`, `almost`, `matched`); `scanned` is gone and the applied `missing_max` is returned.
+- `search_vacancies` and `match_skills_to_vacancies`: `aggregates` describes every matching vacancy, so it no longer changes with `limit`. Numbers for the returned page are in `page_aggregates`; `seen_skipped`, `applied_skipped`, `marked_seen` and `seen_bucket` are in `filters`.
+- `market_overview` and `compare_professions`: the duplicate `kz`/`ru` field is removed, use `in_country`.
+- Vacancy `level` is `junior`, `middle`, `senior` or `lead`, the same values the filter takes; an empty `company` is left out.
+
+Other changes:
+
+- MCP and `careerflow vacancies --json` return `updated`, the day the data was collected.
+- City breakdowns (`careerflow cities` and MCP) count monthly and annual salaries like `salary_stats`, show hourly pay separately and give a median only from 5 salaries per currency.
+- MCP tool schemas list the allowed values; other letter case and synonyms still work. Unknown-profession errors list the valid names.
+- `careerflow doctor` shows how many skills the account and the config hold and which ones `--fit` uses.
+- Fixed the spelling of skill names such as MLOps, MongoDB, XML, BPMN and A/B testing.
+- Docs: which commands share the seen-vacancies list, and why `--dedupe` skips postings without a company.
 
 ## [0.5.1] - 2026-12-19
 
@@ -83,7 +89,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 - Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
 
-[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.1...v0.4.2
