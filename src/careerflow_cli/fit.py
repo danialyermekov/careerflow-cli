@@ -1,5 +1,4 @@
 """Vacancy skill-fit calculation, ranking, missing-max filtering, and gap aggregation."""
-import contextlib
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -197,20 +196,63 @@ def top_missing_skills(fits: list[VacancyFit], *, limit: int = 5) -> list[tuple[
     return [(display[norm], count) for norm, count in ranked[:limit]]
 
 
+@dataclass(frozen=True)
+class ResolvedSkills:
+    skills: list[str]
+    source: str | None
+    account_count: int | None
+    config_count: int
+    account_error: str | None = None
+
+
+async def resolve_user_skills_detail(
+    skills_arg: str | None,
+    client: CareerFlowClient,
+    cfg: UserConfig,
+) -> ResolvedSkills:
+    """Resolve active skills (priority: --skills -> account profile -> config) with source metadata."""
+    explicit = parse_skills_csv(skills_arg)
+    cfg_skills = list(cfg.skills)
+    if explicit:
+        return ResolvedSkills(
+            skills=explicit,
+            source='flag',
+            account_count=None,
+            config_count=len(cfg_skills),
+        )
+    account_count: int | None = None
+    account_error: str | None = None
+    if client.is_authenticated:
+        import httpx
+
+        from careerflow_cli.personal import extract_profile_skills
+
+        try:
+            profile_skills = await extract_profile_skills(client)
+            account_count = len(profile_skills)
+            if profile_skills:
+                return ResolvedSkills(
+                    skills=profile_skills,
+                    source='account',
+                    account_count=account_count,
+                    config_count=len(cfg_skills),
+                )
+        except (ApiError, httpx.HTTPError) as error:
+            account_error = str(error) or 'unavailable'
+    return ResolvedSkills(
+        skills=cfg_skills,
+        source='config' if cfg_skills else None,
+        account_count=account_count,
+        config_count=len(cfg_skills),
+        account_error=account_error,
+    )
+
+
 async def resolve_user_skills(
     skills_arg: str | None,
     client: CareerFlowClient,
     cfg: UserConfig,
 ) -> list[str]:
     """Priority: explicit --skills, then signed-in account profile, then local config."""
-    explicit = parse_skills_csv(skills_arg)
-    if explicit:
-        return explicit
-    if client.is_authenticated:
-        from careerflow_cli.personal import extract_profile_skills
-
-        with contextlib.suppress(ApiError):
-            profile_skills = await extract_profile_skills(client)
-            if profile_skills:
-                return profile_skills
-    return list(cfg.skills)
+    detail = await resolve_user_skills_detail(skills_arg, client, cfg)
+    return detail.skills

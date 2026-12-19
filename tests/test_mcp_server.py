@@ -177,7 +177,7 @@ async def test_tool_search_vacancies_returns_hh_fields_without_descriptions() ->
     assert 'description' not in hh_item
     assert hh_item['work_format'] == 'office'
     assert hh_item['place'].startswith('Almaty')
-    assert hh_item['level'] == 'Sen'
+    assert hh_item['level'] == 'senior'
     assert hh_item['salary']
     assert hh_item['skills'] == ['SQL', 'Python']
     assert hh_item['title'] == 'Senior Data Analyst'

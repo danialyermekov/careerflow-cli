@@ -365,7 +365,7 @@ async def test_tui_match_ordered_learning_path_and_step_marking(monkeypatch, tmp
         plan_text = str(guest_app.query_one('#match-gap-body', Static).render())
         assert 'Сейчас 20 из 70 → 41 после плана · ≈ 50 ч' in plan_text
         assert 'Power BI' in plan_text and 'Tableau' in plan_text
-        assert plan_text.index('Power BI') < plan_text.index('Tableau') < plan_text.index('A/b testing')
+        assert plan_text.index('Power BI') < plan_text.index('Tableau') < plan_text.index('A/B testing')
         assert '+8 вакансий' in plan_text and '≈ 15 ч' in plan_text
         assert 'Power BI Free' in plan_text
         assert guest_app.check_action('mark_step_done', ()) is False

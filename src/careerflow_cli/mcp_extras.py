@@ -21,6 +21,8 @@ from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
+TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that accept this country.'
+
 
 def _sum_new_7d(series: list[dict[str, Any]]) -> int:
     real = [pt for pt in series if not pt.get('reconstructed')]
@@ -134,6 +136,7 @@ async def tool_role_brief(
             for s in (hist.get('skills') or [])[:10]
         ],
         'top_cities': top_cities,
+        'top_cities_note': TOP_CITIES_NOTE,
     }
     if juniors is not None:
         jrow = next(
@@ -254,6 +257,7 @@ async def tool_get_cities_breakdown(
             f'sample_formats, sample_salaries (min {MIN_SALARY_SAMPLE} per currency, month/annual only), '
             f'and sample_top_skills are computed from {len(items)} sampled postings.'
         ),
+        'top_cities_note': TOP_CITIES_NOTE,
         'locations': merged_rows[:clamped_top],
     }
 

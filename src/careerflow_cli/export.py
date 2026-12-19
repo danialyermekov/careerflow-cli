@@ -109,18 +109,24 @@ def format_work_format(fmt: str | None, lang: str = 'en') -> str:
     return _WORK_FORMAT_LABELS.get(lang, _WORK_FORMAT_LABELS['en']).get(key, key.capitalize())
 
 
-def format_vacancy_level(item: dict[str, Any]) -> str:
-    """Compact seniority code for tables: Jun / Mid / Sen / Lead / —."""
+def normalize_vacancy_level(item: dict[str, Any]) -> str | None:
+    """Canonical seniority value matching API/MCP filter values: junior / middle / senior / lead, or None."""
     raw = str(item.get('seniority') or '').strip().lower()
     if raw in {'intern', 'entry-level', 'junior'}:
-        return 'Jun'
+        return 'junior'
     if raw in {'mid-level', 'middle'}:
-        return 'Mid'
+        return 'middle'
     if raw == 'senior':
-        return 'Sen'
+        return 'senior'
     if raw in {'manager', 'director', 'lead', 'staff', 'principal'}:
-        return 'Lead'
-    return '—'
+        return 'lead'
+    return None
+
+
+def format_vacancy_level(item: dict[str, Any]) -> str:
+    """Compact seniority code for tables: Jun / Mid / Sen / Lead / —."""
+    canon = normalize_vacancy_level(item)
+    return {'junior': 'Jun', 'middle': 'Mid', 'senior': 'Sen', 'lead': 'Lead'}.get(canon or '', '—')
 
 
 def _country_place_label(country_code: str, lang: str = 'en') -> str:
