@@ -1,0 +1,40 @@
+{
+  "git_commit": "bcc50b6",
+  "git_dirty": true,
+  "mcp_new_version": "0.5.0",
+  "mcp_0_5_0_version": "0.5.0",
+  "started_utc": "2026-12-19T12:50:52.014591+00:00",
+  "timeout_seconds": 600,
+  "mcp_0_5_0_launch_mode": "preinstalled_venv",
+  "auth_disabled": true,
+  "snapshot_before": {
+    "KZ": {
+      "updated": "2026-12-19",
+      "open": 2035,
+      "in_country": 775,
+      "remote": 1260
+    },
+    "RU": {
+      "updated": "2026-12-19",
+      "open": 14521,
+      "in_country": 11881,
+      "remote": 2640
+    }
+  },
+  "finished_utc": "2026-12-19T13:18:39.132990+00:00",
+  "snapshot_after": {
+    "KZ": {
+      "updated": "2026-12-19",
+      "open": 2035,
+      "in_country": 775,
+      "remote": 1260
+    },
+    "RU": {
+      "updated": "2026-12-19",
+      "open": 14521,
+      "in_country": 11881,
+      "remote": 2640
+    }
+  },
+  "data_drift": []
+}

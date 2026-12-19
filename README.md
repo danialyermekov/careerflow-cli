@@ -245,7 +245,7 @@ careerflow config --country ru          # make Russia your default market
 careerflow search save ml-msk --country ru --profession ml --city moscow
 ```
 
-In the TUI, press `g` (or click the `KZ`/`RU` pill in the top bar) to switch markets on the fly. All 6 MCP tools also accept `country="RU"`.
+In the TUI, press `g` (or click the `KZ`/`RU` pill in the top bar) to switch markets on the fly. All market MCP tools also accept `country="RU"`.
 
 ## Learning plan
 
@@ -344,23 +344,36 @@ Global flags: `--country kz|ru`, `--lang en|ru|kk`, `--no-splash`, `--no-color` 
 
 On the **Market** and **Vacancies** tabs, clicking the **Level** pill cycles `All → Junior → Junior 1–3 → Middle → Senior → Lead`.
 
-## MCP server (Claude Desktop & Cursor)
+## MCP server (Claude Code, Claude Desktop, Cursor & Codex)
 
 Run a stdio MCP server (`careerflow mcp`) so AI assistants can query Kazakhstan and Russia IT job-market data (updated daily by careerflow.live) without signing in, and optionally read/write your personal applications tracker once signed in via `careerflow login`. Market tools accept optional `country` (`"KZ"` default, or `"RU"`). The `mcp` dependency is optional (`careerflow-cli[mcp]`) so the base CLI stays lightweight.
 
-Tools exposed (compact responses without vacancy descriptions; `hh.kz` items return title, company, link, user-owned application status if tracked, and aggregates only):
+Tools exposed (compact responses without vacancy descriptions; `hh.kz`/`hh.ru` items return title, company, link, user-owned application status if tracked, and aggregates only):
 
-- `market_overview` — open counts, KZ/remote split, 7-day new count, sources, top professions, and top skills
-- `search_vacancies` — search by profession, city, work format, level, text query, salary, source, plus toggleable `exclude_seen` / `seen_bucket` and `hide_applied`
-- `top_skills` — most demanded skills across the market or one profession
-- `salary_stats` — monthly `p25` / `median` / `p75` by currency, filterable by place and level
+- `market_overview` — open counts, KZ/RU vs remote split, 7-day new count, sources, top professions, and top skills
+- `role_brief` — single-turn dossier for one profession: open counts, 7d new, salaries with `n`, top 10 skills, sources, and top cities
+- `search_vacancies` — search by profession (single or comma-separated aliases), city, work format, eligibility, level, text query, salary, source, plus toggleable `exclude_seen` / `seen_bucket` and `hide_applied`
+- `match_skills_to_vacancies` — server-side full-market matching (`POST /market/vacancies/match`): readiness counts, top missing skills, and best matching vacancies (with `exclude_seen` / `seen_bucket` / `hide_applied`)
 - `compare_professions` — side-by-side comparison of 2–6 professions
-- `match_skills_to_vacancies` — readiness counts, top missing skills, and best matching vacancies (with `exclude_seen` / `seen_bucket` / `hide_applied`)
+- `top_skills` — most demanded skills across the market or one profession
+- `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), filterable by place and level
+- `get_cities_breakdown` — server open counts per city plus sampled work-format split, salaries, and top skills
+- `get_my_profile` — read saved local defaults (country, language, place, saved skills, saved search names; no secrets)
+- `saved_searches` — list saved CLI searches or check unseen new vacancies across them
 - `manage_seen` — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`)
 - `track_application` — add or update an application (`applied`, `interview`, `offer`, `rejected`, `no_response`) when signed in via `careerflow login`
-- `list_applications` — inspect tracked applications and conversion summary when signed in via `careerflow login`
+- `list_applications` — inspect tracked applications and funnel summary when signed in via `careerflow login`
 
-**Claude Desktop** (`claude_desktop_config.json`) or **Cursor** (`.cursor/mcp.json` / `~/.cursor/mcp.json`):
+One-command setup for supported clients:
+
+```bash
+careerflow mcp install claude-code      # registers via `claude mcp add`
+careerflow mcp install claude-desktop   # updates claude_desktop_config.json safely
+careerflow mcp install cursor           # updates ~/.cursor/mcp.json safely
+careerflow mcp install codex            # updates Codex MCP config safely
+```
+
+Or configure **Claude Desktop** (`claude_desktop_config.json`) / **Cursor** (`.cursor/mcp.json` / `~/.cursor/mcp.json`) manually:
 
 ```json
 {
@@ -396,19 +409,20 @@ npx skills add danialyermekov/careerflow-cli
 
 Or copy `skills/careerflow/` into your agent's skills directory (`~/.claude/skills/`, `~/.codex/skills/`, `~/.gemini/config/skills/`, or `.cursor/skills/`).
 
-### Benchmark: Web Search vs CareerFlow MCP + Skill
+### Benchmark: Web Search vs CareerFlow MCP 0.5.0 vs New MCP (KZ + RU)
 
-Medians across 12 isolated, counterbalanced Claude Code runs (`claude-opus-5-5`, `--effort medium`, 3 Kazakhstan IT job-search & market-analytics prompts x 2 repeats):
+Medians across 30 isolated, counterbalanced Claude Code runs (`claude-opus-5-5`, `--effort medium`, 5 Kazakhstan & Russia IT job-search and market-analytics prompts x 3 arms x 2 repeats, 0 errors, 0 timeouts, verified 0 mid-run data drift):
 
-| Metric | WebSearch + WebFetch | CareerFlow MCP + Skill | Delta |
-| --- | ---: | ---: | ---: |
-| Wall-clock time | 104.8 s | **23.7 s** | **4.4x faster** |
-| Agent turns | 25.0 | **5.0** | **5.0x fewer** |
-| Total tokens (incl. cache) | 92,866 | **22,358** | **4.2x fewer** |
-| API-equivalent cost | $0.3623 (188 ₸) | **$0.1103 (57 ₸)** | **3.3x cheaper** |
-| Job boards covered | 1.0 | **2.0** | **2.0x broader** |
+| Metric | WebSearch + WebFetch | CareerFlow MCP 0.5.0 | CareerFlow MCP (new) | New vs Web |
+| --- | ---: | ---: | ---: | --- |
+| Wall-clock time | 107.9 s | 19.5 s | **17.9 s** | **6.0x faster** |
+| Agent turns | 28.5 | 5.0 | **3.0** | **9.5x fewer** |
+| Total tokens (incl. cache) | 115,968 | 42,772 | **35,694** | **3.2x fewer** |
+| API-equivalent cost | $0.4236 (220 ₸) | $0.1317 (68 ₸) | **$0.0983 (51 ₸)** | **4.3x cheaper** |
+| Ground-truth count abs error (MCP) | n/a | 12.0 | **2.0** | **-83% error vs 0.5.0** |
+| Top-3 missing skills recall (MCP) | n/a | 50% | **100%** | **+50 pp vs 0.5.0** |
 
-Full methodology, verbatim prompts, reproducible runner script, raw JSONL telemetry, honest `hh.kz` trade-offs, and all 12 saved agent answers: **[`benchmarks/mcp-vs-web/README.md`](benchmarks/mcp-vs-web/README.md)**.
+Full v2 report, methodology, verbatim KZ + RU prompts, reproducible 3-arm runner script, server ground truth, honest regressions & `hh` trade-offs, raw JSONL telemetry, and all 30 saved agent answers: **[`benchmarks/mcp-vs-web-v2/README.md`](benchmarks/mcp-vs-web-v2/README.md)** (earlier v1 KZ-only 12-run archive: [`benchmarks/mcp-vs-web/README.md`](benchmarks/mcp-vs-web/README.md)).
 
 ## Privacy
 

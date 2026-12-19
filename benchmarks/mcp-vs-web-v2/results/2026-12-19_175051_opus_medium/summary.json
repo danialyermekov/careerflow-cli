@@ -1,0 +1,1566 @@
+{
+  "generated_utc": "2026-12-19T13:18:39.636285+00:00",
+  "models": [
+    "claude-haiku-5-5",
+    "claude-opus-5-5"
+  ],
+  "efforts": [
+    "medium"
+  ],
+  "total_runs": 30,
+  "ok_runs": 30,
+  "timeout_runs": 0,
+  "arms": [
+    "web",
+    "mcp_0_5_0",
+    "mcp_new"
+  ],
+  "medians": {
+    "web": {
+      "runs_total": 10,
+      "runs_ok": 10,
+      "runs_timed_out": 0,
+      "wall_seconds": 107.85,
+      "num_turns": 28.5,
+      "total_tokens": 115968.5,
+      "output_tokens": 8491.0,
+      "total_cost_usd": 0.423623,
+      "urls_count": 16.0
+    },
+    "mcp_0_5_0": {
+      "runs_total": 10,
+      "runs_ok": 10,
+      "runs_timed_out": 0,
+      "wall_seconds": 19.55,
+      "num_turns": 5.0,
+      "total_tokens": 42772.5,
+      "output_tokens": 1944.0,
+      "total_cost_usd": 0.131677,
+      "urls_count": 6.0
+    },
+    "mcp_new": {
+      "runs_total": 10,
+      "runs_ok": 10,
+      "runs_timed_out": 0,
+      "wall_seconds": 17.93,
+      "num_turns": 3.0,
+      "total_tokens": 35694.0,
+      "output_tokens": 1909.5,
+      "total_cost_usd": 0.098319,
+      "urls_count": 10.0
+    }
+  },
+  "records": [
+    {
+      "timestamp_utc": "2026-12-19T12:53:36.748545+00:00",
+      "prompt_id": "p1_kz_da_fit",
+      "prompt_title": "Kazakhstan DA fit + gaps (KZ)",
+      "country": "KZ",
+      "arm": "web",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 149.65,
+      "duration_ms": 148250,
+      "duration_api_ms": 268485,
+      "num_turns": 33,
+      "input_tokens": 18,
+      "cache_creation_tokens": 30489,
+      "cache_read_tokens": 125202,
+      "output_tokens": 9868,
+      "total_tokens": 165577,
+      "total_cost_usd": 0.512272,
+      "urls_count": 22,
+      "sources": [
+        "hh.kz",
+        "kazahstan.gorodrabot.kz",
+        "qyzmet.kz"
+      ],
+      "url_check": {
+        "checked": 20,
+        "live": 20,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p1_kz_da_fit_web_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:54:06.797932+00:00",
+      "prompt_id": "p1_kz_da_fit",
+      "prompt_title": "Kazakhstan DA fit + gaps (KZ)",
+      "country": "KZ",
+      "arm": "mcp_0_5_0",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 25.46,
+      "duration_ms": 22299,
+      "duration_api_ms": 20876,
+      "num_turns": 6,
+      "input_tokens": 10,
+      "cache_creation_tokens": 14484,
+      "cache_read_tokens": 49991,
+      "output_tokens": 2428,
+      "total_tokens": 66913,
+      "total_cost_usd": 0.17447,
+      "urls_count": 12,
+      "sources": [
+        "hh.kz",
+        "freehire.me",
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 12,
+        "live": 12,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 31,
+        "expected_ready_count": 23,
+        "claimed_count": 28,
+        "claimed_missing": [
+          "Tableau",
+          "Pandas",
+          "NumPy"
+        ],
+        "exact_count_match": false,
+        "count_abs_error": 3,
+        "expected_top3_eligible": [
+          "tableau",
+          "machine learning",
+          "etl"
+        ],
+        "matched_top3_missing": [
+          "tableau"
+        ],
+        "missing_top3_recall": 0.333,
+        "missing_top5_recall": 0.6
+      },
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p1_kz_da_fit_mcp_0_5_0_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:54:30.738421+00:00",
+      "prompt_id": "p1_kz_da_fit",
+      "prompt_title": "Kazakhstan DA fit + gaps (KZ)",
+      "country": "KZ",
+      "arm": "mcp_new",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 18.59,
+      "duration_ms": 16572,
+      "duration_api_ms": 16361,
+      "num_turns": 3,
+      "input_tokens": 6,
+      "cache_creation_tokens": 12312,
+      "cache_read_tokens": 21470,
+      "output_tokens": 1985,
+      "total_tokens": 35773,
+      "total_cost_usd": 0.142514,
+      "urls_count": 10,
+      "sources": [
+        "hh.kz",
+        "freehire.me"
+      ],
+      "url_check": {
+        "checked": 10,
+        "live": 10,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 31,
+        "expected_ready_count": 23,
+        "claimed_count": 35,
+        "claimed_missing": [
+          "Tableau",
+          "Machine learning",
+          "ETL"
+        ],
+        "exact_count_match": false,
+        "count_abs_error": 4,
+        "expected_top3_eligible": [
+          "tableau",
+          "machine learning",
+          "etl"
+        ],
+        "matched_top3_missing": [
+          "tableau",
+          "machine learning",
+          "etl"
+        ],
+        "missing_top3_recall": 1.0,
+        "missing_top5_recall": 0.6
+      },
+      "has_salary_figures": false,
+      "has_sample_size_n": false,
+      "answer_file": "p1_kz_da_fit_mcp_new_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:56:15.396556+00:00",
+      "prompt_id": "p2_compare_da_ds_de",
+      "prompt_title": "Compare DA vs DS vs DE (KZ)",
+      "country": "KZ",
+      "arm": "web",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 100.51,
+      "duration_ms": 99875,
+      "duration_api_ms": 176541,
+      "num_turns": 29,
+      "input_tokens": 16,
+      "cache_creation_tokens": 21984,
+      "cache_read_tokens": 86399,
+      "output_tokens": 7517,
+      "total_tokens": 115916,
+      "total_cost_usd": 0.368606,
+      "urls_count": 10,
+      "sources": [
+        "hh.kz"
+      ],
+      "url_check": {
+        "checked": 10,
+        "live": 10,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p2_compare_da_ds_de_web_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:56:27.154973+00:00",
+      "prompt_id": "p2_compare_da_ds_de",
+      "prompt_title": "Compare DA vs DS vs DE (KZ)",
+      "country": "KZ",
+      "arm": "mcp_0_5_0",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 11.75,
+      "duration_ms": 9280,
+      "duration_api_ms": 8382,
+      "num_turns": 5,
+      "input_tokens": 4,
+      "cache_creation_tokens": 6443,
+      "cache_read_tokens": 15495,
+      "output_tokens": 941,
+      "total_tokens": 22883,
+      "total_cost_usd": 0.073479,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p2_compare_da_ds_de_mcp_0_5_0_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:56:40.107950+00:00",
+      "prompt_id": "p2_compare_da_ds_de",
+      "prompt_title": "Compare DA vs DS vs DE (KZ)",
+      "country": "KZ",
+      "arm": "mcp_new",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 12.95,
+      "duration_ms": 10846,
+      "duration_api_ms": 10519,
+      "num_turns": 5,
+      "input_tokens": 6,
+      "cache_creation_tokens": 5582,
+      "cache_read_tokens": 25828,
+      "output_tokens": 1056,
+      "total_tokens": 32472,
+      "total_cost_usd": 0.070966,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p2_compare_da_ds_de_mcp_new_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:58:14.084881+00:00",
+      "prompt_id": "p3_remote_backend_kz",
+      "prompt_title": "Remote Backend open to KZ with salary",
+      "country": "KZ",
+      "arm": "web",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 90.78,
+      "duration_ms": 90162,
+      "duration_api_ms": 121319,
+      "num_turns": 10,
+      "input_tokens": 8,
+      "cache_creation_tokens": 11126,
+      "cache_read_tokens": 24459,
+      "output_tokens": 4263,
+      "total_tokens": 39856,
+      "total_cost_usd": 0.21557,
+      "urls_count": 16,
+      "sources": [
+        "Himalayas",
+        "Remotive",
+        "RemoteOK"
+      ],
+      "url_check": {
+        "checked": 16,
+        "live": 16,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p3_remote_backend_kz_web_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:58:42.640505+00:00",
+      "prompt_id": "p3_remote_backend_kz",
+      "prompt_title": "Remote Backend open to KZ with salary",
+      "country": "KZ",
+      "arm": "mcp_0_5_0",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 27.08,
+      "duration_ms": 24720,
+      "duration_api_ms": 24218,
+      "num_turns": 4,
+      "input_tokens": 6,
+      "cache_creation_tokens": 10027,
+      "cache_read_tokens": 29627,
+      "output_tokens": 3015,
+      "total_tokens": 42675,
+      "total_cost_usd": 0.146465,
+      "urls_count": 13,
+      "sources": [
+        "Himalayas"
+      ],
+      "url_check": {
+        "checked": 13,
+        "live": 13,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p3_remote_backend_kz_mcp_0_5_0_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T12:59:11.179104+00:00",
+      "prompt_id": "p3_remote_backend_kz",
+      "prompt_title": "Remote Backend open to KZ with salary",
+      "country": "KZ",
+      "arm": "mcp_new",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 27.15,
+      "duration_ms": 25127,
+      "duration_api_ms": 24948,
+      "num_turns": 4,
+      "input_tokens": 6,
+      "cache_creation_tokens": 9646,
+      "cache_read_tokens": 29552,
+      "output_tokens": 3092,
+      "total_tokens": 42296,
+      "total_cost_usd": 0.144942,
+      "urls_count": 13,
+      "sources": [
+        "Himalayas"
+      ],
+      "url_check": {
+        "checked": 13,
+        "live": 13,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p3_remote_backend_kz_mcp_new_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:01:00.244246+00:00",
+      "prompt_id": "p4_moscow_ml_fit_ru",
+      "prompt_title": "Moscow ML/DS fit + gaps (RU)",
+      "country": "RU",
+      "arm": "web",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 104.47,
+      "duration_ms": 103872,
+      "duration_api_ms": 169164,
+      "num_turns": 26,
+      "input_tokens": 18,
+      "cache_creation_tokens": 23534,
+      "cache_read_tokens": 121851,
+      "output_tokens": 8724,
+      "total_tokens": 154127,
+      "total_cost_usd": 0.4455,
+      "urls_count": 14,
+      "sources": [
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 14,
+        "live": 14,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p4_moscow_ml_fit_ru_web_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:01:22.948616+00:00",
+      "prompt_id": "p4_moscow_ml_fit_ru",
+      "prompt_title": "Moscow ML/DS fit + gaps (RU)",
+      "country": "RU",
+      "arm": "mcp_0_5_0",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 20.41,
+      "duration_ms": 17804,
+      "duration_api_ms": 17178,
+      "num_turns": 5,
+      "input_tokens": 8,
+      "cache_creation_tokens": 12916,
+      "cache_read_tokens": 45875,
+      "output_tokens": 2037,
+      "total_tokens": 60836,
+      "total_cost_usd": 0.153275,
+      "urls_count": 6,
+      "sources": [
+        "freehire.me",
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 6,
+        "live": 6,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 27,
+        "expected_ready_count": 27,
+        "claimed_count": 6,
+        "claimed_missing": [
+          "Machine learning",
+          "LLM",
+          "RAG"
+        ],
+        "exact_count_match": false,
+        "count_abs_error": 21,
+        "expected_top3_eligible": [
+          "machine learning",
+          "llm",
+          "prototyping"
+        ],
+        "matched_top3_missing": [
+          "machine learning",
+          "llm"
+        ],
+        "missing_top3_recall": 0.667,
+        "missing_top5_recall": 0.4
+      },
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p4_moscow_ml_fit_ru_mcp_0_5_0_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:01:44.934844+00:00",
+      "prompt_id": "p4_moscow_ml_fit_ru",
+      "prompt_title": "Moscow ML/DS fit + gaps (RU)",
+      "country": "RU",
+      "arm": "mcp_new",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 18.92,
+      "duration_ms": 16932,
+      "duration_api_ms": 16635,
+      "num_turns": 3,
+      "input_tokens": 6,
+      "cache_creation_tokens": 7064,
+      "cache_read_tokens": 27504,
+      "output_tokens": 2044,
+      "total_tokens": 36618,
+      "total_cost_usd": 0.102917,
+      "urls_count": 10,
+      "sources": [
+        "hh.ru",
+        "freehire.me"
+      ],
+      "url_check": {
+        "checked": 10,
+        "live": 10,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 27,
+        "expected_ready_count": 27,
+        "claimed_count": 27,
+        "claimed_missing": [
+          "Machine learning",
+          "LLM",
+          "Prototyping"
+        ],
+        "exact_count_match": true,
+        "count_abs_error": 0,
+        "expected_top3_eligible": [
+          "machine learning",
+          "llm",
+          "prototyping"
+        ],
+        "matched_top3_missing": [
+          "machine learning",
+          "llm",
+          "prototyping"
+        ],
+        "missing_top3_recall": 1.0,
+        "missing_top5_recall": 0.6
+      },
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p4_moscow_ml_fit_ru_mcp_new_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:04:28.914462+00:00",
+      "prompt_id": "p5_compare_be_ml_da_ru",
+      "prompt_title": "Compare Backend vs ML vs DA (RU)",
+      "country": "RU",
+      "arm": "web",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 155.0,
+      "duration_ms": 154326,
+      "duration_api_ms": 259038,
+      "num_turns": 43,
+      "input_tokens": 22,
+      "cache_creation_tokens": 25500,
+      "cache_read_tokens": 126714,
+      "output_tokens": 12657,
+      "total_tokens": 164893,
+      "total_cost_usd": 0.538481,
+      "urls_count": 16,
+      "sources": [
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 16,
+        "live": 16,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p5_compare_be_ml_da_ru_web_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:04:42.295010+00:00",
+      "prompt_id": "p5_compare_be_ml_da_ru",
+      "prompt_title": "Compare Backend vs ML vs DA (RU)",
+      "country": "RU",
+      "arm": "mcp_0_5_0",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 13.37,
+      "duration_ms": 10840,
+      "duration_api_ms": 10235,
+      "num_turns": 5,
+      "input_tokens": 4,
+      "cache_creation_tokens": 6841,
+      "cache_read_tokens": 15497,
+      "output_tokens": 1189,
+      "total_tokens": 23531,
+      "total_cost_usd": 0.081623,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p5_compare_be_ml_da_ru_mcp_0_5_0_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:04:54.309428+00:00",
+      "prompt_id": "p5_compare_be_ml_da_ru",
+      "prompt_title": "Compare Backend vs ML vs DA (RU)",
+      "country": "RU",
+      "arm": "mcp_new",
+      "repeat": 1,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 12.01,
+      "duration_ms": 9889,
+      "duration_api_ms": 9450,
+      "num_turns": 2,
+      "input_tokens": 4,
+      "cache_creation_tokens": 5216,
+      "cache_read_tokens": 15284,
+      "output_tokens": 935,
+      "total_tokens": 21439,
+      "total_cost_usd": 0.063501,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p5_compare_be_ml_da_ru_mcp_new_r1.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:05:18.603239+00:00",
+      "prompt_id": "p1_kz_da_fit",
+      "prompt_title": "Kazakhstan DA fit + gaps (KZ)",
+      "country": "KZ",
+      "arm": "mcp_0_5_0",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 18.68,
+      "duration_ms": 16371,
+      "duration_api_ms": 15687,
+      "num_turns": 4,
+      "input_tokens": 8,
+      "cache_creation_tokens": 9014,
+      "cache_read_tokens": 41025,
+      "output_tokens": 1931,
+      "total_tokens": 51978,
+      "total_cost_usd": 0.118969,
+      "urls_count": 11,
+      "sources": [
+        "hh.kz",
+        "freehire.me",
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 11,
+        "live": 11,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 31,
+        "expected_ready_count": 23,
+        "claimed_count": 28,
+        "claimed_missing": [
+          "Tableau",
+          "Pandas",
+          "NumPy"
+        ],
+        "exact_count_match": false,
+        "count_abs_error": 3,
+        "expected_top3_eligible": [
+          "tableau",
+          "machine learning",
+          "etl"
+        ],
+        "matched_top3_missing": [
+          "tableau"
+        ],
+        "missing_top3_recall": 0.333,
+        "missing_top5_recall": 0.6
+      },
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p1_kz_da_fit_mcp_0_5_0_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:05:40.982294+00:00",
+      "prompt_id": "p1_kz_da_fit",
+      "prompt_title": "Kazakhstan DA fit + gaps (KZ)",
+      "country": "KZ",
+      "arm": "mcp_new",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 18.4,
+      "duration_ms": 16427,
+      "duration_api_ms": 16248,
+      "num_turns": 3,
+      "input_tokens": 6,
+      "cache_creation_tokens": 6617,
+      "cache_read_tokens": 27057,
+      "output_tokens": 1935,
+      "total_tokens": 35615,
+      "total_cost_usd": 0.097071,
+      "urls_count": 10,
+      "sources": [
+        "hh.kz",
+        "freehire.me"
+      ],
+      "url_check": {
+        "checked": 10,
+        "live": 10,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 31,
+        "expected_ready_count": 23,
+        "claimed_count": 35,
+        "claimed_missing": [
+          "Tableau",
+          "Machine learning",
+          "ETL"
+        ],
+        "exact_count_match": false,
+        "count_abs_error": 4,
+        "expected_top3_eligible": [
+          "tableau",
+          "machine learning",
+          "etl"
+        ],
+        "matched_top3_missing": [
+          "tableau",
+          "machine learning",
+          "etl"
+        ],
+        "missing_top3_recall": 1.0,
+        "missing_top5_recall": 0.6
+      },
+      "has_salary_figures": false,
+      "has_sample_size_n": false,
+      "answer_file": "p1_kz_da_fit_mcp_new_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:07:45.853424+00:00",
+      "prompt_id": "p1_kz_da_fit",
+      "prompt_title": "Kazakhstan DA fit + gaps (KZ)",
+      "country": "KZ",
+      "arm": "web",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 114.21,
+      "duration_ms": 113600,
+      "duration_api_ms": 241706,
+      "num_turns": 30,
+      "input_tokens": 14,
+      "cache_creation_tokens": 29196,
+      "cache_read_tokens": 78553,
+      "output_tokens": 8258,
+      "total_tokens": 116021,
+      "total_cost_usd": 0.458603,
+      "urls_count": 20,
+      "sources": [
+        "hh.kz",
+        "hirekz.com",
+        "almati.gorodrabot.kz",
+        "qyzmet.kz"
+      ],
+      "url_check": {
+        "checked": 20,
+        "live": 20,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p1_kz_da_fit_web_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:07:58.250703+00:00",
+      "prompt_id": "p2_compare_da_ds_de",
+      "prompt_title": "Compare DA vs DS vs DE (KZ)",
+      "country": "KZ",
+      "arm": "mcp_0_5_0",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 12.39,
+      "duration_ms": 9897,
+      "duration_api_ms": 9322,
+      "num_turns": 5,
+      "input_tokens": 4,
+      "cache_creation_tokens": 6445,
+      "cache_read_tokens": 15497,
+      "output_tokens": 1067,
+      "total_tokens": 23013,
+      "total_cost_usd": 0.076015,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p2_compare_da_ds_de_mcp_0_5_0_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:08:11.817597+00:00",
+      "prompt_id": "p2_compare_da_ds_de",
+      "prompt_title": "Compare DA vs DS vs DE (KZ)",
+      "country": "KZ",
+      "arm": "mcp_new",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 13.56,
+      "duration_ms": 11446,
+      "duration_api_ms": 11085,
+      "num_turns": 5,
+      "input_tokens": 6,
+      "cache_creation_tokens": 5583,
+      "cache_read_tokens": 25830,
+      "output_tokens": 1138,
+      "total_tokens": 32557,
+      "total_cost_usd": 0.072614,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p2_compare_da_ds_de_mcp_new_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:10:09.169547+00:00",
+      "prompt_id": "p2_compare_da_ds_de",
+      "prompt_title": "Compare DA vs DS vs DE (KZ)",
+      "country": "KZ",
+      "arm": "web",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 111.24,
+      "duration_ms": 110655,
+      "duration_api_ms": 183478,
+      "num_turns": 28,
+      "input_tokens": 14,
+      "cache_creation_tokens": 21574,
+      "cache_read_tokens": 56548,
+      "output_tokens": 9654,
+      "total_tokens": 87790,
+      "total_cost_usd": 0.401745,
+      "urls_count": 12,
+      "sources": [
+        "hh.kz"
+      ],
+      "url_check": {
+        "checked": 12,
+        "live": 12,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p2_compare_da_ds_de_web_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:10:42.057184+00:00",
+      "prompt_id": "p3_remote_backend_kz",
+      "prompt_title": "Remote Backend open to KZ with salary",
+      "country": "KZ",
+      "arm": "mcp_0_5_0",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 27.4,
+      "duration_ms": 25076,
+      "duration_api_ms": 24624,
+      "num_turns": 4,
+      "input_tokens": 6,
+      "cache_creation_tokens": 10115,
+      "cache_read_tokens": 29631,
+      "output_tokens": 3118,
+      "total_tokens": 42870,
+      "total_cost_usd": 0.14923,
+      "urls_count": 15,
+      "sources": [
+        "Himalayas",
+        "hh.kz",
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 15,
+        "live": 15,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p3_remote_backend_kz_mcp_0_5_0_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:11:11.879960+00:00",
+      "prompt_id": "p3_remote_backend_kz",
+      "prompt_title": "Remote Backend open to KZ with salary",
+      "country": "KZ",
+      "arm": "mcp_new",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 26.81,
+      "duration_ms": 24855,
+      "duration_api_ms": 24680,
+      "num_turns": 4,
+      "input_tokens": 6,
+      "cache_creation_tokens": 9784,
+      "cache_read_tokens": 29669,
+      "output_tokens": 3267,
+      "total_tokens": 42726,
+      "total_cost_usd": 0.14957,
+      "urls_count": 17,
+      "sources": [
+        "Himalayas",
+        "hh.kz",
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 17,
+        "live": 17,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p3_remote_backend_kz_mcp_new_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:12:22.684599+00:00",
+      "prompt_id": "p3_remote_backend_kz",
+      "prompt_title": "Remote Backend open to KZ with salary",
+      "country": "KZ",
+      "arm": "web",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 66.78,
+      "duration_ms": 66190,
+      "duration_api_ms": 86828,
+      "num_turns": 10,
+      "input_tokens": 10,
+      "cache_creation_tokens": 10567,
+      "cache_read_tokens": 34610,
+      "output_tokens": 4206,
+      "total_tokens": 49393,
+      "total_cost_usd": 0.203065,
+      "urls_count": 17,
+      "sources": [
+        "Himalayas",
+        "Remotive",
+        "RemoteOK"
+      ],
+      "url_check": {
+        "checked": 17,
+        "live": 17,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p3_remote_backend_kz_web_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:12:46.099661+00:00",
+      "prompt_id": "p4_moscow_ml_fit_ru",
+      "prompt_title": "Moscow ML/DS fit + gaps (RU)",
+      "country": "RU",
+      "arm": "mcp_0_5_0",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 20.66,
+      "duration_ms": 18282,
+      "duration_api_ms": 17157,
+      "num_turns": 4,
+      "input_tokens": 8,
+      "cache_creation_tokens": 12053,
+      "cache_read_tokens": 43940,
+      "output_tokens": 1957,
+      "total_tokens": 57958,
+      "total_cost_usd": 0.144384,
+      "urls_count": 6,
+      "sources": [
+        "freehire.me",
+        "hh.ru"
+      ],
+      "url_check": {
+        "checked": 6,
+        "live": 6,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 27,
+        "expected_ready_count": 27,
+        "claimed_count": 6,
+        "claimed_missing": [
+          "Machine learning",
+          "LLM",
+          "RAG"
+        ],
+        "exact_count_match": false,
+        "count_abs_error": 21,
+        "expected_top3_eligible": [
+          "machine learning",
+          "llm",
+          "prototyping"
+        ],
+        "matched_top3_missing": [
+          "machine learning",
+          "llm"
+        ],
+        "missing_top3_recall": 0.667,
+        "missing_top5_recall": 0.4
+      },
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p4_moscow_ml_fit_ru_mcp_0_5_0_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:13:07.613072+00:00",
+      "prompt_id": "p4_moscow_ml_fit_ru",
+      "prompt_title": "Moscow ML/DS fit + gaps (RU)",
+      "country": "RU",
+      "arm": "mcp_new",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 17.47,
+      "duration_ms": 15420,
+      "duration_api_ms": 15012,
+      "num_turns": 3,
+      "input_tokens": 6,
+      "cache_creation_tokens": 7045,
+      "cache_read_tokens": 27513,
+      "output_tokens": 1884,
+      "total_tokens": 36448,
+      "total_cost_usd": 0.099567,
+      "urls_count": 10,
+      "sources": [
+        "hh.ru",
+        "freehire.me"
+      ],
+      "url_check": {
+        "checked": 10,
+        "live": 10,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": {
+        "scored": true,
+        "expected_matched_count": 27,
+        "expected_ready_count": 27,
+        "claimed_count": 27,
+        "claimed_missing": [
+          "Machine learning",
+          "LLM",
+          "Prototyping"
+        ],
+        "exact_count_match": true,
+        "count_abs_error": 0,
+        "expected_top3_eligible": [
+          "machine learning",
+          "llm",
+          "prototyping"
+        ],
+        "matched_top3_missing": [
+          "machine learning",
+          "llm",
+          "prototyping"
+        ],
+        "missing_top3_recall": 1.0,
+        "missing_top5_recall": 0.6
+      },
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p4_moscow_ml_fit_ru_mcp_new_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:14:45.312510+00:00",
+      "prompt_id": "p4_moscow_ml_fit_ru",
+      "prompt_title": "Moscow ML/DS fit + gaps (RU)",
+      "country": "RU",
+      "arm": "web",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 89.6,
+      "duration_ms": 88800,
+      "duration_api_ms": 135756,
+      "num_turns": 19,
+      "input_tokens": 14,
+      "cache_creation_tokens": 19993,
+      "cache_read_tokens": 75844,
+      "output_tokens": 7466,
+      "total_tokens": 103317,
+      "total_cost_usd": 0.375722,
+      "urls_count": 21,
+      "sources": [
+        "hh.ru",
+        "Habr Career",
+        "getmatch.ru",
+        "workaem.com",
+        "skillstat.ru"
+      ],
+      "url_check": {
+        "checked": 20,
+        "live": 20,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": false,
+      "answer_file": "p4_moscow_ml_fit_ru_web_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:14:58.602576+00:00",
+      "prompt_id": "p5_compare_be_ml_da_ru",
+      "prompt_title": "Compare Backend vs ML vs DA (RU)",
+      "country": "RU",
+      "arm": "mcp_0_5_0",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 13.29,
+      "duration_ms": 10813,
+      "duration_api_ms": 10515,
+      "num_turns": 5,
+      "input_tokens": 4,
+      "cache_creation_tokens": 6841,
+      "cache_read_tokens": 15497,
+      "output_tokens": 1189,
+      "total_tokens": 23531,
+      "total_cost_usd": 0.081623,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p5_compare_be_ml_da_ru_mcp_0_5_0_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:15:10.775606+00:00",
+      "prompt_id": "p5_compare_be_ml_da_ru",
+      "prompt_title": "Compare Backend vs ML vs DA (RU)",
+      "country": "RU",
+      "arm": "mcp_new",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 12.17,
+      "duration_ms": 10059,
+      "duration_api_ms": 9735,
+      "num_turns": 2,
+      "input_tokens": 4,
+      "cache_creation_tokens": 5218,
+      "cache_read_tokens": 15286,
+      "output_tokens": 1037,
+      "total_tokens": 21545,
+      "total_cost_usd": 0.065557,
+      "urls_count": 0,
+      "sources": [],
+      "url_check": {
+        "checked": 0,
+        "live": 0,
+        "bot_walled": 0,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p5_compare_be_ml_da_ru_mcp_new_r2.md",
+      "stderr_preview": ""
+    },
+    {
+      "timestamp_utc": "2026-12-19T13:18:39.127394+00:00",
+      "prompt_id": "p5_compare_be_ml_da_ru",
+      "prompt_title": "Compare Backend vs ML vs DA (RU)",
+      "country": "RU",
+      "arm": "web",
+      "repeat": 2,
+      "requested_model": "opus",
+      "resolved_models": [
+        "claude-haiku-5-5",
+        "claude-opus-5-5"
+      ],
+      "effort": "medium",
+      "returncode": 0,
+      "timed_out": false,
+      "is_error": false,
+      "quota_hit": false,
+      "wall_seconds": 202.2,
+      "duration_ms": 201596,
+      "duration_api_ms": 269118,
+      "num_turns": 43,
+      "input_tokens": 30,
+      "cache_creation_tokens": 32465,
+      "cache_read_tokens": 273576,
+      "output_tokens": 13912,
+      "total_tokens": 319983,
+      "total_cost_usd": 0.672719,
+      "urls_count": 12,
+      "sources": [
+        "hh.ru",
+        "xn----8sbag2aehcd5adl2ah.xn--p1ai",
+        "Habr Career",
+        "dzen.guru",
+        "tproger.ru"
+      ],
+      "url_check": {
+        "checked": 12,
+        "live": 11,
+        "bot_walled": 1,
+        "dead": 0
+      },
+      "quality": null,
+      "has_salary_figures": true,
+      "has_sample_size_n": true,
+      "answer_file": "p5_compare_be_ml_da_ru_web_r2.md",
+      "stderr_preview": ""
+    }
+  ],
+  "meta": {
+    "git_commit": "bcc50b6",
+    "git_dirty": true,
+    "mcp_new_version": "0.5.0",
+    "mcp_0_5_0_version": "0.5.0",
+    "started_utc": "2026-12-19T12:50:52.014591+00:00",
+    "timeout_seconds": 600,
+    "mcp_0_5_0_launch_mode": "preinstalled_venv",
+    "auth_disabled": true,
+    "snapshot_before": {
+      "KZ": {
+        "updated": "2026-12-19",
+        "open": 2035,
+        "in_country": 775,
+        "remote": 1260
+      },
+      "RU": {
+        "updated": "2026-12-19",
+        "open": 14521,
+        "in_country": 11881,
+        "remote": 2640
+      }
+    },
+    "finished_utc": "2026-12-19T13:18:39.132990+00:00",
+    "snapshot_after": {
+      "KZ": {
+        "updated": "2026-12-19",
+        "open": 2035,
+        "in_country": 775,
+        "remote": 1260
+      },
+      "RU": {
+        "updated": "2026-12-19",
+        "open": 14521,
+        "in_country": 11881,
+        "remote": 2640
+      }
+    },
+    "data_drift": []
+  }
+}
