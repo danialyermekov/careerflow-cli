@@ -7,7 +7,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from careerflow_cli.analytics import _sum_new_recent
 from careerflow_cli.api import (
     VACANCY_LEVELS,
     VACANCY_SOURCES,
@@ -17,21 +16,14 @@ from careerflow_cli.api import (
     source_name,
 )
 from careerflow_cli.charts import skill_label
-from careerflow_cli.cities import compute_city_breakdown
 from careerflow_cli.config import load_config, normalize_country
-from careerflow_cli.export import (
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
-    parse_exclude_terms,
-    parse_min_salary,
-    parse_since,
-    since_to_published_after,
-)
-from careerflow_cli.personal import extract_profile_skills
 from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
+
+
+def _sum_new_7d(series: list[dict[str, Any]]) -> int:
+    real = [pt for pt in series if not pt.get('reconstructed')]
+    return sum(int(pt.get('new') or 0) for pt in real[-7:])
 
 
 def _normalize_choice(value: str | None, allowed: tuple[str, ...], label: str) -> str | None:
@@ -51,13 +43,18 @@ async def tool_role_brief(
     place: str | None = None,
     level: str | None = None,
 ) -> dict[str, Any]:
-    """Single-turn dossier for one IT role: demand, 7d delta, juniors, salaries, top 10 skills, sources, top cities."""
+    """Single-turn dossier for one IT role: demand, 7d delta, salaries, top 10 skills, sources, top cities.
+
+    Omits `junior_open` / `junior_share_pct` when `place` or `level` is set because `/market/juniors`
+    is not filtered by place or level.
+    """
     resolved_country = normalize_country(country)
     resolved_prof = resolve_profession(profession)
     resolved_place = normalize_place(place) if place and place.strip() else None
     resolved_level = _normalize_choice(level, VACANCY_LEVELS, 'level')
+    include_juniors = resolved_place is None and resolved_level is None
 
-    hist, sal, juniors, vac_head = await asyncio.gather(
+    tasks: list[Any] = [
         client.market_history(
             profession=resolved_prof,
             place=resolved_place,
@@ -71,7 +68,6 @@ async def tool_role_brief(
             level=resolved_level,
             country=resolved_country,
         ),
-        client.market_juniors(country=resolved_country),
         client.market_vacancies(
             profession=resolved_prof,
             place=resolved_place,
@@ -79,14 +75,16 @@ async def tool_role_brief(
             country=resolved_country,
             limit=1,
         ),
-    )
+    ]
+    if include_juniors:
+        tasks.append(client.market_juniors(country=resolved_country))
+
+    results = await asyncio.gather(*tasks)
+    hist, sal, vac_head = results[0], results[1], results[2]
+    juniors = results[3] if include_juniors else None
 
     snap = hist.get('snapshot') or {}
     in_country = int(snap.get('country') or 0)
-    jrow = next(
-        (r for r in (juniors.get('professions') or []) if str(r.get('profession') or '') == resolved_prof),
-        {},
-    )
     raw_cities = list(vac_head.get('cities') or [])[:8]
     top_cities = [
         {
@@ -98,7 +96,7 @@ async def tool_role_brief(
         if isinstance(c, dict) and str(c.get('city') or '').strip()
     ]
 
-    return {
+    out: dict[str, Any] = {
         'updated': hist.get('updated'),
         'country': resolved_country.upper(),
         'profession': resolved_prof,
@@ -107,9 +105,7 @@ async def tool_role_brief(
         'open': int(snap.get('open') or 0),
         'in_country': in_country,
         'remote': int(snap.get('remote') or 0),
-        'new_7d': _sum_new_recent(list(hist.get('series') or []), days=7),
-        'junior_open': int(jrow.get('junior') or 0),
-        'junior_share_pct': round(float(jrow.get('share') or 0.0) * 100.0, 1),
+        'new_7d': _sum_new_7d(list(hist.get('series') or [])),
         'with_salary': int(sal.get('with_salary') or 0),
         'salaries': [
             {
@@ -137,6 +133,14 @@ async def tool_role_brief(
         ],
         'top_cities': top_cities,
     }
+    if juniors is not None:
+        jrow = next(
+            (r for r in (juniors.get('professions') or []) if str(r.get('profession') or '') == resolved_prof),
+            {},
+        )
+        out['junior_open'] = int(jrow.get('junior') or 0)
+        out['junior_share_pct'] = round(float(jrow.get('share') or 0.0) * 100.0, 1)
+    return out
 
 
 async def tool_get_cities_breakdown(
@@ -149,7 +153,9 @@ async def tool_get_cities_breakdown(
     top: int = 15,
     limit: int = 150,
 ) -> dict[str, Any]:
-    """Compare cities and remote buckets (open count, office/hybrid/remote split, median salary, top skills)."""
+    """Compare cities using authoritative server `cities` counts, plus sample-based format, salary, and skill stats."""
+    from careerflow_cli.cities import compute_city_breakdown
+
     resolved_country = normalize_country(country)
     resolved_prof = profession_value(resolve_professions(profession)) if profession else None
     resolved_level = _normalize_choice(level, VACANCY_LEVELS, 'level')
@@ -165,30 +171,83 @@ async def tool_get_cities_breakdown(
         limit=clamped_limit,
     )
     items = list(data.get('items') or [])
-    breakdown = compute_city_breakdown(items, lang='en', top=clamped_top)
-    compact_rows = [
-        {
-            'location': r['location'],
-            'slug': r['key'],
-            'open': r['open'],
-            'share_pct': r['share_pct'],
-            'office': r['office'],
-            'hybrid': r['hybrid'],
-            'remote': r['remote'],
-            'with_salary': r['with_salary'],
-            **({'salaries': r['medians']} if r.get('medians') else {}),
-            **({'top_skills': r['top_skills'][:4]} if r.get('top_skills') else {}),
+    total_open = int(data.get('total') or 0)
+
+    # Authoritative server-side city counts across the full filtered market
+    server_cities: dict[str, int] = {}
+    for entry in data.get('cities') or []:
+        if not isinstance(entry, dict):
+            continue
+        slug = str(entry.get('city') or '').strip().lower()
+        cnt = int(entry.get('count') or entry.get('open') or 0)
+        if slug and cnt > 0:
+            server_cities[slug] = server_cities.get(slug, 0) + cnt
+
+    sampled_rows = compute_city_breakdown(items, lang='en', top=max(clamped_top * 2, 50))
+    sampled_by_key = {str(r['key']).lower(): r for r in sampled_rows}
+
+    merged_rows: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+
+    for slug, srv_count in server_cities.items():
+        seen_keys.add(slug)
+        sample_row = sampled_by_key.get(slug)
+        share_pct = round(srv_count / total_open * 100.0, 1) if total_open > 0 else 0.0
+        row: dict[str, Any] = {
+            'location': city_label(slug, 'en') or slug.capitalize(),
+            'slug': slug,
+            'open': srv_count,
+            'count_source': 'server',
+            'share_pct': share_pct,
+            'sampled_open': int(sample_row['open']) if sample_row else 0,
         }
-        for r in breakdown
-    ]
+        if sample_row:
+            row['sample_formats'] = {
+                'office': sample_row['office'],
+                'hybrid': sample_row['hybrid'],
+                'remote': sample_row['remote'],
+            }
+            row['sample_with_salary'] = sample_row['with_salary']
+            if sample_row.get('medians'):
+                row['sample_salaries'] = sample_row['medians']
+            if sample_row.get('top_skills'):
+                row['sample_top_skills'] = sample_row['top_skills'][:4]
+        merged_rows.append(row)
+
+    for key, sample_row in sampled_by_key.items():
+        if key in seen_keys:
+            continue
+        merged_rows.append({
+            'location': sample_row['location'],
+            'slug': key,
+            'open': int(sample_row['open']),
+            'count_source': 'sample',
+            'share_pct': sample_row['share_pct'],
+            'sampled_open': int(sample_row['open']),
+            'sample_formats': {
+                'office': sample_row['office'],
+                'hybrid': sample_row['hybrid'],
+                'remote': sample_row['remote'],
+            },
+            'sample_with_salary': sample_row['with_salary'],
+            **({'sample_salaries': sample_row['medians']} if sample_row.get('medians') else {}),
+            **({'sample_top_skills': sample_row['top_skills'][:4]} if sample_row.get('top_skills') else {}),
+        })
+
+    merged_rows.sort(key=lambda r: (-int(r['open']), str(r['location'])))
+
     return {
         'country': resolved_country.upper(),
         'profession': resolved_prof,
         'level': resolved_level,
         'source': resolved_source,
-        'total_open': int(data.get('total') or 0),
-        'sampled': len(items),
-        'locations': compact_rows,
+        'total_open': total_open,
+        'sample_size': len(items),
+        'sample_note': (
+            f'City open counts with count_source="server" cover the full market; '
+            f'sample_formats, sample_salaries, and sample_top_skills are computed from {len(items)} sampled postings.'
+        ),
+        'locations': merged_rows[:clamped_top],
     }
 
 
@@ -203,6 +262,8 @@ async def tool_get_my_profile(
     skills: list[str] = []
     skills_source: str | None = None
     if client.is_authenticated:
+        from careerflow_cli.personal import extract_profile_skills
+
         with contextlib.suppress(ApiError):
             acct_skills = await extract_profile_skills(client)
             if acct_skills:
@@ -235,7 +296,21 @@ async def tool_saved_searches(
     searches_file: Path | None = None,
     seen_file: Path | None = None,
 ) -> dict[str, Any]:
-    """List local saved searches (`action='list'`) or fetch unseen vacancies (`action='check_new'`)."""
+    """List local saved searches (`action='list'`) or fetch unseen vacancies (`action='check_new'`).
+
+    When `mark_seen=True`, marks ONLY the returned/shown vacancies and reports `remaining_new`.
+    """
+    from careerflow_cli.export import (
+        filter_by_eligibility,
+        filter_exclude,
+        filter_min_salary,
+        filter_since,
+        parse_exclude_terms,
+        parse_min_salary,
+        parse_since,
+        since_to_published_after,
+    )
+
     act = (action or 'list').strip().lower()
     if act not in {'list', 'check_new'}:
         raise ValueError('Invalid action. Use: "list" or "check_new".')
@@ -297,26 +372,32 @@ async def tool_saved_searches(
             items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
 
         seen = set(load_seen(s_name, path=seen_file))
-        fetched_ids: list[str] = []
         new_items: list[dict[str, Any]] = []
         for item in items:
             vid = vacancy_id(item)
-            fetched_ids.append(vid)
             if vid and vid not in seen:
                 new_items.append(item)
-        if mark_seen and fetched_ids:
-            update_seen(s_name, fetched_ids, path=seen_file)
+
+        shown_items = new_items[:clamped_limit]
+        remaining_new = max(0, len(new_items) - len(shown_items))
+        if mark_seen and shown_items:
+            shown_ids = [vacancy_id(i) for i in shown_items if vacancy_id(i)]
+            update_seen(s_name, shown_ids, path=seen_file)
         return {
             'name': s_name,
             'country': spec_country.upper(),
             'new_count': len(new_items),
-            'items': [compact_fn(i) for i in new_items[:clamped_limit]],
+            'shown_count': len(shown_items),
+            'remaining_new': remaining_new,
+            'items': [compact_fn(i) for i in shown_items],
         }
 
     reports = list(await asyncio.gather(*(_run_one(s_name, spec) for s_name, spec in targets)))
     return {
         'checked': len(reports),
         'total_new': sum(r['new_count'] for r in reports),
+        'total_shown': sum(r['shown_count'] for r in reports),
+        'total_remaining_new': sum(r['remaining_new'] for r in reports),
         'marked_seen': mark_seen,
         'reports': reports,
     }

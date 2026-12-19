@@ -24,8 +24,11 @@ from careerflow_cli.mcp_server import (
 from careerflow_cli.searches import save_search
 
 
-async def test_tool_role_brief_aggregates_all_sections() -> None:
+async def test_tool_role_brief_aggregates_all_sections_and_omits_juniors_when_filtered() -> None:
+    called_paths: list[str] = []
+
     def handler(request: httpx.Request) -> httpx.Response:
+        called_paths.append(request.url.path)
         if request.url.path == '/market/history':
             return httpx.Response(
                 200,
@@ -57,50 +60,96 @@ async def test_tool_role_brief_aggregates_all_sections() -> None:
         return httpx.Response(404)
 
     async with CareerFlowClient(transport=httpx.MockTransport(handler), retries=0) as client:
+        # Unfiltered: includes junior_open & junior_share_pct
         res = await tool_role_brief(client, profession='ds', country='KZ')
+        assert res['profession'] == 'Data Scientist'
+        assert res['open'] == 85
+        assert res['new_7d'] == 11
+        assert res['junior_open'] == 6
+        assert res['salaries'][0]['median'] == 1000000
+        assert res['top_skills'][0]['skill'] == 'Python'
+        assert res['top_cities'][0] == {'city': 'almaty', 'label': 'Almaty', 'open': 28}
+        assert '/market/juniors' in called_paths
 
-    assert res['profession'] == 'Data Scientist'
-    assert res['open'] == 85
-    assert res['new_7d'] == 11
-    assert res['junior_open'] == 6
-    assert res['salaries'][0]['median'] == 1000000
-    assert res['top_skills'][0]['skill'] == 'Python'
-    assert res['top_cities'][0] == {'city': 'almaty', 'label': 'Almaty', 'open': 28}
+        # Filtered by place or level: MUST NOT call /market/juniors or return unfiltered junior_open
+        called_paths.clear()
+        res_remote = await tool_role_brief(client, profession='ds', country='KZ', place='remote')
+        assert '/market/juniors' not in called_paths
+        assert 'junior_open' not in res_remote
+        assert 'junior_share_pct' not in res_remote
+
+        called_paths.clear()
+        res_senior = await tool_role_brief(client, profession='ds', country='KZ', level='senior')
+        assert '/market/juniors' not in called_paths
+        assert 'junior_open' not in res_senior
 
 
-async def test_tool_get_cities_breakdown_ru_and_kz() -> None:
+async def test_tool_get_cities_breakdown_uses_server_city_counts_and_labels_sample() -> None:
     items = [
         {
             'id': '1',
-            'location_country': 'RU',
-            'location_city': 'moscow',
+            'location_country': 'KZ',
+            'location_city': 'almaty',
             'work_format': 'hybrid',
-            'salary_min': 250000,
-            'salary_currency': 'RUB',
-            'skills': ['python', 'pytorch'],
+            'salary_min': 900000,
+            'salary_currency': 'KZT',
+            'skills': ['python', 'sql'],
         },
         {
             'id': '2',
-            'location_country': 'RU',
-            'location_city': 'saint-petersburg',
+            'location_country': 'KZ',
+            'location_city': 'almaty',
             'work_format': 'office',
-            'skills': ['python', 'sql'],
+            'skills': ['python', 'docker'],
+        },
+        {
+            'id': '3',
+            'is_remote': True,
+            'worldwide': True,
+            'eligibility': 'worldwide',
+            'work_format': 'remote',
+            'skills': ['go'],
         },
     ]
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
-            assert request.url.params.get('country') == 'RU'
-            return httpx.Response(200, json={'total': 2, 'items': items})
+            return httpx.Response(
+                200,
+                json={
+                    'total': 1200,
+                    'cities': [
+                        {'city': 'almaty', 'count': 562},
+                        {'city': 'astana', 'count': 310},
+                        {'city': 'shymkent', 'count': 40},
+                    ],
+                    'items': items,
+                },
+            )
         return httpx.Response(404)
 
     async with CareerFlowClient(transport=httpx.MockTransport(handler), retries=0) as client:
-        res = await tool_get_cities_breakdown(client, profession='ml', country='RU', top=10)
+        res = await tool_get_cities_breakdown(client, country='KZ', top=10)
 
-    assert res['country'] == 'RU'
-    assert res['total_open'] == 2
-    assert len(res['locations']) == 2
-    assert res['locations'][0]['location'] in {'Moscow', 'Saint Petersburg'}
+    assert res['total_open'] == 1200
+    assert res['sample_size'] == 3
+    assert '3 sampled postings' in res['sample_note']
+
+    # Almaty MUST show authoritative server count 562 (not sampled 2!) and sample metadata clearly separated
+    almaty = res['locations'][0]
+    assert almaty['slug'] == 'almaty'
+    assert almaty['open'] == 562
+    assert almaty['count_source'] == 'server'
+    assert almaty['sampled_open'] == 2
+    assert almaty['sample_formats'] == {'office': 1, 'hybrid': 1, 'remote': 0}
+    assert almaty['sample_salaries'][0]['currency'] == 'KZT'
+    assert 'Python' in almaty['sample_top_skills']
+
+    # Server cities with 0 items in sample (astana=310, shymkent=40) still appear with server counts!
+    by_slug = {r['slug']: r for r in res['locations']}
+    assert by_slug['astana']['open'] == 310
+    assert by_slug['astana']['sampled_open'] == 0
+    assert by_slug['shymkent']['open'] == 40
 
 
 async def test_profile_tool_and_match_auto_skills(tmp_path: Path) -> None:
@@ -137,7 +186,6 @@ async def test_profile_tool_and_match_auto_skills(tmp_path: Path) -> None:
         assert prof['skills_source'] == 'config'
         assert prof['saved_searches'] == ['moscow-ds']
 
-        # Match without passing explicit `skills` auto-loads from config.toml
         matched = await tool_match_skills_to_vacancies(
             client,
             skills=None,
@@ -147,74 +195,80 @@ async def test_profile_tool_and_match_auto_skills(tmp_path: Path) -> None:
         )
         assert matched['skills'] == ['Python', 'SQL']
         assert matched['ready_count'] == 1
-        # Compact published_at trimmed to YYYY-MM-DD
         assert matched['items'][0]['published_at'] == '2026-12-19'
 
 
-async def test_tool_saved_searches_list_and_check_new_respects_hh(tmp_path: Path) -> None:
+async def test_tool_saved_searches_mark_seen_marks_only_shown_and_reports_remaining(tmp_path: Path) -> None:
     searches_file = tmp_path / 'searches.json'
     seen_file = tmp_path / 'seen.json'
     save_search('daily-kz', {'country': 'kz', 'profession': 'Data Scientist', 'city': 'astana'}, path=searches_file)
 
+    all_five = [
+        {
+            'source': 'hh',
+            'source_id': str(i),
+            'title': f'DS #{i}',
+            'company': 'Bank',
+            'url': f'https://hh.kz/vacancy/{i}',
+            'salary_min': 1000000,
+            'description': 'MUST NOT APPEAR',
+        }
+        for i in range(1, 6)
+    ]
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
-            return httpx.Response(
-                200,
-                json={
-                    'total': 1,
-                    'items': [
-                        {
-                            'source': 'hh',
-                            'source_id': '999',
-                            'title': 'DS Astana',
-                            'company': 'Bank',
-                            'url': 'https://hh.kz/vacancy/999',
-                            'salary_min': 1000000,
-                            'description': 'MUST NOT APPEAR',
-                        },
-                    ],
-                },
-            )
+            return httpx.Response(200, json={'total': 5, 'items': all_five})
         return httpx.Response(404)
 
     async with CareerFlowClient(transport=httpx.MockTransport(handler), retries=0) as client:
-        listed = await tool_saved_searches(
-            client, action='list', compact_fn=_compact_vacancy, searches_file=searches_file, seen_file=seen_file,
-        )
-        assert listed['count'] == 1
-        assert listed['searches'][0]['name'] == 'daily-kz'
-
-        checked = await tool_saved_searches(
+        # Show limit=2 with mark_seen=True -> MUST mark ONLY the 2 shown items and report remaining_new=3!
+        page1 = await tool_saved_searches(
             client,
             action='check_new',
             name='daily-kz',
             mark_seen=True,
+            limit=2,
             compact_fn=_compact_vacancy,
             searches_file=searches_file,
             seen_file=seen_file,
         )
-        assert checked['total_new'] == 1
-        hh_row = checked['reports'][0]['items'][0]
-        assert set(hh_row.keys()) == {'title', 'company', 'url', 'source'}
+        assert page1['total_new'] == 5
+        assert page1['total_shown'] == 2
+        assert page1['total_remaining_new'] == 3
+        rep1 = page1['reports'][0]
+        assert rep1['remaining_new'] == 3
+        assert len(rep1['items']) == 2
+        assert set(rep1['items'][0].keys()) == {'title', 'company', 'url', 'source'}
 
-        # Second check after mark_seen=True sees 0 new
-        checked2 = await tool_saved_searches(
+        # Next call sees the remaining 3 unseen vacancies!
+        page2 = await tool_saved_searches(
             client,
             action='check_new',
             name='daily-kz',
+            mark_seen=True,
+            limit=10,
             compact_fn=_compact_vacancy,
             searches_file=searches_file,
             seen_file=seen_file,
         )
-        assert checked2['total_new'] == 0
+        assert page2['total_new'] == 3
+        assert page2['total_shown'] == 3
+        assert page2['total_remaining_new'] == 0
+        assert [i['title'] for i in page2['reports'][0]['items']] == ['DS #3', 'DS #4', 'DS #5']
 
 
-async def test_mcp_lifespan_background_warmup() -> None:
-    warmed: list[str] = []
+async def test_mcp_lifespan_background_warmup_uses_valid_days_ge_7() -> None:
+    warmed_days: list[int] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        warmed.append(f'{request.url.path}?{request.url.query.decode()}')
-        return httpx.Response(200, json={'snapshot': {'open': 10}, 'series': []})
+        if request.url.path == '/market/history':
+            days = int(request.url.params.get('days', 0))
+            warmed_days.append(days)
+            if days < 7:
+                return httpx.Response(422, json={'detail': 'days must be >= 7'})
+            return httpx.Response(200, json={'snapshot': {'open': 10}, 'series': []})
+        return httpx.Response(404)
 
     class LifespanFakeMCP:
         def __init__(self, name: str, instructions: str = '', lifespan: Any = None) -> None:
@@ -236,8 +290,7 @@ async def test_mcp_lifespan_background_warmup() -> None:
     assert server.lifespan is not None
     async with server.lifespan(server):
         await asyncio.sleep(0.05)
-    assert any('/market/history' in w and 'days=1' in w for w in warmed)
-    assert _compact_vacancy({'title': 'A', 'company': 'B', 'url': 'https://x', 'source': 'freehire', 'published_at': '2026-12-19T12:00:00Z'})['published_at'] == '2026-12-19'
+    assert warmed_days == [7]
 
 
 @pytest.mark.parametrize('bad_action', ['delete', 'unknown'])

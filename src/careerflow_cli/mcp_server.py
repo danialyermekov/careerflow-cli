@@ -827,7 +827,7 @@ def create_mcp_server(
             async def _warm_api() -> None:
                 with contextlib.suppress(Exception):
                     async with _make_client() as client:
-                        await client.market_history(days=1)
+                        await client.market_history(days=7)
 
             warm_task = asyncio.create_task(_warm_api())
         try:
