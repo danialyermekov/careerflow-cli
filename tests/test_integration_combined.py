@@ -86,6 +86,7 @@ def test_dedupe_works_with_server_side_match(
 
 
 async def test_mcp_combined_session_client_compact_schemas_and_skill_routing() -> None:
+    pytest.importorskip('mcp')  # the real SDK builds the schemas; CI runs this file with the `mcp` extra
     created_clients = 0
     history_calls = 0
 
