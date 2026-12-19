@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -993,7 +994,8 @@ async def run_digest(
             lines.append(f"  [{AMBER}]{cli['digest_apps_stale_head'].format(days=stale_days)}[/]")
             for st in stale_apps[:6]:
                 lines.append(
-                    f"    [{TEXT_MUTED}]{st['id']}[/] {st['title']} · {st['company']} "
+                    f"    [{TEXT_MUTED}]{markup_escape(str(st['id']))}[/] "
+                    f"{markup_escape(str(st['title']))} · {markup_escape(str(st['company']))} "
                     f"[{AMBER}]({st['days']}d)[/]"
                 )
         else:

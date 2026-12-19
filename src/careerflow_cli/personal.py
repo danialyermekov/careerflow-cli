@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -248,7 +249,7 @@ async def run_whoami(
     else:
         skills_text = f"[{TEXT_MUTED}](none)[/]"
     console.print(
-        f"[bold #FAFAFA]{acct.get('display_name') or cli['default_user']}[/]  "
+        f"[bold #FAFAFA]{markup_escape(str(acct.get('display_name') or cli['default_user']))}[/]  "
         f"[{TEXT_MUTED}]({str(acct.get('id', ''))[:8]})[/]\n"
         f"  {cli['whoami_api']}:      {client.base_url}\n"
         f"  {cli['whoami_market']}:   {country_market_label(eff_country, lang)}\n"
@@ -277,7 +278,9 @@ async def run_applications(
 
         if action == 'delete':
             await client.delete_application(target['id'])
-            console.print(f"[bold {GREEN}]{cli['apps_deleted']}[/] {target.get('title')} ({target['id'][:8]}).")
+            console.print(
+                f"[bold {GREEN}]{cli['apps_deleted']}[/] {markup_escape(str(target.get('title') or ''))} ({target['id'][:8]})."
+            )
             return 0
 
         changes: dict[str, Any] = {}
@@ -296,9 +299,9 @@ async def run_applications(
             return 0
         raw_status = str(updated.get('status') or '')
         console.print(
-            f"[bold {GREEN}]{cli['apps_updated']}[/] {updated.get('title')} -> "
+            f"[bold {GREEN}]{cli['apps_updated']}[/] {markup_escape(str(updated.get('title') or ''))} -> "
             f"[{STATUS_STYLES.get(raw_status, '#FAFAFA')}]{fmt_app_status(raw_status, lang)}[/]"
-            + (f" ({updated['note']})" if updated.get('note') else '')
+            + (f" ({markup_escape(str(updated['note']))})" if updated.get('note') else '')
         )
         return 0
 
@@ -341,9 +344,9 @@ async def run_applications(
         tbl.add_row(
             str(item.get('id', ''))[:8],
             title_cell,
-            str(item.get('company') or '—'),
+            Text(str(item.get('company') or '—')),
             Text(fmt_app_status(st, lang), style=STATUS_STYLES.get(st, '#FAFAFA')),
-            detail or '—',
+            Text(detail or '—'),
             fmt_short_day(str(item.get('updated_at') or ''), lang) or '—',
         )
     console.print(tbl)
@@ -431,69 +434,112 @@ async def run_apply(
                 )
                 return 2
 
-    results: list[tuple[dict[str, Any], bool]] = []
+    is_batch = len(targets) > 1
+    outcomes: list[dict[str, Any]] = []
+    stopped_early = False
+
     for target in targets:
-        if isinstance(target, int):
-            assert cached is not None
-            chosen = cached[target - 1]
-            if chosen.get('source') and chosen.get('source_id'):
-                payload: dict[str, Any] = {
-                    'source': chosen['source'],
-                    'source_id': chosen['source_id'],
-                    'status': args.status,
-                    **({'note': args.note} if args.note else {}),
-                }
-                try:
-                    item, created = await client.add_application(payload)
-                except ApiError as error:
-                    if error.status_code != 404:
-                        raise
-                    fallback: dict[str, Any] = {
-                        'title': chosen.get('title') or '',
-                        'company': chosen.get('company') or None,
-                        'url': chosen.get('url') or '',
+        try:
+            if isinstance(target, int):
+                assert cached is not None
+                chosen = cached[target - 1]
+                if chosen.get('source') and chosen.get('source_id'):
+                    payload: dict[str, Any] = {
+                        'source': chosen['source'],
+                        'source_id': chosen['source_id'],
                         'status': args.status,
                         **({'note': args.note} if args.note else {}),
-                        **({'published_at': chosen['published_at']} if chosen.get('published_at') else {}),
-                        **({'skills': chosen['skills']} if chosen.get('skills') else {}),
                     }
-                    item, created = await client.add_application(fallback)
-            elif chosen.get('url'):
-                url = str(chosen['url']).strip()
+                    try:
+                        item, created = await client.add_application(payload)
+                    except ApiError as error:
+                        if error.status_code != 404:
+                            raise
+                        fallback: dict[str, Any] = {
+                            'title': chosen.get('title') or '',
+                            'company': chosen.get('company') or None,
+                            'url': chosen.get('url') or '',
+                            'status': args.status,
+                            **({'note': args.note} if args.note else {}),
+                            **({'published_at': chosen['published_at']} if chosen.get('published_at') else {}),
+                            **({'skills': chosen['skills']} if chosen.get('skills') else {}),
+                        }
+                        item, created = await client.add_application(fallback)
+                elif chosen.get('url'):
+                    url = str(chosen['url']).strip()
+                    imported = await client.import_application(url)
+                    item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
+                else:
+                    msg = cli['open_no_url'].format(index=target)
+                    if not is_batch:
+                        console.print(f"[bold {RED}]{cli['error']}:[/] {markup_escape(msg)}")
+                        return 2
+                    outcomes.append({'target': target, 'ok': False, 'error': msg})
+                    continue
+            else:
+                url = target
                 imported = await client.import_application(url)
                 item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
-            else:
-                console.print(f"[bold {RED}]{cli['error']}:[/] " + cli['open_no_url'].format(index=target))
-                return 2
-        else:
-            url = target
-            imported = await client.import_application(url)
-            item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
-        results.append((item, created))
+            outcomes.append({'target': target, 'ok': True, 'created': created, 'application': item})
+        except ApiError as error:
+            if not is_batch:
+                raise
+            is_fatal = error.status_code in {401, 429} or error.kind in {'auth', 'rate_limit'}
+            outcomes.append({
+                'target': target,
+                'ok': False,
+                'error': str(error),
+                **({'status_code': error.status_code} if error.status_code is not None else {}),
+                **({'stopped': True} if is_fatal else {}),
+            })
+            if is_fatal:
+                stopped_early = True
+                break
+
+    any_failed = any(not o['ok'] for o in outcomes)
 
     if args.as_json:
-        if len(results) == 1:
-            item, created = results[0]
-            print(json.dumps({'created': created, 'application': item}, ensure_ascii=False, indent=2))
+        if not is_batch and outcomes and outcomes[0]['ok']:
+            first = outcomes[0]
+            print(json.dumps({'created': first['created'], 'application': first['application']}, ensure_ascii=False, indent=2))
         else:
             print(
                 json.dumps(
-                    {'results': [{'created': created, 'application': item} for item, created in results]},
+                    {
+                        'ok': not any_failed,
+                        'stopped_early': stopped_early,
+                        'results': outcomes,
+                    },
                     ensure_ascii=False,
                     indent=2,
                 )
             )
-        return 0
+        return 1 if any_failed else 0
 
-    for item, created in results:
-        verb = cli['apply_tracked'] if created else cli['apply_already_tracked']
-        raw_status = str(item.get('status') or '')
+    for entry in outcomes:
+        if entry['ok']:
+            item = entry['application']
+            verb = cli['apply_tracked'] if entry['created'] else cli['apply_already_tracked']
+            raw_status = str(item.get('status') or '')
+            console.print(
+                f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{markup_escape(str(item.get('id', ''))[:8])}[/] "
+                f"[bold #FAFAFA]{markup_escape(str(item.get('title') or ''))}[/] · "
+                f"{markup_escape(str(item.get('company') or '—'))} "
+                f"({fmt_app_status(raw_status, lang)})"
+            )
+        else:
+            tgt = f"#{entry['target']}" if isinstance(entry['target'], int) else str(entry['target'])
+            console.print(
+                f"[bold {RED}]{cli['error']}[/] [{TEXT_MUTED}]{markup_escape(tgt)}[/]: "
+                f"{markup_escape(str(entry['error']))}"
+            )
+    if stopped_early:
+        saved_count = sum(1 for o in outcomes if o['ok'])
         console.print(
-            f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{str(item.get('id', ''))[:8]}[/] "
-            f"[bold #FAFAFA]{item.get('title')}[/] · {item.get('company') or '—'} "
-            f"({fmt_app_status(raw_status, lang)})"
+            f"[bold {AMBER}]Stopped early due to authentication or rate limit[/] "
+            f"[{TEXT_MUTED}]({saved_count} saved before stopping).[/]"
         )
-    return 0
+    return 1 if any_failed else 0
 
 
 async def _submit_imported_application(

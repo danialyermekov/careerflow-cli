@@ -193,3 +193,144 @@ def test_digest_short_mode(
     assert 'ds-kz +1 (1 ready)' in joined
     assert '5 total' in joined
     assert '1 stale >=7d' in joined
+
+
+def test_rich_markup_escaping_in_show_open_and_apply(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+    monkeypatch.setattr('webbrowser.open', lambda _url: True)
+
+    save_last_vacancies([
+        {
+            'source': 'freehire',
+            'source_id': 'm1',
+            'title': 'Backend [remote] developer',
+            'company': 'Acme [KZ]',
+            'url': 'https://freehire.me/jobs/m1',
+            'skills': ['Python', 'C++ [20]'],
+        },
+        {
+            'source': 'freehire',
+            'source_id': 'm2',
+            'title': 'Dev [/b] lead',
+            'company': 'Beta [/bold]',
+            'url': 'https://freehire.me/jobs/m2',
+            'skills': ['Go'],
+        },
+    ])
+
+    # show MUST not swallow [remote] or crash with MarkupError on [/b]
+    assert main(['--no-color', 'show', '1']) == 0
+    out1 = capsys.readouterr().out
+    assert 'Backend [remote] developer' in out1
+    assert 'Acme [KZ]' in out1
+
+    assert main(['--no-color', 'show', '2']) == 0
+    out2 = capsys.readouterr().out
+    assert 'Dev [/b] lead' in out2
+    assert 'Beta [/bold]' in out2
+
+    # open MUST render literal brackets safely
+    assert main(['--no-color', 'open', '1', '2']) == 0
+    out_open = capsys.readouterr().out
+    assert 'Backend [remote] developer' in out_open
+    assert 'Dev [/b] lead' in out_open
+
+    # apply MUST render literal brackets safely
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/applications' and request.method == 'POST':
+            body = json.loads(request.content)
+            title = 'Backend [remote] developer' if body.get('source_id') == 'm1' else 'Dev [/b] lead'
+            return httpx.Response(201, json={'id': 'app-1', 'title': title, 'company': 'Acme [/b]', 'status': 'applied'})
+        return httpx.Response(404)
+
+    client = CareerFlowClient(base_url='https://careerflow.live', token='tok', transport=httpx.MockTransport(handler))
+    assert main(['--no-color', 'apply', '1', '2'], client=client) == 0
+    out_apply = capsys.readouterr().out
+    assert 'Backend [remote] developer' in out_apply
+    assert 'Dev [/b] lead' in out_apply
+
+
+def test_batch_apply_partial_failure_continues_and_stops_on_auth_or_rate_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setenv('APPDATA', str(tmp_path))
+
+    save_last_vacancies([
+        {'source': 'hh', 'source_id': '1', 'title': 'Job 1', 'company': 'Co1', 'url': 'https://hh.kz/vacancy/1'},
+        {'source': 'hh', 'source_id': '2', 'title': 'Job 2', 'company': 'Co2', 'url': 'https://hh.kz/vacancy/2'},
+        {'source': 'hh', 'source_id': '3', 'title': 'Job 3', 'company': 'Co3', 'url': 'https://hh.kz/vacancy/3'},
+    ])
+
+    # Case A: #2 fails with 400 -> #1 and #3 STILL succeed, returns non-zero (1)
+    seen_ids_a: list[str] = []
+
+    def handler_partial(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sid = str(body.get('source_id'))
+        seen_ids_a.append(sid)
+        if sid == '2':
+            return httpx.Response(400, json={'detail': 'Invalid vacancy'})
+        return httpx.Response(201, json={'id': f'app-{sid}', 'title': f'Job {sid}', 'company': 'Co', 'status': 'applied'})
+
+    client_a = CareerFlowClient(token='tok', transport=httpx.MockTransport(handler_partial), retries=0)
+    rc_a = main(['apply', '1-3', '--json'], client=client_a)
+    assert rc_a == 1
+    assert seen_ids_a == ['1', '2', '3']
+    data_a = json.loads(capsys.readouterr().out)
+    assert data_a['ok'] is False
+    assert data_a['stopped_early'] is False
+    assert [r['ok'] for r in data_a['results']] == [True, False, True]
+    assert data_a['results'][0]['application']['id'] == 'app-1'
+    assert data_a['results'][2]['application']['id'] == 'app-3'
+
+    # Case B: #2 fails with 401 (auth) -> stops immediately (never calls #3), STILL reports #1 as saved!
+    seen_ids_b: list[str] = []
+
+    def handler_auth(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sid = str(body.get('source_id'))
+        seen_ids_b.append(sid)
+        if sid == '2':
+            return httpx.Response(401, json={'detail': 'Token expired'})
+        return httpx.Response(201, json={'id': f'app-{sid}', 'title': f'Job {sid}', 'company': 'Co', 'status': 'applied'})
+
+    client_b = CareerFlowClient(token='tok', transport=httpx.MockTransport(handler_auth), retries=0)
+    rc_b = main(['apply', '1-3', '--json'], client=client_b)
+    assert rc_b == 1
+    assert seen_ids_b == ['1', '2']  # stopped before #3!
+    data_b = json.loads(capsys.readouterr().out)
+    assert data_b['stopped_early'] is True
+    assert len(data_b['results']) == 2
+    assert data_b['results'][0]['ok'] is True
+    assert data_b['results'][1]['ok'] is False
+    assert data_b['results'][1]['status_code'] == 401
+
+    # Case C: #2 fails with 429 (rate limit) in text output -> shows saved #1 and stopped notice
+    seen_ids_c: list[str] = []
+
+    def handler_rl(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sid = str(body.get('source_id'))
+        seen_ids_c.append(sid)
+        if sid == '2':
+            return httpx.Response(429, json={'detail': 'Too many requests'})
+        return httpx.Response(201, json={'id': f'app-{sid}', 'title': f'Job {sid}', 'company': 'Co', 'status': 'applied'})
+
+    client_c = CareerFlowClient(token='tok', transport=httpx.MockTransport(handler_rl), retries=0)
+    rc_c = main(['--no-color', 'apply', '1-3'], client=client_c)
+    assert rc_c == 1
+    assert seen_ids_c == ['1', '2']
+    out_c = capsys.readouterr().out
+    assert 'Job 1' in out_c
+    assert '1 saved' in out_c

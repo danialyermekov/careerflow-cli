@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 import httpx
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -962,7 +963,7 @@ def _print_vacancies_table(
         row: list[Any] = [
             str(idx + start_index),
             title_cell,
-            str(item.get('company') or '—'),
+            Text(str(item.get('company') or '—')),
             level_str,
             place,
         ]
@@ -1163,36 +1164,39 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
     published = str(item.get('published_at') or '')[:10]
 
     lines: list[str] = [
-        f"[bold #FAFAFA]{item.get('title') or '—'}[/]",
-        f"[{TEXT_MUTED}]Company:[/]   {item.get('company') or '—'}",
+        f"[bold #FAFAFA]{markup_escape(str(item.get('title') or '—'))}[/]",
+        f"[{TEXT_MUTED}]Company:[/]   {markup_escape(str(item.get('company') or '—'))}",
     ]
     if item.get('profession'):
-        lines.append(f"[{TEXT_MUTED}]Role:[/]      {local_profession(str(item['profession']), lang)}")
+        lines.append(f"[{TEXT_MUTED}]Role:[/]      {markup_escape(local_profession(str(item['profession']), lang))}")
     meta_place = f'{place} ({elig})' if elig else place
-    lines.append(f"[{TEXT_MUTED}]Place:[/]     {meta_place}")
+    lines.append(f"[{TEXT_MUTED}]Place:[/]     {markup_escape(meta_place)}")
     if level != '—':
-        lines.append(f"[{TEXT_MUTED}]Level:[/]     {level}")
+        lines.append(f"[{TEXT_MUTED}]Level:[/]     {markup_escape(level)}")
     sal_color = GREEN if salary != '—' else TEXT_MUTED
-    lines.append(f"[{TEXT_MUTED}]Salary:[/]    [{sal_color}]{salary}[/]")
+    lines.append(f"[{TEXT_MUTED}]Salary:[/]    [{sal_color}]{markup_escape(salary)}[/]")
     if published:
-        lines.append(f"[{TEXT_MUTED}]Published:[/] {published} ({age})")
-    lines.append(f"[{TEXT_MUTED}]Source:[/]    {src or '—'}")
+        lines.append(f"[{TEXT_MUTED}]Published:[/] {markup_escape(published)} ({markup_escape(age)})")
+    lines.append(f"[{TEXT_MUTED}]Source:[/]    {markup_escape(src or '—')}")
 
     raw_skills = [str(s).strip() for s in (item.get('skills') or []) if str(s).strip()]
     if raw_skills:
         if fit is not None and user_skills:
             user_norm = {normalize_skill(s) for s in user_skills}
-            matched_lbls = [skill_label(s) for s in raw_skills if normalize_skill(s) in user_norm]
-            missing_lbls = [skill_label(s) for s in fit.missing]
-            lines.append(f"[{TEXT_MUTED}]Fit:[/]       [{_fit_style(fit)}]{fit.label}[/]")
+            matched_lbls = [markup_escape(skill_label(s)) for s in raw_skills if normalize_skill(s) in user_norm]
+            missing_lbls = [markup_escape(skill_label(s)) for s in fit.missing]
+            lines.append(f"[{TEXT_MUTED}]Fit:[/]       [{_fit_style(fit)}]{markup_escape(fit.label)}[/]")
             if matched_lbls:
                 lines.append(f"[{GREEN}]Matched:[/]   {', '.join(matched_lbls)}")
             if missing_lbls:
                 lines.append(f"[{AMBER}]Missing:[/]   {', '.join(missing_lbls)}")
         else:
-            lines.append(f"[{TEXT_MUTED}]Skills:[/]    {', '.join(skill_label(s) for s in raw_skills)}")
+            lines.append(
+                f"[{TEXT_MUTED}]Skills:[/]    {', '.join(markup_escape(skill_label(s)) for s in raw_skills)}"
+            )
     if url:
-        lines.append(f"[{TEXT_MUTED}]URL:[/]       [underline #A1A1AA link={url}]{url}[/]")
+        safe_url = markup_escape(url)
+        lines.append(f"[{TEXT_MUTED}]URL:[/]       [underline #A1A1AA]{safe_url}[/]")
 
     console.print(Panel('\n'.join(lines), title=f'Vacancy #{idx} of {len(cached)}', border_style='#27272A'))
     return 0
@@ -1504,8 +1508,8 @@ async def _run_subcommand(
                 webbrowser.open(url)
             console.print(
                 f"[bold #16A34A]{cli['open_opened']}[/] [bold #FAFAFA]#{idx}[/] "
-                f"{chosen.get('title') or ''} · {chosen.get('company') or '—'}\n"
-                f'  [underline #A1A1AA link={url}]{url}[/]'
+                f"{markup_escape(str(chosen.get('title') or ''))} · {markup_escape(str(chosen.get('company') or '—'))}\n"
+                f'  [underline #A1A1AA]{markup_escape(url)}[/]'
             )
         return 0
 
