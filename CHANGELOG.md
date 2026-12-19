@@ -4,6 +4,15 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-19
+
+- MCP: skills are matched against every open posting on the server, not only the loaded page, with exact ready and missing-skill counts.
+- MCP: new tools `role_brief`, `get_cities_breakdown`, `get_my_profile` and `saved_searches`; shorter tool descriptions that use less of the model's context.
+- `careerflow mcp install` and `mcp uninstall` set up the server in AI clients; `careerflow init` is a setup wizard.
+- Faster start of the CLI and MCP server, one connection per MCP session, and a disk cache for public market data.
+- `careerflow show <N>`, `apply` with several numbers or a range, `digest --short`, skill aliases, and `--dedupe` for the same vacancy on several boards.
+- Fixed: `roi` and `me` label sample sizes honestly; the Agent Skill installs with `npx skills add`; special characters in titles no longer break the output.
+- Docs: shorter README with the MCP server first, new demos, and the benchmark of web search against the MCP server.
 - MCP: hh.kz and hh.ru postings now return the same fields as other sources (city, work format, level, salary, date, skills and fit). Descriptions are still never returned.
 
 ## [0.5.0] - 2026-12-19
@@ -62,7 +71,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 - Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
 
-[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.4.0...v0.4.1
