@@ -137,7 +137,8 @@ async def test_tool_market_overview() -> None:
     async with client:
         data = await tool_market_overview(client)
     assert data['open'] == 300
-    assert data['kz'] == 120
+    assert data['in_country'] == 120
+    assert 'kz' not in data
     assert data['remote'] == 180
     assert data['new_7d'] == 37
     assert data['sources']['hh.kz'] == 110

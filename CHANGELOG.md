@@ -8,6 +8,9 @@ All notable changes to `careerflow-cli` are documented in this file.
 - MCP (`match_skills_to_vacancies`): rename `counts` buckets to `all`, `missing_0`, `missing_1`, `missing_2_3` (removing ambiguous `almost`/`matched`), return applied `missing_max`, and drop duplicate `scanned` field.
 - MCP (`get_cities_breakdown`, `salary_stats`, `role_brief`, `compare_professions`) & CLI (`cities`): align city salary counting with the server rule (month/annual period, non-empty currency, amount > 0), separate hourly postings into `sample_hourly` (`hourly` in CLI JSON), enforce `MIN_SALARY_SAMPLE = 5` per currency before reporting medians, and include `min_sample_per_currency: 5`.
 - MCP (`salary_stats`, `get_cities_breakdown`, `search_vacancies`, `match_skills_to_vacancies`) & CLI (`vacancies --json`): propagate `updated` from the server root response (`null` when absent).
+- MCP: expose JSON Schema `enum` hints (derived from shared constants) for `country`, `work_format`, `eligibility`, `level`, `source`, `action`, `status`, `reason`, and `place` while preserving case-insensitive and synonym normalization at runtime (verified on `mcp` 1.x and 2.x).
+- MCP: format unknown-profession and missing-skills errors with valid profession aliases/names directly instead of telling agents to run CLI commands (auth errors still mention `careerflow login`).
+- MCP (`market_overview`, `compare_professions`): remove duplicate `kz`/`ru` count field in favor of `in_country`.
 
 ## [0.5.1] - 2026-12-19
 

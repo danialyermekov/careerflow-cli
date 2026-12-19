@@ -18,7 +18,7 @@ import sys
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from careerflow_cli.api import (
     ELIGIBILITY_VALUES,
@@ -33,7 +33,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import skill_label
-from careerflow_cli.config import load_config, normalize_country
+from careerflow_cli.config import COUNTRIES, load_config, normalize_country
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
@@ -52,6 +52,9 @@ from careerflow_cli.mcp_extras import (
 )
 from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import (
+    ALIASES,
+    PLACE_VALUES,
+    PROFESSIONS,
     ProfessionNotFoundError,
     normalize_place,
     profession_value,
@@ -70,8 +73,46 @@ from careerflow_cli.seen_store import (
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
 
-_APPLICATION_STATUSES = ('applied', 'interview', 'offer', 'rejected', 'no_response')
-_REJECTION_REASONS = ('skills', 'experience', 'english', 'other', 'unknown')
+MCP_COUNTRIES: tuple[str, ...] = tuple(c.upper() for c in COUNTRIES)
+APPLICATION_STATUSES: tuple[str, ...] = ('applied', 'interview', 'offer', 'rejected', 'no_response')
+REJECTION_REASONS: tuple[str, ...] = ('skills', 'experience', 'english', 'other', 'unknown')
+SEEN_ACTIONS: tuple[str, ...] = ('mark', 'unmark', 'list', 'clear')
+SAVED_SEARCH_ACTIONS: tuple[str, ...] = ('list', 'check_new')
+
+
+def _str_enum_hint(values: tuple[str, ...]) -> Any:
+    """Attach JSON Schema `enum` hints to a `str` parameter without breaking case/synonym normalization."""
+    try:
+        from pydantic import WithJsonSchema
+    except ImportError:
+        return str
+    return Annotated[str, WithJsonSchema({'type': 'string', 'enum': list(values)})]
+
+
+_CountryParam = _str_enum_hint(MCP_COUNTRIES)
+_PlaceParam = _str_enum_hint(PLACE_VALUES)
+_LevelParam = _str_enum_hint(VACANCY_LEVELS)
+_WorkFormatParam = _str_enum_hint(WORK_FORMATS)
+_EligibilityParam = _str_enum_hint(ELIGIBILITY_VALUES)
+_SourceParam = _str_enum_hint(VACANCY_SOURCES)
+_SeenActionParam = _str_enum_hint(SEEN_ACTIONS)
+_SavedSearchActionParam = _str_enum_hint(SAVED_SEARCH_ACTIONS)
+_AppStatusParam = _str_enum_hint(APPLICATION_STATUSES)
+_RejectionReasonParam = _str_enum_hint(REJECTION_REASONS)
+
+
+def _format_mcp_profession_error(error: ProfessionNotFoundError) -> str:
+    """Format an unknown-profession error for MCP agents without referring to CLI commands."""
+    primary_alias: dict[str, str] = {}
+    for alias, canonical in ALIASES.items():
+        if canonical not in primary_alias:
+            primary_alias[canonical] = alias
+    catalog = ', '.join(
+        f'{primary_alias[p]}={p}' if p in primary_alias else p
+        for p in PROFESSIONS
+    )
+    hint = f" Did you mean: {', '.join(error.suggestions)}?" if error.suggestions else ''
+    return f"Unknown profession '{error.query}'.{hint} Valid aliases and names: {catalog}."
 
 
 def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int:
@@ -201,7 +242,6 @@ async def tool_market_overview(
         },
         'open': int(snap.get('open') or 0),
         'in_country': in_country,
-        resolved_country: in_country,
         'remote': int(snap.get('remote') or 0),
         'new_7d': _sum_new_recent(series, days=7),
         'sources': {
@@ -509,7 +549,6 @@ async def tool_compare_professions(
             'profession': prof,
             'open': int(snap.get('open') or 0),
             'in_country': in_country,
-            resolved_country: in_country,
             'remote': int(snap.get('remote') or 0),
             'new_7d': _sum_new_recent(list(hist.get('series') or []), days=7),
             'junior_open': int(jrow.get('junior') or 0),
@@ -577,7 +616,7 @@ async def tool_match_skills_to_vacancies(
             clean_skills = canonicalize_skills(list(load_config(config_file).skills))
     if not clean_skills:
         raise ValueError(
-            'Provide at least one skill (e.g. ["python", "sql"]) or save defaults with `careerflow config --skills ...`.'
+            'No skills provided and no saved profile skills found. Pass `skills` explicitly (e.g. ["python", "sql"]).'
         )
     if missing_max is not None and missing_max < 0:
         raise ValueError('missing_max must be >= 0.')
@@ -710,8 +749,8 @@ async def tool_manage_seen(
 ) -> dict[str, Any]:
     """Manage local seen-vacancy buckets so agents do not repeat already shown postings."""
     act = str(action or 'list').strip().lower()
-    if act not in {'mark', 'unmark', 'list', 'clear'}:
-        raise ValueError(f'Invalid action "{action}". Allowed: mark, unmark, list, clear.')
+    if act not in SEEN_ACTIONS:
+        raise ValueError(f'Invalid action "{action}". Allowed: {", ".join(SEEN_ACTIONS)}.')
     if act == 'list':
         return {'action': 'list', **list_seen_summary(bucket=bucket, limit=limit, path=seen_path)}
     if act == 'clear':
@@ -745,8 +784,8 @@ async def tool_track_application(
         raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
     from careerflow_cli.personal import _match_id_prefix, _submit_imported_application
 
-    resolved_status = _normalize_optional_choice(status, _APPLICATION_STATUSES, 'status') or 'applied'
-    resolved_reason = _normalize_optional_choice(reason, _REJECTION_REASONS, 'reason')
+    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status') or 'applied'
+    resolved_reason = _normalize_optional_choice(reason, REJECTION_REASONS, 'reason')
     clean_url = str(url).strip() if url and str(url).strip() else None
     clean_app_id = str(application_id).strip() if application_id and str(application_id).strip() else None
     clean_note = str(note).strip() if note is not None and str(note).strip() else None
@@ -822,7 +861,7 @@ async def tool_list_applications(
     """List the signed-in user's tracked job applications and funnel summary (requires `careerflow login`)."""
     if not client.is_authenticated:
         raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
-    resolved_status = _normalize_optional_choice(status, _APPLICATION_STATUSES, 'status')
+    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status')
     clamped = max(1, min(int(limit), 100))
 
     data = await client.list_applications(fresh=True)
@@ -846,7 +885,9 @@ def _safe_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
     async def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
         try:
             return await fn(*args, **kwargs)
-        except (ProfessionNotFoundError, ValueError, ApiError) as error:
+        except ProfessionNotFoundError as error:
+            return {'error': _format_mcp_profession_error(error)}
+        except (ValueError, ApiError) as error:
             return {'error': str(error)}
 
     return wrapper
@@ -952,16 +993,16 @@ def create_mcp_server(
     @server.tool(
         name='market_overview',
         description=(
-            'Daily-updated IT market snapshot (KZ default, RU optional): open counts, in-country vs remote, '
-            '7d new, sources, top professions/skills. Filters: country, profession/alias, place, level.'
+            'Daily-updated IT market snapshot: open counts, in-country vs remote, 7d new, '
+            'sources, top professions/skills. Filters: country, profession/alias, place, level.'
         ),
         **_tool_opts,
     )
     async def market_overview(
         profession: str | None = None,
-        place: str | None = None,
-        level: str | None = None,
-        country: str = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
     ) -> dict[str, Any]:
         return await _safe_tool(tool_market_overview)(
             _get_client(), profession=profession, place=place, level=level, country=country,
@@ -970,9 +1011,8 @@ def create_mcp_server(
     @server.tool(
         name='search_vacancies',
         description=(
-            'Search IT vacancies (updated daily; KZ default, RU optional). Filters: profession (single or '
-            'comma-separated aliases), city, work_format (office|hybrid|remote), eligibility '
-            '(kz|kz_listed|ru|ru_listed|worldwide), level, query, salary_only, place, source, limit (1-50). '
+            'Search IT vacancies (updated daily). Filters: profession (single or comma-separated aliases), '
+            'city, work_format, eligibility, level, query, salary_only, place, source, limit (1-50). '
             'aggregates.with_salary includes hourly postings (salary_stats excludes hourly). '
             'exclude_seen=True skips seen_bucket; hide_applied=True needs login. No descriptions.'
         ),
@@ -981,14 +1021,14 @@ def create_mcp_server(
     async def search_vacancies(
         profession: str | None = None,
         city: str | None = None,
-        work_format: str | None = None,
-        eligibility: str | None = None,
-        level: str | None = None,
+        work_format: _WorkFormatParam | None = None,
+        eligibility: _EligibilityParam | None = None,
+        level: _LevelParam | None = None,
         query: str | None = None,
         salary_only: bool = False,
-        place: str | None = None,
-        source: str | None = None,
-        country: str = 'KZ',
+        place: _PlaceParam | None = None,
+        source: _SourceParam | None = None,
+        country: _CountryParam = 'KZ',
         limit: int = 20,
         exclude_seen: bool = True,
         mark_seen: bool = False,
@@ -1019,15 +1059,15 @@ def create_mcp_server(
         name='top_skills',
         description=(
             'Top IT skills by vacancy share (%) and open count (updated daily). '
-            'Filters: country (KZ|RU), optional profession/alias, place, level, limit (1-30).'
+            'Filters: country, optional profession/alias, place, level, limit (1-30).'
         ),
         **_tool_opts,
     )
     async def top_skills(
         profession: str | None = None,
-        place: str | None = None,
-        level: str | None = None,
-        country: str = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
         limit: int = 15,
     ) -> dict[str, Any]:
         return await _safe_tool(tool_top_skills)(
@@ -1039,15 +1079,15 @@ def create_mcp_server(
         description=(
             'Monthly salary percentiles (p25, median, p75, n) by currency (KZT/RUB/USD/EUR), updated daily. '
             'with_salary counts month/annual postings only (excludes hourly). '
-            'Pass profession/alias plus optional country (KZ|RU), place, level.'
+            'Pass profession/alias plus optional country, place, level.'
         ),
         **_tool_opts,
     )
     async def salary_stats(
         profession: str,
-        place: str | None = None,
-        level: str | None = None,
-        country: str = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
     ) -> dict[str, Any]:
         return await _safe_tool(tool_salary_stats)(
             _get_client(), profession=profession, place=place, level=level, country=country,
@@ -1063,9 +1103,9 @@ def create_mcp_server(
     )
     async def compare_professions(
         professions: list[str],
-        place: str | None = None,
-        level: str | None = None,
-        country: str = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
     ) -> dict[str, Any]:
         return await _safe_tool(tool_compare_professions)(
             _get_client(), professions=professions, place=place, level=level, country=country,
@@ -1074,7 +1114,7 @@ def create_mcp_server(
     @server.tool(
         name='match_skills_to_vacancies',
         description=(
-            'Match candidate skills against daily-updated vacancies (KZ default, RU optional). Returns '
+            'Match candidate skills against daily-updated vacancies. Returns '
             'counts (all, missing_0, missing_1, missing_2_3), ready_count (missing_0+missing_1), '
             'matched_count (passing missing_max), top_missing_skills, and top matches (with_salary includes '
             'hourly postings; salary_stats excludes hourly). Filters: profession (single or comma-separated), '
@@ -1086,12 +1126,12 @@ def create_mcp_server(
     async def match_skills_to_vacancies(
         skills: list[str] | None = None,
         profession: str | None = None,
-        place: str | None = None,
+        place: _PlaceParam | None = None,
         city: str | None = None,
-        work_format: str | None = None,
-        eligibility: str | None = None,
-        level: str | None = None,
-        country: str = 'KZ',
+        work_format: _WorkFormatParam | None = None,
+        eligibility: _EligibilityParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
         missing_max: int | None = 1,
         limit: int = 20,
         exclude_seen: bool = True,
@@ -1121,13 +1161,13 @@ def create_mcp_server(
     @server.tool(
         name='manage_seen',
         description=(
-            'Manage local seen-vacancy buckets (`agent_seen.json`): action="mark"|"unmark"|"list"|"clear", '
-            'urls, bucket (default "default"; omit/"*" clears/lists all). Mark exact URLs shown to user.'
+            'Manage local seen-vacancy buckets (`agent_seen.json`): action, urls, '
+            'bucket (default "default"; omit/"*" clears/lists all). Mark exact URLs shown to user.'
         ),
         **_tool_opts,
     )
     async def manage_seen(
-        action: str = 'list',
+        action: _SeenActionParam = 'list',
         urls: list[str] | None = None,
         bucket: str | None = None,
         limit: int = 50,
@@ -1144,17 +1184,16 @@ def create_mcp_server(
         name='track_application',
         description=(
             'Track or update a job application (requires `careerflow login`). Call ONLY on explicit user '
-            'request. Pass url or application_id; status (applied|interview|offer|rejected|no_response), '
-            'optional note, reason (skills|experience|english|other|unknown), mark_seen (default True), seen_bucket.'
+            'request. Pass url or application_id; status, optional note, reason, mark_seen (default True), seen_bucket.'
         ),
         **_tool_opts,
     )
     async def track_application(
         url: str | None = None,
         application_id: str | None = None,
-        status: str = 'applied',
+        status: _AppStatusParam = 'applied',
         note: str | None = None,
-        reason: str | None = None,
+        reason: _RejectionReasonParam | None = None,
         mark_seen: bool = True,
         seen_bucket: str = DEFAULT_SEEN_BUCKET,
     ) -> dict[str, Any]:
@@ -1179,7 +1218,7 @@ def create_mcp_server(
         **_tool_opts,
     )
     async def list_applications(
-        status: str | None = None,
+        status: _AppStatusParam | None = None,
         limit: int = 30,
     ) -> dict[str, Any]:
         return await _safe_tool(tool_list_applications)(
@@ -1191,16 +1230,16 @@ def create_mcp_server(
     @server.tool(
         name='role_brief',
         description=(
-            'Single-turn dossier for one IT role (updated daily; KZ|RU): open, 7d new, salaries (with n), '
+            'Single-turn dossier for one IT role (updated daily): open, 7d new, salaries (with n), '
             'top 10 skills, sources, top cities (juniors omitted when place/level filtered).'
         ),
         **_tool_opts,
     )
     async def role_brief(
         profession: str,
-        country: str = 'KZ',
-        place: str | None = None,
-        level: str | None = None,
+        country: _CountryParam = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
     ) -> dict[str, Any]:
         return await _safe_tool(tool_role_brief)(
             _get_client(), profession=profession, country=country, place=place, level=level,
@@ -1209,16 +1248,16 @@ def create_mcp_server(
     @server.tool(
         name='get_cities_breakdown',
         description=(
-            'City & remote breakdown (KZ|RU, updated daily): server open counts per city plus sampled '
+            'City & remote breakdown (updated daily): server open counts per city plus sampled '
             'office/hybrid/remote split, salaries, and top skills. Optional profession, level, source, top (1-30).'
         ),
         **_tool_opts,
     )
     async def get_cities_breakdown(
         profession: str | None = None,
-        country: str = 'KZ',
-        level: str | None = None,
-        source: str | None = None,
+        country: _CountryParam = 'KZ',
+        level: _LevelParam | None = None,
+        source: _SourceParam | None = None,
         top: int = 15,
     ) -> dict[str, Any]:
         return await _safe_tool(tool_get_cities_breakdown)(
@@ -1236,13 +1275,13 @@ def create_mcp_server(
     @server.tool(
         name='saved_searches',
         description=(
-            'List saved CLI searches (action="list") or check unseen new vacancies (action="check_new", '
-            'optional name, mark_seen=False marks only shown items, limit 1-25).'
+            'List saved CLI searches or check unseen new vacancies (optional name, '
+            'mark_seen=False marks only shown items, limit 1-25).'
         ),
         **_tool_opts,
     )
     async def saved_searches(
-        action: str = 'list',
+        action: _SavedSearchActionParam = 'list',
         name: str | None = None,
         mark_seen: bool = False,
         limit: int = 15,
