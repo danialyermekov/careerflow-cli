@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from rich.console import Console
@@ -34,36 +38,108 @@ def test_default_mcp_config_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert lin_path == tmp_path / 'xdg' / 'Claude' / 'claude_desktop_config.json'
 
     assert default_mcp_config_path('cursor', project=True, cwd=tmp_path) == tmp_path / '.cursor' / 'mcp.json'
-    assert default_mcp_config_path('claude-code', project=True, cwd=tmp_path) == tmp_path / '.mcp.json'
+    with pytest.raises(ValueError, match='claude mcp add'):
+        default_mcp_config_path('claude-code')
 
 
-def test_mcp_install_preserves_existing_servers_backups_and_uninstalls(tmp_path: Path) -> None:
+def test_claude_code_uses_claude_cli_and_prints_manual_cmd_when_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
+
+    ran_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        ran_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout='Added careerflow', stderr='')
+
+    res = install_mcp_client(
+        'claude-code',
+        mode='uvx',
+        which_fn=lambda name: '/usr/bin/claude' if name == 'claude' else None,
+        run_fn=fake_run,
+    )
+    assert res['ok'] is True
+    assert ran_cmds[0][:5] == ['/usr/bin/claude', 'mcp', 'add', '--scope', 'user']
+    assert 'careerflow' in ran_cmds[0]
+    assert not (tmp_path / '.claude.json').exists()
+
+    rem = uninstall_mcp_client(
+        'claude-code',
+        project=True,
+        which_fn=lambda name: '/usr/bin/claude' if name == 'claude' else None,
+        run_fn=fake_run,
+    )
+    assert rem['ok'] is True
+    assert ran_cmds[1] == ['/usr/bin/claude', 'mcp', 'remove', '--scope', 'project', 'careerflow']
+
+    # When `claude` is missing from PATH: do NOT write ~/.claude.json, show manual command, return non-zero
+    monkeypatch.setattr('careerflow_cli.mcp_install.shutil.which', lambda _name: None)
+    rc_missing = main(['--no-color', 'mcp', 'install', 'claude-code', '--mode', 'uvx'])
+    assert rc_missing == 1
+    out_missing = capsys.readouterr().out
+    assert 'claude mcp add' in out_missing
+    assert 'careerflow-cli[mcp]' in out_missing
+    assert not (tmp_path / '.claude.json').exists()
+
+
+def test_mcp_install_atomic_write_noop_unchanged_and_dated_backups(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     cfg_file = tmp_path / 'mcp.json'
     cfg_file.write_text(
         json.dumps({'theme': 'dark', 'mcpServers': {'other': {'command': 'npx', 'args': ['other']}}}),
         encoding='utf-8',
     )
 
+    replace_calls: list[tuple[Path, Path]] = []
+    real_replace = os.replace
+
+    def spy_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        replace_calls.append((Path(src), Path(dst)))
+        real_replace(src, dst)
+
+    monkeypatch.setattr('careerflow_cli.mcp_install.os.replace', spy_replace)
+
     # Dry run does not modify file or create backup
     dry = install_mcp_client('cursor', path=cfg_file, mode='uvx', dry_run=True)
     assert dry['dry_run'] is True
-    assert dry['entry'] == {'command': 'uvx', 'args': ['--from', 'careerflow-cli[mcp]', 'careerflow', 'mcp']}
-    assert 'careerflow' not in json.loads(cfg_file.read_text(encoding='utf-8'))['mcpServers']
+    assert not replace_calls
 
-    # Real install creates backup and preserves other keys/servers
-    res = install_mcp_client('cursor', path=cfg_file, mode='local', api_url='https://example.test')
-    assert res['backup_path'] is not None
-    assert Path(res['backup_path']).is_file()
-    written = json.loads(cfg_file.read_text(encoding='utf-8'))
-    assert written['theme'] == 'dark'
-    assert 'other' in written['mcpServers']
-    assert written['mcpServers']['careerflow'] == {
-        'command': 'careerflow',
-        'args': ['--api-url', 'https://example.test', 'mcp'],
-    }
+    # First install uses atomic temp + os.replace and creates a dated .bak
+    t1 = datetime(2026, 12, 19, 12, 0, 0, tzinfo=UTC)
+    res1 = install_mcp_client('cursor', path=cfg_file, mode='local', api_url='https://example.test', now=t1)
+    assert len(replace_calls) == 1
+    assert replace_calls[0][1] == cfg_file
+    assert replace_calls[0][0].suffix == '.tmp'
+    assert res1['backup_path'] is not None
+    bak1 = Path(res1['backup_path'])
+    assert bak1.is_file()
+    assert '20261219-120000' in bak1.name
+    bak1_original = bak1.read_text(encoding='utf-8')
 
-    # Uninstall removes only careerflow
-    uninst = uninstall_mcp_client('cursor', path=cfg_file)
+    # Re-running with identical entry MUST NOT touch the file or create a new backup!
+    replace_calls.clear()
+    res_same = install_mcp_client('cursor', path=cfg_file, mode='local', api_url='https://example.test', now=t1)
+    assert res_same['unchanged'] is True
+    assert res_same['backup_path'] is None
+    assert not replace_calls
+
+    # Second distinct edit even at the SAME timestamp MUST NOT overwrite bak1!
+    res2 = install_mcp_client('cursor', path=cfg_file, mode='uvx', now=t1)
+    assert res2['backup_path'] is not None
+    bak2 = Path(res2['backup_path'])
+    assert bak2 != bak1
+    assert bak2.is_file()
+    assert bak1.read_text(encoding='utf-8') == bak1_original
+
+    # Uninstall removes only careerflow and keeps other servers
+    uninst = uninstall_mcp_client('cursor', path=cfg_file, now=t1)
     assert uninst['removed'] is True
     after = json.loads(cfg_file.read_text(encoding='utf-8'))
     assert 'careerflow' not in after['mcpServers']
@@ -89,12 +165,12 @@ def test_cli_mcp_install_and_init_flags_and_interactive(
     monkeypatch.setenv('APPDATA', str(tmp_path))
 
     target = tmp_path / 'client.json'
-    assert main(['mcp', 'install', 'claude-code', '--path', str(target), '--mode', 'uvx', '--json']) == 0
+    assert main(['mcp', 'install', 'cursor', '--path', str(target), '--mode', 'uvx', '--json']) == 0
     inst_out = json.loads(capsys.readouterr().out)
     assert inst_out['action'] == 'install'
     assert target.is_file()
 
-    assert main(['mcp', 'uninstall', 'claude-code', '--path', str(target), '--json']) == 0
+    assert main(['mcp', 'uninstall', 'cursor', '--path', str(target), '--json']) == 0
     uninst_out = json.loads(capsys.readouterr().out)
     assert uninst_out['removed'] is True
 
