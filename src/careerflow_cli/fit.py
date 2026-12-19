@@ -8,13 +8,63 @@ from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.charts import skill_label
 from careerflow_cli.config import UserConfig
 
-_SKILL_ALIASES = {
+_SKILL_ALIASES: dict[str, str] = {
+    'py': 'python',
+    'python3': 'python',
     'reactjs': 'react',
     'vuejs': 'vue',
     'nodejs': 'node',
+    'nextjs': 'nextjs',
+    'pg': 'postgresql',
     'postgres': 'postgresql',
+    'psql': 'postgresql',
+    'mongo': 'mongodb',
+    'mssql': 'sqlserver',
     'k8s': 'kubernetes',
+    'kube': 'kubernetes',
     'golang': 'go',
+    'js': 'javascript',
+    'ts': 'typescript',
+    'sklearn': 'scikitlearn',
+    'scikit': 'scikitlearn',
+    'torch': 'pytorch',
+    'tf': 'terraform',
+    'pbi': 'powerbi',
+    'googlecloud': 'gcp',
+    'apacheairflow': 'airflow',
+    'apachekafka': 'kafka',
+    'apachespark': 'spark',
+    'csharp': 'c#',
+    'cpp': 'c++',
+    'dotnet': 'net',
+    'ghactions': 'githubactions',
+}
+
+_CANONICAL_DISPLAY: dict[str, str] = {
+    'python': 'Python',
+    'react': 'React',
+    'vue': 'Vue',
+    'node': 'Node.js',
+    'nextjs': 'Next.js',
+    'postgresql': 'PostgreSQL',
+    'mongodb': 'MongoDB',
+    'sqlserver': 'SQL Server',
+    'kubernetes': 'Kubernetes',
+    'go': 'Go',
+    'javascript': 'JavaScript',
+    'typescript': 'TypeScript',
+    'scikitlearn': 'scikit-learn',
+    'pytorch': 'PyTorch',
+    'terraform': 'Terraform',
+    'powerbi': 'Power BI',
+    'gcp': 'GCP',
+    'airflow': 'Airflow',
+    'kafka': 'Kafka',
+    'spark': 'Spark',
+    'c#': 'C#',
+    'c++': 'C++',
+    'net': '.NET',
+    'githubactions': 'GitHub Actions',
 }
 
 
@@ -23,10 +73,38 @@ def normalize_skill(name: str) -> str:
     return _SKILL_ALIASES.get(raw, raw)
 
 
+def canonicalize_skill(name: str) -> str:
+    """Resolve common shorthand skill aliases (e.g. `pg` -> `PostgreSQL`, `sklearn` -> `scikit-learn`)."""
+    clean = str(name).strip()
+    if not clean:
+        return ''
+    raw_key = ''.join(ch for ch in clean.lower() if ch not in ' ._-')
+    if raw_key in _SKILL_ALIASES:
+        canonical_key = _SKILL_ALIASES[raw_key]
+        return _CANONICAL_DISPLAY.get(canonical_key, clean)
+    return clean
+
+
+def canonicalize_skills(skills: list[str]) -> list[str]:
+    """Expand aliases and deduplicate skills while preserving order."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in skills:
+        canon = canonicalize_skill(raw)
+        if not canon:
+            continue
+        norm = normalize_skill(canon)
+        if norm in seen:
+            continue
+        seen.add(norm)
+        out.append(canon)
+    return out
+
+
 def parse_skills_csv(raw: str | None) -> list[str]:
     if not raw:
         return []
-    return [s.strip() for s in raw.replace(';', ',').split(',') if s.strip()]
+    return canonicalize_skills([s.strip() for s in raw.replace(';', ',').split(',') if s.strip()])
 
 
 @dataclass(frozen=True)

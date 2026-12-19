@@ -69,6 +69,7 @@ from careerflow_cli.doctor import run_doctor
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
+    dedupe_vacancies,
     export_vacancies_to_file,
     filter_by_eligibility,
     filter_exclude,
@@ -219,6 +220,7 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--since', default=None, metavar='PERIOD', help='keep postings published within period (e.g. 24h, 3d, 7d, 2w)')
     parser.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
     parser.add_argument('--hide-applied', action='store_true', help='hide vacancies already in your applications tracker')
+    parser.add_argument('--dedupe', action='store_true', help='collapse cross-posted duplicates with the same company and title')
     parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
 
 
@@ -596,6 +598,7 @@ def _apply_post_filters_and_sort(
     min_salary: str | None = None,
     exclude: str | None = None,
     country: str = 'kz',
+    dedupe: bool = False,
 ) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
     items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
     if eligibility:
@@ -606,6 +609,8 @@ def _apply_post_filters_and_sort(
         items = filter_exclude(items, parse_exclude_terms(exclude))
     if hide_applied and applied_map:
         items = [item for item in items if not applied_status_for(item, applied_map)]
+    if dedupe:
+        items, _ = dedupe_vacancies(items, country=country)
     if user_skills:
         paired = apply_fit_and_filter(
             items,
@@ -668,6 +673,8 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
         parts.append(f'missing<={spec["missing_max"]}')
     if spec.get('hide_applied'):
         parts.append('hide-applied')
+    if spec.get('dedupe'):
+        parts.append('dedupe')
     if spec.get('limit') and spec['limit'] != 15:
         parts.append(f'limit={spec["limit"]}')
     return ' · '.join(parts) or '(all)'
@@ -714,6 +721,7 @@ async def _fetch_for_search_spec(
         min_salary=spec.get('min_salary'),
         exclude=spec.get('exclude'),
         country=spec_country,
+        dedupe=bool(spec.get('dedupe')),
     )
     return items, total_count, fits
 
@@ -973,7 +981,11 @@ def _print_vacancies_table(
                 missing_str += f' +{len(fit.missing) - 4}'
             row.append(Text(fit.label, style=_fit_style(fit)))
             row.append(missing_str or '—')
-        row.append(source_name(item.get('source'), url=url, country=item.get('location_country')))
+        src_label = source_name(item.get('source'), url=url, country=item.get('location_country'))
+        also_on = item.get('also_on')
+        if isinstance(also_on, list) and also_on:
+            src_label = ' + '.join([src_label, *(str(s) for s in also_on if str(s))])
+        row.append(src_label)
         if show_urls:
             row.append(url)
         tbl.add_row(*row)
@@ -1473,6 +1485,7 @@ async def _run_subcommand(
                 'since': args.since,
                 'missing_max': args.missing_max,
                 'hide_applied': bool(args.hide_applied),
+                'dedupe': bool(getattr(args, 'dedupe', False)),
                 'limit': args.limit,
             }
             saved = save_search(args.name, spec)
@@ -1634,6 +1647,7 @@ async def _run_subcommand(
         seen_bucket = normalize_bucket(getattr(args, 'seen_bucket', None))
         exclude_seen = bool(getattr(args, 'exclude_seen', False))
         seen_skipped = 0
+        dedupe_flag = bool(getattr(args, 'dedupe', False))
         match_counts: dict[str, int] | None = None
         match_top_missing: list[dict[str, Any]] | None = None
 
@@ -1696,6 +1710,8 @@ async def _run_subcommand(
                 )
                 used_server_match = True
                 items = list(match_data.get('items') or [])
+                if dedupe_flag:
+                    items, _ = dedupe_vacancies(items, country=country)
                 fits = [fit_from_match_item(item, user_skills) for item in items]
                 match_counts = dict(match_data.get('counts') or {})
                 raw_top = list(match_data.get('top_missing') or [])
@@ -1746,6 +1762,7 @@ async def _run_subcommand(
                 min_salary=args.min_salary,
                 exclude=args.exclude,
                 country=country,
+                dedupe=dedupe_flag,
             )
         if getattr(args, 'mark_seen', False) and items:
             store_mark_seen(items, bucket=seen_bucket)
