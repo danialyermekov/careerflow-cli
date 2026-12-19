@@ -315,3 +315,118 @@ def test_report_multi_profession_markdown_html_and_json(
     assert payload['professions'] == ['Data Scientist', 'Machine Learning Engineer']
     assert len(payload['reports']) == 2
 
+
+def test_report_markets_kz_vs_ru_markdown_html_json_and_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setattr('careerflow_cli.main.get_token', lambda _url=None: None)
+
+    opened_urls: list[str] = []
+    monkeypatch.setattr('webbrowser.open', lambda url: opened_urls.append(url) or True)
+
+    def markets_handler(request: httpx.Request) -> httpx.Response:
+        ctry = (request.url.params.get('country') or 'KZ').upper()
+        if request.url.path == '/market/history':
+            if ctry == 'RU':
+                return httpx.Response(
+                    200,
+                    json={
+                        'updated': '2026-12-19',
+                        'snapshot': {'open': 420, 'country': 380, 'remote': 40, 'sources': {'hh': 390, 'freehire': 30}},
+                        'series': [
+                            {'day': '2026-12-15', 'open': 390, 'new': 30},
+                            {'day': '2026-12-19', 'open': 420, 'new': 45},
+                        ],
+                        'skills': [
+                            {'skill': 'python', 'share': 0.85},
+                            {'skill': 'clickhouse', 'share': 0.34},
+                        ],
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    'updated': '2026-12-19',
+                    'snapshot': {'open': 28, 'country': 13, 'remote': 15, 'sources': {'hh': 8, 'himalayas': 11, 'freehire': 9}},
+                    'series': [
+                        {'day': '2026-12-15', 'open': 24, 'new': 5},
+                        {'day': '2026-12-19', 'open': 28, 'new': 9},
+                    ],
+                    'skills': [
+                        {'skill': 'python', 'share': 0.75},
+                        {'skill': 'airflow', 'share': 0.18},
+                    ],
+                },
+            )
+        if request.url.path == '/market/salaries':
+            if ctry == 'RU':
+                return httpx.Response(
+                    200,
+                    json={
+                        'updated': '2026-12-19',
+                        'profession': 'Data Scientist',
+                        'with_salary': 45,
+                        'groups': [{'currency': 'RUB', 'count': 40, 'p25': 220000, 'median': 310000, 'p75': 430000}],
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={'updated': '2026-12-19', 'profession': 'Data Scientist', 'with_salary': 5, 'groups': []},
+            )
+        if request.url.path == '/market/juniors':
+            if ctry == 'RU':
+                return httpx.Response(
+                    200,
+                    json={
+                        'updated': '2026-12-19',
+                        'open': 5000,
+                        'junior': 600,
+                        'professions': [{'profession': 'Data Scientist', 'junior': 35, 'open': 420, 'share': 0.083}],
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    'updated': '2026-12-19',
+                    'open': 2035,
+                    'junior': 117,
+                    'professions': [{'profession': 'Data Scientist', 'junior': 1, 'open': 28, 'share': 0.036}],
+                },
+            )
+        return _mock_handler(request)
+
+    # 1. Markdown KZ vs RU comparison
+    c_md = CareerFlowClient(transport=httpx.MockTransport(markets_handler), retries=0)
+    assert main_mod.main(['report', 'ds', '--country', 'kz,ru', '--md'], client=c_md) == 0
+    md = capsys.readouterr().out
+    assert 'Kazakhstan (KZ) vs Russia (RU)' in md
+    assert '## Market Comparison' in md
+    assert 'ClickHouse' in md and 'Airflow' in md
+    assert '310 000' in md
+
+    # 2. HTML KZ vs RU + --open
+    out_html = tmp_path / 'kz-vs-ru-ds.html'
+    c_html = CareerFlowClient(transport=httpx.MockTransport(markets_handler), retries=0)
+    assert main_mod.main(['report', 'ds', '--country', 'all', '-o', str(out_html), '--open'], client=c_html) == 0
+    capsys.readouterr()
+    html_text = out_html.read_text(encoding='utf-8')
+    assert '<!DOCTYPE html>' in html_text
+    assert html_text.count('<svg') == 2
+    assert 'id="cfArea-0"' in html_text and 'id="cfArea-1"' in html_text
+    assert 'Market comparison' in html_text
+    assert len(opened_urls) == 1 and opened_urls[0].startswith('file://')
+
+    # 3. JSON KZ vs RU
+    c_json = CareerFlowClient(transport=httpx.MockTransport(markets_handler), retries=0)
+    assert main_mod.main(['report', 'ds', '--country', 'kz,ru', '--json'], client=c_json) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data['mode'] == 'markets'
+    assert data['countries'] == ['KZ', 'RU']
+    assert data['profession'] == 'Data Scientist'
+    assert len(data['reports']) == 2
+
+

@@ -64,7 +64,7 @@ PROFESSION_ALIASES = (
 
 SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'market': ('--place', '--level', '--days', '--json'),
-    'report': ('--country', '--place', '--level', '--days', '--md', '--html', '--json', '-o', '--output'),
+    'report': ('--country', '--place', '--level', '--days', '--md', '--html', '--json', '-o', '--output', '--open'),
     'juniors': ('--experience', '--json'),
     'professions': ('--json',),
     'profession': ('--json',),

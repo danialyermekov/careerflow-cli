@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -321,7 +322,77 @@ def _render_single_body_markdown(
 
 
 def render_report_markdown(payload: dict[str, Any], *, lang: str = 'en') -> str:
-    """Render structured report payload (whole-market, single-role, or multi-role) into Markdown."""
+    """Render structured report payload (whole-market, single-role, multi-role, or multi-market) into Markdown."""
+    if payload.get('mode') == 'markets':
+        reports: list[dict[str, Any]] = list(payload.get('reports') or [])
+        market_names = ' vs '.join(country_market_label(str(r['country']).lower(), lang) for r in reports)
+        prof = payload.get('profession')
+        prefix = f'{local_profession(str(prof), lang)} · ' if prof else ''
+        lines: list[str] = [f'# {prefix}IT Market Report · {market_names}', '']
+        meta_parts: list[str] = []
+        if payload.get('updated'):
+            meta_parts.append(f"Updated: **{payload['updated']}**")
+        meta_parts.append(f"Window: **{payload['days']}d**")
+        if payload.get('filters'):
+            f_txt = ', '.join(f'{k}={v}' for k, v in payload['filters'].items() if v)
+            if f_txt:
+                meta_parts.append(f'Filters: `{f_txt}`')
+        meta_parts.append('Source: [careerflow.live](https://careerflow.live)')
+        lines.append(' · '.join(meta_parts))
+        lines.append('')
+
+        lines.append('## Market Comparison')
+        lines.append('')
+        show_jun = any(isinstance(r.get('juniors'), dict) for r in reports)
+        show_sal = any(isinstance(r.get('salaries'), dict) for r in reports)
+        headers = ['Market', 'Open (local / remote)', 'New (7d)']
+        aligns = ['---', '---:', '---:']
+        if show_jun:
+            headers.append('Junior')
+            aligns.append('---:')
+        if show_sal:
+            headers.append('Median Salary')
+            aligns.append('---:')
+        headers.append('Top Skills')
+        aligns.append('---')
+        lines.append('| ' + ' | '.join(headers) + ' |')
+        lines.append('| ' + ' | '.join(aligns) + ' |')
+        for rep in reports:
+            m_lbl = country_market_label(str(rep['country']).lower(), lang)
+            open_cell = f"**{fmt_count(rep['open'])}** ({fmt_count(rep['in_country'])} / {fmt_count(rep['remote'])})"
+            new_cell = f"+{fmt_count(rep['new_7d'])}" if rep.get('new_7d') is not None else '—'
+            cells = [m_lbl, open_cell, new_cell]
+            if show_jun:
+                j = rep.get('juniors')
+                if isinstance(j, dict):
+                    j_pct = round(float(j.get('share') or 0.0) * 100, 1)
+                    cells.append(f"{fmt_count(j.get('open', 0))} ({j_pct}%)")
+                else:
+                    cells.append('—')
+            if show_sal:
+                cells.append(_format_median_summary(rep.get('salaries')))
+            top_sk = ', '.join(str(s['skill']) for s in (rep.get('top_skills') or [])[:5]) or '—'
+            cells.append(top_sk)
+            lines.append('| ' + ' | '.join(cells) + ' |')
+        lines.append('')
+
+        for rep in reports:
+            lines.append(f"## {country_market_label(str(rep['country']).lower(), lang)}")
+            lines.append('')
+            lines.extend(
+                _render_single_body_markdown(
+                    rep,
+                    lang=lang,
+                    heading_prefix='###',
+                    skills_limit=10,
+                    cities_limit=6,
+                    include_cities_note=False,
+                )
+            )
+        lines.append(f'_{payload["top_cities_note"]}_')
+        lines.append('')
+        return '\n'.join(lines)
+
     eff_country = str(payload['country']).lower()
     market_lbl = country_market_label(eff_country, lang)
     c_short = country_short(eff_country, lang)
@@ -594,10 +665,76 @@ def _wrap_html_document(*, title: str, lang: str, badges_html: str, body_html: s
 
 def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
     """Render a self-contained single-file HTML report (zero external JS/CSS/fonts)."""
+    upd = html.escape(str(payload.get('updated') or 'n/a'), quote=True)
+
+    if payload.get('mode') == 'markets':
+        reports: list[dict[str, Any]] = list(payload.get('reports') or [])
+        market_names = ' vs '.join(country_market_label(str(r['country']).lower(), lang) for r in reports)
+        prof = payload.get('profession')
+        raw_title = f'{local_profession(str(prof), lang)} · {market_names}' if prof else f'IT Market Report · {market_names}'
+        badges: list[str] = [
+            f'<span class="pill">{html.escape(" vs ".join(payload.get("countries") or []))}</span>',
+            f'<span class="pill">Updated {upd}</span>',
+            f'<span class="pill">{int(payload["days"])}d window</span>',
+        ]
+        for fk, fv in (payload.get('filters') or {}).items():
+            if fv:
+                badges.append(f'<span class="pill">{html.escape(f"{fk}: {fv}")}</span>')
+
+        show_jun = any(isinstance(r.get('juniors'), dict) for r in reports)
+        show_sal = any(isinstance(r.get('salaries'), dict) for r in reports)
+        jun_hdr = '<th class="num">Junior</th>' if show_jun else ''
+        sal_hdr = '<th class="num">Median salary</th>' if show_sal else ''
+        comp_rows = []
+        for rep in reports:
+            m_lbl = html.escape(country_market_label(str(rep['country']).lower(), lang))
+            open_txt = html.escape(
+                f"{fmt_count(rep['open'])} ({fmt_count(rep['in_country'])} / {fmt_count(rep['remote'])})"
+            )
+            new_txt = html.escape(f"+{fmt_count(rep['new_7d'])}" if rep.get('new_7d') is not None else '—')
+            jun_cell = ''
+            if show_jun:
+                j = rep.get('juniors')
+                if isinstance(j, dict):
+                    j_pct = round(float(j.get('share') or 0.0) * 100, 1)
+                    jun_cell = f'<td class="num">{html.escape(fmt_count(j.get("open", 0)))} ({j_pct}%)</td>'
+                else:
+                    jun_cell = '<td class="num muted">—</td>'
+            sal_cell = f'<td class="num">{html.escape(_format_median_summary(rep.get("salaries")))}</td>' if show_sal else ''
+            top_sk = html.escape(', '.join(str(s['skill']) for s in (rep.get('top_skills') or [])[:5]) or '—')
+            comp_rows.append(
+                f'<tr><td><strong>{m_lbl}</strong></td><td class="num accent">{open_txt}</td>'
+                f'<td class="num">{new_txt}</td>{jun_cell}{sal_cell}<td>{top_sk}</td></tr>'
+            )
+        comp_html = (
+            '<section class="card"><h2>Market comparison</h2>'
+            f'<table><thead><tr><th>Market</th><th class="num">Open (local / remote)</th>'
+            f'<th class="num">New (7d)</th>{jun_hdr}{sal_hdr}<th>Top skills</th></tr></thead>'
+            f'<tbody>{"".join(comp_rows)}</tbody></table></section>'
+        )
+        market_blocks = []
+        for idx, rep in enumerate(reports):
+            m_title = html.escape(country_market_label(str(rep['country']).lower(), lang))
+            inner = _render_single_sections_html(
+                rep,
+                lang=lang,
+                grad_id=f'cfArea-{idx}',
+                skills_limit=10,
+                cities_limit=6,
+                include_cities_note=False,
+            )
+            market_blocks.append(f'<section class="role-block"><h3>{m_title}</h3>{inner}</section>')
+        note_html = f'<p class="note">{html.escape(str(payload["top_cities_note"]))}</p>'
+        return _wrap_html_document(
+            title=raw_title,
+            lang=lang,
+            badges_html=''.join(badges),
+            body_html=comp_html + ''.join(market_blocks) + note_html,
+        )
+
     eff_country = str(payload['country']).lower()
     market_lbl = country_market_label(eff_country, lang)
     c_short = country_short(eff_country, lang)
-    upd = html.escape(str(payload.get('updated') or 'n/a'), quote=True)
 
     filter_badges: list[str] = [f'<span class="pill">{html.escape(c_short)}</span>']
     filter_badges.append(f'<span class="pill">Updated {upd}</span>')
@@ -812,6 +949,20 @@ async def _fetch_single_report(
     }
 
 
+def _parse_report_countries(raw: str | None, fallback: str) -> list[str]:
+    source = raw if raw else fallback
+    clean = str(source).strip().lower()
+    if clean == 'all':
+        return ['kz', 'ru']
+    parts = [p.strip() for p in clean.replace(';', ',').split(',') if p.strip()]
+    out: list[str] = []
+    for part in parts:
+        code = normalize_country(part)
+        if code not in out:
+            out.append(code)
+    return out or [normalize_country(fallback)]
+
+
 async def run_report(
     args: argparse.Namespace,
     console: Console,
@@ -822,60 +973,94 @@ async def run_report(
     country: str = 'kz',
 ) -> int:
     """Execute `careerflow report [profession ...]`."""
-    eff_country = normalize_country(country or cfg.country)
+    countries = _parse_report_countries(getattr(args, 'report_country', None), country or cfg.country)
     professions = resolve_professions(getattr(args, 'profession', None))
+    if len(countries) > 1 and len(professions) > 1:
+        raise ValueError('Pass at most one profession when comparing markets (--country kz,ru).')
+
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     level = getattr(args, 'level', None)
     days = max(7, min(90, int(getattr(args, 'days', DEFAULT_REPORT_DAYS) or DEFAULT_REPORT_DAYS)))
     fmt = _resolve_report_format(args)
-
     unfiltered_for_juniors = not place and not level
-    juniors_raw: dict[str, Any] | None = (
-        await client.market_juniors(country=eff_country) if unfiltered_for_juniors else None
-    )
 
-    if len(professions) <= 1:
+    if len(countries) > 1:
         canonical = professions[0] if professions else None
-        payload = await _fetch_single_report(
-            client,
-            canonical=canonical,
-            eff_country=eff_country,
-            place=place,
-            level=level,
-            days=days,
-            lang=lang,
-            juniors_raw=juniors_raw,
-        )
-    else:
-        reports = list(
-            await asyncio.gather(
-                *(
-                    _fetch_single_report(
-                        client,
-                        canonical=prof,
-                        eff_country=eff_country,
-                        place=place,
-                        level=level,
-                        days=days,
-                        lang=lang,
-                        juniors_raw=juniors_raw,
-                    )
-                    for prof in professions
-                )
+
+        async def _for_market(ctry: str) -> dict[str, Any]:
+            j_raw = await client.market_juniors(country=ctry) if unfiltered_for_juniors else None
+            return await _fetch_single_report(
+                client,
+                canonical=canonical,
+                eff_country=ctry,
+                place=place,
+                level=level,
+                days=days,
+                lang=lang,
+                juniors_raw=j_raw,
             )
-        )
+
+        reports = list(await asyncio.gather(*(_for_market(c) for c in countries)))
         updated = next((r.get('updated') for r in reports if r.get('updated')), None)
         active_filters = {k: v for k, v in (('place', place), ('level', level)) if v}
-        payload = {
-            'mode': 'multi',
-            'country': eff_country.upper(),
-            'professions': professions,
+        payload: dict[str, Any] = {
+            'mode': 'markets',
+            'countries': [c.upper() for c in countries],
+            'profession': canonical,
             'updated': updated,
             'days': days,
             'filters': active_filters,
             'reports': reports,
             'top_cities_note': TOP_CITIES_NOTE,
         }
+    else:
+        eff_country = countries[0]
+        juniors_raw: dict[str, Any] | None = (
+            await client.market_juniors(country=eff_country) if unfiltered_for_juniors else None
+        )
+
+        if len(professions) <= 1:
+            canonical = professions[0] if professions else None
+            payload = await _fetch_single_report(
+                client,
+                canonical=canonical,
+                eff_country=eff_country,
+                place=place,
+                level=level,
+                days=days,
+                lang=lang,
+                juniors_raw=juniors_raw,
+            )
+        else:
+            reports = list(
+                await asyncio.gather(
+                    *(
+                        _fetch_single_report(
+                            client,
+                            canonical=prof,
+                            eff_country=eff_country,
+                            place=place,
+                            level=level,
+                            days=days,
+                            lang=lang,
+                            juniors_raw=juniors_raw,
+                        )
+                        for prof in professions
+                    )
+                )
+            )
+            updated = next((r.get('updated') for r in reports if r.get('updated')), None)
+            active_filters = {k: v for k, v in (('place', place), ('level', level)) if v}
+            payload = {
+                'mode': 'multi',
+                'country': eff_country.upper(),
+                'professions': professions,
+                'updated': updated,
+                'days': days,
+                'filters': active_filters,
+                'reports': reports,
+                'top_cities_note': TOP_CITIES_NOTE,
+            }
 
     if fmt == 'json':
         rendered = json.dumps(payload, ensure_ascii=False, indent=2) + '\n'
@@ -889,7 +1074,10 @@ async def run_report(
         out_path = Path(str(out_raw))
         _write_atomic(out_path, rendered)
         console.print(f'[bold {GREEN}]Wrote {fmt.upper()} report to {out_path}[/]')
-        console.print(f'[{TEXT_MUTED}]Open in a browser or paste directly into Notion, Obsidian, or GitHub.[/]')
+        if getattr(args, 'open_file', False):
+            webbrowser.open(out_path.resolve().as_uri())
+        else:
+            console.print(f'[{TEXT_MUTED}]Open in a browser or paste directly into Notion, Obsidian, or GitHub.[/]')
         return 0
 
     sys.stdout.write(rendered)
