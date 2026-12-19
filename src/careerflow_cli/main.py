@@ -341,6 +341,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
     p_me.add_argument('--json', action='store_true', dest='as_json')
 
+    p_scan = sub.add_parser(
+        'scan',
+        help='scan a local resume (.pdf, .docx, .md, .txt) locally for skills, top roles, market readiness and vacancies',
+    )
+    p_scan.add_argument('file', help='path to local resume file (.pdf, .docx, .md, .txt)')
+    _add_country_arg(p_scan)
+    p_scan.add_argument(
+        '--profession',
+        nargs='+',
+        action='extend',
+        default=None,
+        metavar='ROLE',
+        help='optional profession name(s) or alias(es), e.g. ds ml',
+    )
+    p_scan.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_scan.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, moscow)')
+    p_scan.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_scan.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
+    p_scan.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_scan.add_argument('--missing-max', type=int, default=1, metavar='N', help='max missing skills to count as ready (default 1)')
+    p_scan.add_argument('--save', action='store_true', help='save extracted skills to config.toml')
+    p_scan.add_argument('--md', action='store_true', dest='as_md', help='output Markdown report to stdout')
+    p_scan.add_argument('--json', action='store_true', dest='as_json')
+
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
     p_vac.add_argument('--exclude-seen', action='store_true', help='skip vacancies already marked seen in --seen-bucket')
@@ -1979,6 +2003,11 @@ async def _run_subcommand(
     if args.command == 'telegram':
         return await run_telegram(args, console, client, lang)
 
+    if args.command == 'scan':
+        from careerflow_cli.scan import run_scan
+
+        return await run_scan(args, console, client, cfg, lang, country=country)
+
     if args.command == 'match':
         if args.skills is not None:
             skills = [s.strip() for s in args.skills.replace(';', ',').split(',') if s.strip()]
@@ -2190,7 +2219,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare',
-        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
+        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open', 'scan',
     })
     token = (
         get_token(api_url)

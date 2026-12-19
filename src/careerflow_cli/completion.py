@@ -23,6 +23,7 @@ SUBCOMMANDS = (
     'cities',
     'digest',
     'me',
+    'scan',
     'vacancies',
     'last',
     'open',
@@ -73,6 +74,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'cities': ('--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
     'digest': ('--stale-days', '--mark-seen', '--json'),
     'me': ('--skills', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--min-salary', '-x', '--exclude', '--days', '--missing-max', '--limit', '--md', '--json'),
+    'scan': ('--country', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--missing-max', '--save', '--md', '--json'),
     'vacancies': (
         '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
         '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
