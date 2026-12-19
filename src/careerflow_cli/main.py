@@ -231,6 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--api-url', default=None, help=f'API base URL (default: {DEFAULT_API_URL})')
     parser.add_argument('--lang', choices=LANGS, default=None, help='UI/recommendation language (en, ru, kk)')
     parser.add_argument('--country', type=_country_arg, default=None, metavar='kz|ru', help='target market: kz | ru (default: kz)')
+    parser.add_argument('--no-cache', action='store_true', help='bypass local disk cache for public market endpoints')
     parser.add_argument('--no-splash', action='store_true', help='skip the full-screen pixel CF logo splash')
     parser.add_argument('--no-color', action='store_true', help='disable ANSI colors (also honours NO_COLOR)')
     sub = parser.add_subparsers(dest='command')
@@ -2050,7 +2051,12 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             if client is not None:
                 rc = await _run_subcommand(args, console, client, cfg, lang, country=country)
             else:
-                async with CareerFlowClient(base_url=api_url, token=token, on_busy=spinner_hook) as managed:
+                async with CareerFlowClient(
+                    base_url=api_url,
+                    token=token,
+                    on_busy=spinner_hook,
+                    use_disk_cache=not bool(getattr(args, 'no_cache', False)),
+                ) as managed:
                     rc = await _run_subcommand(args, console, managed, cfg, lang, country=country)
         except BaseException:
             if update_task is not None:
