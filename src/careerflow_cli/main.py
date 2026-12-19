@@ -250,6 +250,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_market.add_argument('--days', type=int, default=30)
     p_market.add_argument('--json', action='store_true', dest='as_json')
 
+    p_report = sub.add_parser('report', help='generate a shareable Markdown or self-contained HTML market report with SVG trend chart')
+    p_report.add_argument('profession', nargs='?', default=None, help='optional profession name or alias (e.g. ds, ml, "Data Analyst")')
+    _add_country_arg(p_report)
+    p_report.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_report.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_report.add_argument('--days', type=int, default=30, help='trend window in days (7-90, default 30)')
+    p_report.add_argument('--md', action='store_true', dest='as_md', help='render Markdown report (default for stdout)')
+    p_report.add_argument('--html', action='store_true', dest='as_html', help='render self-contained single-file HTML report with inline SVG chart')
+    p_report.add_argument('--json', action='store_true', dest='as_json', help='render structured JSON payload')
+    p_report.add_argument('-o', '--output', default=None, metavar='PATH', help='write report to file (format inferred from .html, .md, or .json)')
+
     p_juniors = sub.add_parser('juniors', help='print entry-level IT market summary')
     _add_country_arg(p_juniors)
     p_juniors.add_argument('--experience', choices=('1-3',), default=None, help='include 1-3 years postings on hh')
@@ -1356,6 +1367,11 @@ async def _run_subcommand(
     if args.command == 'cities':
         return await run_cities(args, console, client, cfg, lang, country=country)
 
+    if args.command == 'report':
+        from careerflow_cli.report import run_report
+
+        return await run_report(args, console, client, cfg, lang, country=country)
+
     if args.command == 'professions':
         history = await client.market_history(days=30, country=country)
         by_name = {row['profession']: row for row in (history.get('professions') or [])}
@@ -2052,6 +2068,7 @@ def _should_use_spinner(args: argparse.Namespace) -> bool:
         getattr(args, 'as_json', False)
         or getattr(args, 'as_csv', False)
         or getattr(args, 'as_md', False)
+        or getattr(args, 'as_html', False)
     )
 
 
@@ -2190,7 +2207,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare',
-        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
+        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open', 'report',
     })
     token = (
         get_token(api_url)
