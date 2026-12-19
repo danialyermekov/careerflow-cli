@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- MCP (`search_vacancies`, `match_skills_to_vacancies`): add `since` (`24h`/`3d`/`7d`/`2w`), `min_salary` (`500k`, `200k₽`, `$3k`), `exclude` (negative keywords), and `dedupe` (cross-board deduplication reporting `filters.deduped_skipped`), bringing MCP vacancy filters to parity with the CLI while omitting server-root `sources`/`with_salary` from `aggregates` whenever client-side filtering narrows the pool.
+
 ## [0.5.2] - 2026-12-19
 
 **MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.
