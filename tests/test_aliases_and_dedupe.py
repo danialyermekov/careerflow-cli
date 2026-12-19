@@ -93,6 +93,7 @@ def test_cli_vacancies_dedupe_flag_json_and_table(
     tmp_path: object,
 ) -> None:
     monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
     monkeypatch.setenv('APPDATA', str(tmp_path))
 
