@@ -125,6 +125,20 @@ async def test_mcp_seen_toggle_and_buckets_in_search_and_match(tmp_path: Path) -
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
             return httpx.Response(200, json={'total': len(SAMPLE_VACANCIES), 'items': SAMPLE_VACANCIES})
+        if request.url.path == '/market/vacancies/match' and request.method == 'POST':
+            items = [
+                {**SAMPLE_VACANCIES[0], 'matched_skills': ['python', 'sql'], 'missing_skills': []},
+                {**SAMPLE_VACANCIES[1], 'matched_skills': ['python', 'sql'], 'missing_skills': ['pytorch']},
+                {**SAMPLE_VACANCIES[2], 'matched_skills': ['python', 'sql'], 'missing_skills': ['dbt']},
+            ]
+            return httpx.Response(200, json={
+                'total': 3,
+                'offset': 0,
+                'counts': {'all': 3, 'exact': 1, 'one': 2, 'almost': 0, 'matched': 3},
+                'top_missing': [{'skill': 'pytorch', 'count': 1, 'only_missing': 1}],
+                'cities': [],
+                'items': items,
+            })
         return httpx.Response(404)
 
     client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
@@ -347,6 +361,20 @@ def test_cli_seen_subcommand_and_vacancies_exclude_seen(
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
             return httpx.Response(200, json={'total': len(SAMPLE_VACANCIES), 'items': SAMPLE_VACANCIES})
+        if request.url.path == '/market/vacancies/match' and request.method == 'POST':
+            items = [
+                {**SAMPLE_VACANCIES[0], 'matched_skills': ['python', 'sql'], 'missing_skills': []},
+                {**SAMPLE_VACANCIES[1], 'matched_skills': ['python', 'sql'], 'missing_skills': ['pytorch']},
+                {**SAMPLE_VACANCIES[2], 'matched_skills': ['python', 'sql'], 'missing_skills': ['dbt']},
+            ]
+            return httpx.Response(200, json={
+                'total': 3,
+                'offset': 0,
+                'counts': {'all': 3, 'exact': 1, 'one': 2, 'almost': 0, 'matched': 3},
+                'top_missing': [{'skill': 'pytorch', 'count': 1, 'only_missing': 1}],
+                'cities': [],
+                'items': items,
+            })
         return httpx.Response(404)
 
     transport = httpx.MockTransport(handler)

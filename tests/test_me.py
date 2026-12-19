@@ -144,7 +144,7 @@ def test_careerflow_me_without_login_uses_config_skills_and_published_after(
             return httpx.Response(200, json={'total': len(vacancies), 'items': vacancies})
         return httpx.Response(404)
 
-    # JSON output
+    # JSON output (fallback path on 404 for /market/vacancies/match)
     client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
     assert main(['me', '--json'], client=client) == 0
     payload = json.loads(capsys.readouterr().out)
@@ -158,9 +158,10 @@ def test_careerflow_me_without_login_uses_config_skills_and_published_after(
         {'currency': 'KZT', 'median': 600000, 'count': 3},
         {'currency': 'USD', 'median': 5000, 'count': 1},
     ]
-    # Rate-limit safety: only 2 GET calls needed when <50 items
-    assert len(requests_seen) == 2
-    assert any(r.url.params.get('published_after') for r in requests_seen)
+    # Rate-limit safety: only 2 GET calls after 1 fallback probe when <50 items
+    get_reqs = [r for r in requests_seen if r.method == 'GET']
+    assert len(get_reqs) == 2
+    assert any(r.url.params.get('published_after') for r in get_reqs)
     # Top new vacancies cached for `careerflow open 1` / `careerflow apply 1`
     assert [v['id'] for v in saved_cache[-1]] == ['v1', 'v2', 'v3']
 

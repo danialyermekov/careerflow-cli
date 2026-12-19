@@ -41,7 +41,7 @@ from careerflow_cli.export import (
     format_vacancy_place,
     format_vacancy_salary,
 )
-from careerflow_cli.fit import compute_fit, fit_sort_key, top_missing_skills
+from careerflow_cli.fit import fit_from_match_item
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
@@ -62,6 +62,7 @@ from careerflow_cli.seen_store import (
     get_seen_keys,
     list_seen_summary,
     normalize_bucket,
+    normalize_seen_key,
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
@@ -541,10 +542,28 @@ async def tool_match_skills_to_vacancies(
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped_limit = max(1, min(int(limit), 25))
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
-    seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
-    fetch_limit = min(max(clamped_limit * 3, 50) + min(seen_count, 50), 150)
+    seen_keys = get_seen_keys(resolved_bucket, path=seen_path) if exclude_seen else set()
 
-    data = await client.market_vacancies_all(
+    seen_skipped = 0
+    applied_skipped = 0
+
+    def _keep_item(item: dict[str, Any]) -> bool:
+        nonlocal seen_skipped, applied_skipped
+        if resolved_elig and not filter_by_eligibility([item], resolved_elig):
+            return False
+        if exclude_seen and seen_keys:
+            key = normalize_seen_key(item)
+            if key and key in seen_keys:
+                seen_skipped += 1
+                return False
+        if hide_applied and applied_map and applied_status_for(item, applied_map):
+            applied_skipped += 1
+            return False
+        return True
+
+    use_filter = bool(resolved_elig or (exclude_seen and seen_keys) or (hide_applied and applied_map))
+    data = await client.market_vacancies_match_all(
+        skills=clean_skills,
         profession=resolved_prof,
         place=resolved_place,
         level=resolved_level,
@@ -552,39 +571,25 @@ async def tool_match_skills_to_vacancies(
         work_format=resolved_fmt,
         eligibility=resolved_elig,
         country=resolved_country,
-        limit=fetch_limit,
+        missing_max=missing_max,
+        sort='fit',
+        limit=clamped_limit,
+        max_pages=6,
+        item_filter=_keep_item if use_filter else None,
     )
-    raw_items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
-    seen_skipped = 0
-    if exclude_seen:
-        raw_items, seen_skipped = filter_unseen(raw_items, bucket=resolved_bucket, path=seen_path)
-    applied_skipped = 0
-    if hide_applied and applied_map:
-        kept_raw: list[dict[str, Any]] = []
-        for item in raw_items:
-            if applied_status_for(item, applied_map):
-                applied_skipped += 1
-            else:
-                kept_raw.append(item)
-        raw_items = kept_raw
-
-    paired = [(item, compute_fit(item.get('skills'), clean_skills)) for item in raw_items]
-    ready_count = sum(1 for _, fit in paired if fit.total > 0 and len(fit.missing) <= 1)
-
-    filtered = (
-        [(item, fit) for item, fit in paired if fit.total > 0 and len(fit.missing) <= missing_max]
-        if missing_max is not None
-        else paired
-    )
-    filtered.sort(key=lambda pair: fit_sort_key(pair[1]), reverse=True)
-    top_pairs = filtered[:clamped_limit]
+    items = list(data.get('items') or [])[:clamped_limit]
+    counts = dict(data.get('counts') or {})
+    ready_count = int(counts.get('exact') or 0) + int(counts.get('one') or 0)
+    total_open = int(counts.get('all') or data.get('total') or len(items))
+    matched_count = int(data.get('total') if data.get('total') is not None else len(items))
 
     marked_seen = 0
-    if mark_seen and top_pairs:
-        marked_seen, _ = store_mark_seen([item for item, _ in top_pairs], bucket=resolved_bucket, path=seen_path)
+    if mark_seen and items:
+        marked_seen, _ = store_mark_seen(items, bucket=resolved_bucket, path=seen_path)
 
     out_items: list[dict[str, Any]] = []
-    for item, fit in top_pairs:
+    for item in items:
+        fit = fit_from_match_item(item, clean_skills)
         compact = _compact_vacancy(item, applied_map=applied_map)
         if compact.get('source') != 'hh':
             compact['fit'] = {
@@ -594,12 +599,19 @@ async def tool_match_skills_to_vacancies(
             }
         out_items.append(compact)
 
+    top_missing_out = [
+        {
+            'skill': skill_label(str(row.get('skill') or '')),
+            'count': int(row.get('count') or 0),
+            'only_missing': int(row.get('only_missing') or 0),
+        }
+        for row in (data.get('top_missing') or [])[:8]
+        if str(row.get('skill') or '').strip()
+    ]
+
     aggregates: dict[str, Any] = {
-        'sources': _aggregate_sources(raw_items, country=resolved_country),
-        'top_missing_skills': [
-            {'skill': name, 'count': cnt}
-            for name, cnt in top_missing_skills([fit for _, fit in paired], limit=5)
-        ],
+        'sources': _aggregate_sources(items, country=resolved_country),
+        'top_missing_skills': top_missing_out,
         'seen_skipped': seen_skipped,
         'seen_bucket': resolved_bucket,
     }
@@ -611,10 +623,17 @@ async def tool_match_skills_to_vacancies(
     return {
         'country': resolved_country.upper(),
         'skills': clean_skills,
-        'scanned': len(raw_items),
-        'total_open': int(data.get('total') or len(raw_items)),
+        'counts': {
+            'all': int(counts.get('all') or 0),
+            'exact': int(counts.get('exact') or 0),
+            'one': int(counts.get('one') or 0),
+            'almost': int(counts.get('almost') or 0),
+            'matched': int(counts.get('matched') or 0),
+        },
+        'scanned': int(counts.get('all') or data.get('fetched') or len(items)),
+        'total_open': total_open,
         'ready_count': ready_count,
-        'matched_count': len(filtered),
+        'matched_count': matched_count,
         'aggregates': aggregates,
         'items': out_items,
     }

@@ -67,6 +67,21 @@ def compute_fit(vacancy_skills: list[str] | None, user_skills: list[str]) -> Vac
     return VacancyFit(matched=matched, total=len(seen), missing=tuple(missing))
 
 
+def fit_from_match_item(item: dict[str, Any], user_skills: list[str]) -> VacancyFit:
+    """Build VacancyFit from server-provided `matched_skills`/`missing_skills`, falling back to `compute_fit`."""
+    matched_raw = item.get('matched_skills')
+    missing_raw = item.get('missing_skills')
+    if isinstance(matched_raw, list) and isinstance(missing_raw, list):
+        matched_clean = [str(s).strip() for s in matched_raw if str(s).strip()]
+        missing_clean = tuple(str(s).strip() for s in missing_raw if str(s).strip())
+        return VacancyFit(
+            matched=len(matched_clean),
+            total=len(matched_clean) + len(missing_clean),
+            missing=missing_clean,
+        )
+    return compute_fit(item.get('skills'), user_skills)
+
+
 def fit_sort_key(fit: VacancyFit) -> tuple[int, float, int, int]:
     """Higher is better: postings with detected skills first, higher ratio, fewer missing, more matched."""
     has_skills = 1 if fit.total > 0 else 0
