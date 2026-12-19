@@ -1,6 +1,6 @@
 ---
 name: careerflow
-description: Query Kazakhstan (KZ) and Russia (RU) IT job-market data (updated daily) via CareerFlow MCP or CLI: vacancy search, skill-gap fit, role briefs, city splits, salary percentiles, saved searches, and application tracking.
+description: "Query Kazakhstan (KZ) and Russia (RU) IT job-market data (updated daily) via CareerFlow MCP or CLI: vacancy search, skill-gap fit, role briefs, city splits, salary percentiles, saved searches, and application tracking."
 ---
 
 Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.live` (`hh.kz`/`hh.ru`, `freehire.me`, `himalayas.app`, `remoteok.com`). Market tools need no login; application tracking needs `careerflow login`.

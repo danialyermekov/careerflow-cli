@@ -495,7 +495,7 @@ careerflow update --check --json        # machine-readable version & installer i
 
 ### `careerflow mcp`
 
-Start a read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients (no login required). Requires the optional `[mcp]` extra (`uv tool install "careerflow-cli[mcp]"` or `uvx --from "careerflow-cli[mcp]" careerflow mcp`). Exposes `market_overview`, `search_vacancies`, `top_skills`, `salary_stats`, `compare_professions`, and `match_skills_to_vacancies`.
+Start a stdio MCP server for Claude Code, Claude Desktop, Cursor, Codex and other MCP clients (no login needed for market data). Requires the optional `[mcp]` extra (`uv tool install "careerflow-cli[mcp]"` or `uvx --from "careerflow-cli[mcp]" careerflow mcp`). Clients and tools: [MCP.md](MCP.md).
 
 ```bash
 careerflow mcp
