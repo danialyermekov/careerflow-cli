@@ -1082,9 +1082,11 @@ class CareerFlowClient:
         }
         if updated is not None:
             out['updated'] = updated
-        if sources_seen_profs == len(profs):
+        # Above the server's missing_max the client narrows the list itself, so these would not add up to `total`.
+        server_selection = client_missing_cap is None
+        if server_selection and sources_seen_profs == len(profs):
             out['sources'] = sources_agg
-        if with_salary_seen_profs == len(profs):
+        if server_selection and with_salary_seen_profs == len(profs):
             out['with_salary'] = with_salary_sum
         return out
 

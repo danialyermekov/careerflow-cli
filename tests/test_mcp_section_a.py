@@ -349,3 +349,32 @@ async def test_a1_a3_server_sources_translate_for_ru_and_tool_descriptions_expla
     assert 'hourly' in srv.descs['match_skills_to_vacancies'].lower()
     assert 'hourly' in srv.descs['salary_stats'].lower()
 
+
+async def test_a1_match_omits_server_aggregates_when_missing_max_is_applied_by_the_client(tmp_path: Path) -> None:
+    """The server filters up to 3 missing skills; above that its sources and salaries describe a wider selection."""
+    near = {**_vac(20, source='hh'), 'matched_skills': ['python'], 'missing_skills': ['a', 'b', 'c', 'd']}
+    far = {**_vac(21, source='freehire'), 'matched_skills': [], 'missing_skills': ['a', 'b', 'c', 'd', 'e', 'f']}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                'updated': '2026-12-19', 'total': 2, 'offset': 0, 'sources': {'hh': 1, 'freehire': 1}, 'with_salary': 1,
+                'counts': {'all': 2, 'exact': 0, 'one': 0, 'almost': 0, 'matched': 0}, 'top_missing': [],
+                'items': [near, far],
+            },
+        )
+
+    async with CareerFlowClient(transport=httpx.MockTransport(handler), retries=0) as client:
+        capped = await tool_match_skills_to_vacancies(
+            client, skills=['python'], missing_max=5, exclude_seen=False, seen_path=tmp_path / 'seen.json'
+        )
+        everything = await tool_match_skills_to_vacancies(
+            client, skills=['python'], missing_max=None, exclude_seen=False, seen_path=tmp_path / 'seen.json'
+        )
+
+    assert capped['matched_count'] == 1
+    assert capped['aggregates'] == {'top_missing_skills': []}
+    assert capped['page_aggregates']['sources'] == {'hh.kz': 1}
+    assert everything['matched_count'] == 2
+    assert everything['aggregates']['sources'] == {'hh.kz': 1, 'freehire.me': 1}
