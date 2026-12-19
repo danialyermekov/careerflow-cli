@@ -52,3 +52,13 @@ def test_skill_documents_every_mcp_tool() -> None:
     skill_text = SKILL_MD.read_text(encoding='utf-8')
     for tool_name in tool_names:
         assert f'`{tool_name}`' in skill_text, f'MCP tool `{tool_name}` missing from skills/careerflow/SKILL.md'
+
+
+def test_skill_front_matter_is_valid_yaml_for_installers() -> None:
+    """`npx skills add` skips a skill whose front matter does not parse: an unquoted value must not contain ': '."""
+    lines = (Path(__file__).resolve().parent.parent / 'skills' / 'careerflow' / 'SKILL.md').read_text(encoding='utf-8').splitlines()
+    assert lines[0] == '---'
+    for line in lines[1:lines.index('---', 1)]:
+        key, _, value = line.partition(': ')
+        assert key and value
+        assert (value.startswith('"') and value.endswith('"') and '"' not in value[1:-1]) or ': ' not in value

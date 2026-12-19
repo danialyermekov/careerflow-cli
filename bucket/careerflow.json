@@ -1,6 +1,6 @@
 {
     "version": "0.5.0",
-    "description": "Terminal dashboard and CLI for the IT job markets of Kazakhstan and Russia, powered by careerflow.live",
+    "description": "MCP server, Agent Skill and CLI for IT vacancies, salaries and skills in Kazakhstan and Russia (hh.kz, hh.ru and more)",
     "homepage": "https://careerflow.live",
     "license": "MIT",
     "depends": "uv",
