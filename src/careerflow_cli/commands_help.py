@@ -18,6 +18,8 @@ _COMMAND_GROUPS: dict[str, str] = {
     'open': 'vacancies',
     'show': 'vacancies',
     'last': 'vacancies',
+    'save': 'vacancies',
+    'saved': 'vacancies',
     'search': 'vacancies',
     'new': 'vacancies',
     'seen': 'vacancies',
