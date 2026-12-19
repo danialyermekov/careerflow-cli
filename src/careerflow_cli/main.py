@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -93,6 +94,7 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import (
     VacancyFit,
     apply_fit_and_filter,
+    compute_fit,
     fit_from_match_item,
     normalize_skill,
     parse_skills_csv,
@@ -310,6 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_country_arg(p_digest)
     p_digest.add_argument('--stale-days', type=int, default=7, metavar='N', help='flag applied items waiting >= N days without reply (default 7)')
     p_digest.add_argument('--mark-seen', action='store_true', help='mark current saved-search vacancies as seen (read-only by default)')
+    p_digest.add_argument('--short', action='store_true', help='compact 3-line summary for terminal startup or cron')
     p_digest.add_argument('--json', action='store_true', dest='as_json')
 
     p_me = sub.add_parser('me', help='your weekly personal market snapshot without login (matching count, gaps, top 5 new, median salary)')
@@ -378,6 +381,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_open = sub.add_parser('open', help='open one or more vacancies from the last listing in your browser (e.g. 2, 1 3, 1-4)')
     p_open.add_argument('targets', nargs='+', metavar='N_OR_RANGE', help='1-based vacancy numbers or ranges (e.g. 2, 1 3, 1-4; max 10)')
     p_open.add_argument('--print-url', action='store_true', help='print the URL(s) instead of opening a browser')
+
+    p_show = sub.add_parser('show', help='inspect full details of vacancy #N from the last listing offline (zero API calls)')
+    p_show.add_argument('index', type=int, metavar='N', help='1-based vacancy number from the last listing')
+    p_show.add_argument('--skills', default=None, help='comma-separated skills to highlight matched vs missing skills')
+    p_show.add_argument('--json', action='store_true', dest='as_json')
 
     p_search = sub.add_parser('search', help='manage saved vacancy searches (save, list, run, rm)')
     search_sub = p_search.add_subparsers(dest='search_action')
@@ -455,8 +463,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_apps_exp.add_argument('--md', action='store_true', dest='as_md')
     p_apps_exp.add_argument('--json', action='store_true', dest='as_json')
 
-    p_apply = sub.add_parser('apply', help='add a vacancy by URL or listing number (#N) to your applications tracker')
-    p_apply.add_argument('target', metavar='URL_OR_N', help='vacancy https:// URL or 1-based number from the last listing')
+    p_apply = sub.add_parser('apply', help='add vacancy URL(s) or listing numbers (#N / 1-3) to your applications tracker')
+    p_apply.add_argument('targets', nargs='+', metavar='URL_OR_N', help='vacancy https:// URL(s) or 1-based numbers/ranges from the last listing (e.g. 2, 1 3, 1-3)')
     p_apply.add_argument('--status', choices=APPLICATION_STATUSES, default='applied')
     p_apply.add_argument('--note', default=None)
     p_apply.add_argument('--json', action='store_true', dest='as_json')
@@ -967,7 +975,7 @@ def _print_vacancies_table(
         row: list[Any] = [
             str(idx + start_index),
             title_cell,
-            str(item.get('company') or '—'),
+            Text(str(item.get('company') or '—')),
             level_str,
             place,
         ]
@@ -1130,6 +1138,83 @@ def _run_last_command(args: argparse.Namespace, console: Console, lang: str) -> 
         lang=lang,
         title=cli['last_title'].format(count=len(cached)),
     )
+    return 0
+
+
+def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfig, lang: str) -> int:
+    cli = tr_cli(lang)
+    cached = load_last_vacancies()
+    if not cached:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['open_empty_cache']}")
+        return 2
+    idx = int(args.index)
+    if idx < 1 or idx > len(cached):
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + cli['open_out_of_range'].format(index=idx, total=len(cached))
+        )
+        return 2
+    item = cached[idx - 1]
+    user_skills = parse_skills_csv(args.skills) if args.skills else list(cfg.skills)
+    fit = compute_fit(item.get('skills'), user_skills) if user_skills else None
+
+    if args.as_json:
+        payload: dict[str, Any] = {'index': idx, 'vacancy': item}
+        if fit is not None:
+            payload['fit'] = {
+                'matched': fit.matched,
+                'total': fit.total,
+                'missing': list(fit.missing),
+                'skills_used': user_skills,
+            }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    url = str(item.get('url') or '').strip()
+    src = source_name(item.get('source'), url=url, country=item.get('location_country'))
+    place = format_vacancy_place(item, lang=lang)
+    elig = format_vacancy_eligibility(item, lang=lang)
+    level = format_vacancy_level(item)
+    salary = format_vacancy_salary(item)
+    age = format_vacancy_age(item.get('published_at'), lang)
+    published = str(item.get('published_at') or '')[:10]
+
+    lines: list[str] = [
+        f"[bold #FAFAFA]{markup_escape(str(item.get('title') or '—'))}[/]",
+        f"[{TEXT_MUTED}]Company:[/]   {markup_escape(str(item.get('company') or '—'))}",
+    ]
+    if item.get('profession'):
+        lines.append(f"[{TEXT_MUTED}]Role:[/]      {markup_escape(local_profession(str(item['profession']), lang))}")
+    meta_place = f'{place} ({elig})' if elig else place
+    lines.append(f"[{TEXT_MUTED}]Place:[/]     {markup_escape(meta_place)}")
+    if level != '—':
+        lines.append(f"[{TEXT_MUTED}]Level:[/]     {markup_escape(level)}")
+    sal_color = GREEN if salary != '—' else TEXT_MUTED
+    lines.append(f"[{TEXT_MUTED}]Salary:[/]    [{sal_color}]{markup_escape(salary)}[/]")
+    if published:
+        lines.append(f"[{TEXT_MUTED}]Published:[/] {markup_escape(published)} ({markup_escape(age)})")
+    lines.append(f"[{TEXT_MUTED}]Source:[/]    {markup_escape(src or '—')}")
+
+    raw_skills = [str(s).strip() for s in (item.get('skills') or []) if str(s).strip()]
+    if raw_skills:
+        if fit is not None and user_skills:
+            user_norm = {normalize_skill(s) for s in user_skills}
+            matched_lbls = [markup_escape(skill_label(s)) for s in raw_skills if normalize_skill(s) in user_norm]
+            missing_lbls = [markup_escape(skill_label(s)) for s in fit.missing]
+            lines.append(f"[{TEXT_MUTED}]Fit:[/]       [{_fit_style(fit)}]{markup_escape(fit.label)}[/]")
+            if matched_lbls:
+                lines.append(f"[{GREEN}]Matched:[/]   {', '.join(matched_lbls)}")
+            if missing_lbls:
+                lines.append(f"[{AMBER}]Missing:[/]   {', '.join(missing_lbls)}")
+        else:
+            lines.append(
+                f"[{TEXT_MUTED}]Skills:[/]    {', '.join(markup_escape(skill_label(s)) for s in raw_skills)}"
+            )
+    if url:
+        safe_url = markup_escape(url)
+        lines.append(f"[{TEXT_MUTED}]URL:[/]       [underline #A1A1AA]{safe_url}[/]")
+
+    console.print(Panel('\n'.join(lines), title=f'Vacancy #{idx} of {len(cached)}', border_style='#27272A'))
     return 0
 
 
@@ -1439,8 +1524,8 @@ async def _run_subcommand(
                 webbrowser.open(url)
             console.print(
                 f"[bold #16A34A]{cli['open_opened']}[/] [bold #FAFAFA]#{idx}[/] "
-                f"{chosen.get('title') or ''} · {chosen.get('company') or '—'}\n"
-                f'  [underline #A1A1AA link={url}]{url}[/]'
+                f"{markup_escape(str(chosen.get('title') or ''))} · {markup_escape(str(chosen.get('company') or '—'))}\n"
+                f'  [underline #A1A1AA]{markup_escape(url)}[/]'
             )
         return 0
 
@@ -1899,7 +1984,7 @@ async def _run_subcommand(
     return 0
 
 
-_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'last', 'learn', 'search', 'completion'})
+_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'show', 'last', 'learn', 'search', 'completion'})
 
 
 class _SpinnerTracker:
@@ -2021,6 +2106,9 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
 
     if args.command == 'last':
         return _run_last_command(args, Console(no_color=no_color), lang)
+
+    if args.command == 'show':
+        return _run_show_command(args, Console(no_color=no_color), cfg, lang)
 
     if args.command == 'seen':
         return _run_seen_command(args, Console(no_color=no_color))
