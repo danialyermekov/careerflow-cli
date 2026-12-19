@@ -37,7 +37,7 @@ dev = [
 ]
 
 [project.scripts]
-careerflow = "careerflow_cli.main:main"
+careerflow = "careerflow_cli.cli:cli"
 
 [project.urls]
 Homepage = "https://careerflow.live"

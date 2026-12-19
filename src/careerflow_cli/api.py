@@ -5,6 +5,8 @@ network / 5xx / 429 responses, while caching read-only GETs in memory for 5 minu
 When authenticated with a `cf_cli_...` token, sends `Authorization: Bearer ...` without
 ever logging or echoing credentials in error messages.
 """
+from __future__ import annotations
+
 import asyncio
 import contextlib
 import json
@@ -12,13 +14,14 @@ import os
 import secrets
 import time
 from collections.abc import Callable, Sequence
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlparse
-
-import httpx
 
 from careerflow_cli import __version__
 from careerflow_cli.config import normalize_country
+
+if TYPE_CHECKING:
+    import httpx
 
 DEFAULT_API_URL = 'https://careerflow.live'
 DEFAULT_CACHE_TTL = 300.0
@@ -320,19 +323,28 @@ class CareerFlowClient:
         self._guest_token = secrets.token_hex(32)
         self._token: str | None = token.strip() if token and token.strip() else None
         self._cache: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, Any]] = {}
-        headers = {
+        self._timeout = timeout
+        self._transport = transport
+        self._headers = {
             'User-Agent': f'careerflow-cli/{__version__}',
             'Accept': 'application/json',
             'X-Guest-Token': self._guest_token,
         }
         if self._token:
-            headers['Authorization'] = f'Bearer {self._token}'
-        self._client = httpx.AsyncClient(
-            base_url=self.base_url,
-            timeout=timeout,
-            transport=transport,
-            headers=headers,
-        )
+            self._headers['Authorization'] = f'Bearer {self._token}'
+        self._client: httpx.AsyncClient | None = None
+
+    def _ensure_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            import httpx
+
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self._timeout,
+                transport=self._transport,
+                headers=dict(self._headers),
+            )
+        return self._client
 
     @property
     def token(self) -> str | None:
@@ -348,13 +360,18 @@ class CareerFlowClient:
             return
         self._token = clean
         if clean:
-            self._client.headers['Authorization'] = f'Bearer {clean}'
+            self._headers['Authorization'] = f'Bearer {clean}'
+            if self._client is not None:
+                self._client.headers['Authorization'] = f'Bearer {clean}'
         else:
-            self._client.headers.pop('Authorization', None)
+            self._headers.pop('Authorization', None)
+            if self._client is not None:
+                self._client.headers.pop('Authorization', None)
         self.clear_private_cache()
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        if self._client is not None:
+            await self._client.aclose()
 
     async def __aenter__(self) -> Self:
         return self
@@ -387,10 +404,13 @@ class CareerFlowClient:
             return await self._request_with_retries(method, path, **kwargs)
 
     async def _request_with_retries(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        import httpx
+
+        http_client = self._ensure_client()
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
-                response = await self._client.request(method, path, **kwargs)
+                response = await http_client.request(method, path, **kwargs)
             except httpx.TimeoutException as error:
                 last_error = error
                 if attempt < self.retries:

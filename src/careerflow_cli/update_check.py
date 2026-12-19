@@ -1,4 +1,6 @@
 """Daily PyPI version check with local cache and skipped-version tracking in the config directory."""
+from __future__ import annotations
+
 import contextlib
 import json
 import os
@@ -6,13 +8,14 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
-
-import httpx
+from typing import TYPE_CHECKING, Any
 
 from careerflow_cli import __version__
 from careerflow_cli.config import config_path
 from careerflow_cli.i18n import tr_cli
+
+if TYPE_CHECKING:
+    import httpx
 
 PYPI_URL = 'https://pypi.org/pypi/careerflow-cli/json'
 CHECK_INTERVAL = 86400.0
@@ -132,6 +135,8 @@ async def fetch_latest_version(
     timeout: float = CHECK_TIMEOUT,
 ) -> str | None:
     """Query PyPI directly for the latest published version, returning None on any error."""
+    import httpx
+
     try:
         headers = {'User-Agent': f'careerflow-cli/{current_version}', 'Accept': 'application/json'}
         async with httpx.AsyncClient(timeout=timeout, transport=transport, headers=headers) as client:
@@ -187,7 +192,7 @@ async def check_for_update(
         if skipped and not is_newer(latest, skipped):
             return None
         return latest if is_newer(latest, current_version) else None
-    except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
+    except (OSError, ValueError, TypeError, KeyError):
         return None
 
 

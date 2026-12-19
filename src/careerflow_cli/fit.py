@@ -7,7 +7,6 @@ from typing import Any
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.charts import skill_label
 from careerflow_cli.config import UserConfig
-from careerflow_cli.personal import extract_profile_skills
 
 _SKILL_ALIASES = {
     'reactjs': 'react',
@@ -130,6 +129,8 @@ async def resolve_user_skills(
     if explicit:
         return explicit
     if client.is_authenticated:
+        from careerflow_cli.personal import extract_profile_skills
+
         with contextlib.suppress(ApiError):
             profile_skills = await extract_profile_skills(client)
             if profile_skills:
