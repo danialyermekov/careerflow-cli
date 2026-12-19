@@ -328,3 +328,83 @@ def test_cli_vacancies_fit_me_and_roi_use_server_match_endpoint(
 
     # None of the 3 commands fell back to GET /market/vacancies
     assert all(path == '/market/vacancies/match' for _, path in paths_called)
+
+
+def test_roi_one_of_two_and_sample_labeling_in_roi_and_me(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from careerflow_cli.api import merge_top_missing
+    from careerflow_cli.roi import compute_skill_roi
+
+    # 1. merge_top_missing preserves and sums one_of_two when provided
+    merged = merge_top_missing([
+        [{'skill': 'docker', 'count': 30, 'only_missing': 5, 'one_of_two': 14}],
+        [{'skill': 'docker', 'count': 20, 'only_missing': 3, 'one_of_two': 9}],
+    ])
+    assert merged[0]['one_of_two'] == 23
+
+    sample_items = [
+        _make_item(1, source='freehire', matched=['python', 'sql'], missing=['docker'], salary_min=800000, currency='KZT'),
+        _make_item(2, source='freehire', matched=['python'], missing=['docker', 'k8s'], salary_min=900000, currency='KZT'),
+    ]
+    counts = {'all': 1837, 'exact': 5, 'one': 47, 'almost': 419, 'matched': 471}
+
+    # 2. Without one_of_two: scanned must reflect sample size (2), NOT full market (1837)
+    res_sample = compute_skill_roi(
+        sample_items,
+        ['python', 'sql'],
+        counts=counts,
+        server_top_missing=[{'skill': 'docker', 'count': 59, 'only_missing': 12}],
+    )
+    assert res_sample['unlocks_ready_source'] == 'sample'
+    assert res_sample['scanned'] == 2
+    assert res_sample['sampled'] == 2
+    assert res_sample['salary_sample_size'] == 2
+    assert res_sample['market_total'] == 1837
+    docker_s = next(r for r in res_sample['skills'] if r['skill'] == 'Docker')
+    assert docker_s['unlocks_ready'] == 1
+
+    # 3. With one_of_two: unlocks_ready comes from server one_of_two (full market)
+    res_market = compute_skill_roi(
+        sample_items,
+        ['python', 'sql'],
+        counts=counts,
+        server_top_missing=[{'skill': 'docker', 'count': 59, 'only_missing': 12, 'one_of_two': 38}],
+    )
+    assert res_market['unlocks_ready_source'] == 'market'
+    assert res_market['scanned'] == 1837
+    assert res_market['salary_sample_size'] == 2
+    docker_m = next(r for r in res_market['skills'] if r['skill'] == 'Docker')
+    assert docker_m['unlocks_ready'] == 38
+
+    # 4. Terminal & Markdown output for `roi` and `me` explicitly label sample sizes
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en', skills=['python', 'sql']))
+    monkeypatch.setattr('careerflow_cli.main.get_token', lambda _url=None: None)
+    monkeypatch.setattr('careerflow_cli.vacancies_store.last_vacancies_path', lambda: tmp_path / 'last.json')
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/vacancies/match':
+            return httpx.Response(200, json={
+                'total': 52,
+                'offset': 0,
+                'counts': counts,
+                'top_missing': [{'skill': 'docker', 'count': 59, 'only_missing': 12}],
+                'cities': [],
+                'items': sample_items,
+            })
+        return httpx.Response(404)
+
+    client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+    assert main_mod.main(['--no-color', 'roi'], client=client) == 0
+    roi_text = capsys.readouterr().out
+    assert 'sample 2' in roi_text.lower()
+
+    assert main_mod.main(['--no-color', 'me'], client=client) == 0
+    me_text = capsys.readouterr().out
+    assert 'sample of 2' in me_text.lower()
+
+    assert main_mod.main(['me', '--md'], client=client) == 0
+    me_md = capsys.readouterr().out
+    assert '[sample of 2]' in me_md

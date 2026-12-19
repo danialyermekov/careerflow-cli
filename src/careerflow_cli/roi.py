@@ -84,6 +84,7 @@ def compute_skill_roi(
                 unlocks_exact[norm] = unlocks_exact.get(norm, 0) + 1
 
     server_demand: dict[str, int] = {}
+    has_server_one_of_two = False
     if server_top_missing:
         for entry in server_top_missing:
             raw_s = str(entry.get('skill') or '').strip()
@@ -96,7 +97,11 @@ def compute_skill_roi(
             only_m = int(entry.get('only_missing') or 0)
             if only_m > unlocks_exact.get(norm, 0):
                 unlocks_exact[norm] = only_m
+            if entry.get('one_of_two') is not None:
+                has_server_one_of_two = True
+                unlocks_ready[norm] = int(entry['one_of_two'])
 
+    sampled_count = len(items)
     denom = int((counts or {}).get('all') or 0) or with_skills
     if counts:
         exact_now = int(counts.get('exact') or 0)
@@ -120,7 +125,11 @@ def compute_skill_roi(
 
     rows.sort(key=lambda r: (-r['unlocks_ready'], -r['unlocks_exact'], -r['demand'], r['skill']))
     return {
-        'scanned': denom if counts else len(items),
+        'scanned': denom if (counts and has_server_one_of_two) else sampled_count,
+        'market_total': denom,
+        'sampled': sampled_count,
+        'salary_sample_size': sampled_count,
+        'unlocks_ready_source': 'market' if has_server_one_of_two else 'sample',
         'with_skills': with_skills,
         'ready_now': ready_now,
         'exact_now': exact_now,
@@ -286,8 +295,14 @@ async def run_roi(
         return 0
 
     if getattr(args, 'as_md', False):
+        sal_hdr = f"{cli['roi_col_salary']} (sample {result['salary_sample_size']})"
+        ready_hdr = (
+            cli['roi_col_ready']
+            if result['unlocks_ready_source'] == 'market'
+            else f"{cli['roi_col_ready']} (sample {result['sampled']})"
+        )
         lines = [
-            f"| # | Skill | {cli['roi_col_ready']} | {cli['roi_col_exact']} | {cli['roi_col_demand']} | {cli['roi_col_salary']} |",
+            f"| # | Skill | {ready_hdr} | {cli['roi_col_exact']} | {cli['roi_col_demand']} | {sal_hdr} |",
             '| ---: | --- | ---: | ---: | ---: | --- |',
         ]
         for idx, row in enumerate(result['skills'], start=1):
@@ -320,6 +335,17 @@ async def run_roi(
         ),
         style=TEXT_MUTED,
     )
+    if result['unlocks_ready_source'] == 'sample':
+        summary.append(
+            f"\nSample: {fmt_count(result['sampled'])} of {fmt_count(result['market_total'])} postings "
+            f"(unlocks_ready & salary medians from sample)",
+            style=TEXT_MUTED,
+        )
+    else:
+        summary.append(
+            f"\nSalary medians: sample of {fmt_count(result['salary_sample_size'])} postings",
+            style=TEXT_MUTED,
+        )
     console.print(Panel(summary, title=title, border_style='#27272A'))
 
     if not items and eff_country != 'kz':
@@ -333,10 +359,15 @@ async def run_roi(
     tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
     tbl.add_column('Skill', style='bold #FAFAFA')
-    tbl.add_column(cli['roi_col_ready'], justify='right')
+    ready_col = (
+        cli['roi_col_ready']
+        if result['unlocks_ready_source'] == 'market'
+        else f"{cli['roi_col_ready']} (sample {result['sampled']})"
+    )
+    tbl.add_column(ready_col, justify='right')
     tbl.add_column(cli['roi_col_exact'], justify='right')
     tbl.add_column(cli['roi_col_demand'], justify='right', style=TEXT_MUTED)
-    tbl.add_column(cli['roi_col_salary'])
+    tbl.add_column(f"{cli['roi_col_salary']} (sample {result['salary_sample_size']})")
     for idx, row in enumerate(result['skills'], start=1):
         ready_cell = Text(f"+{row['unlocks_ready']}", style=f'bold {GREEN}' if row['unlocks_ready'] > 0 else TEXT_MUTED)
         exact_cell = Text(f"+{row['unlocks_exact']}", style=AMBER if row['unlocks_exact'] > 0 else TEXT_MUTED)

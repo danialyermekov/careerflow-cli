@@ -190,6 +190,8 @@ def merge_top_missing(
                 agg[key] = row
             row['count'] += int(entry.get('count') or 0)
             row['only_missing'] += int(entry.get('only_missing') or 0)
+            if entry.get('one_of_two') is not None:
+                row['one_of_two'] = int(row.get('one_of_two', 0)) + int(entry['one_of_two'])
     ranked = sorted(agg.values(), key=lambda r: (-r['count'], -r['only_missing'], r['skill'].lower()))
     return ranked[:limit] if limit is not None else ranked
 

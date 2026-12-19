@@ -152,10 +152,12 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
         f"({cli['me_week_ago_inline'].format(before=payload['matching_before'], added=payload['new_matching'])})"
     )
     if payload['medians']:
+        sample_sz = int(payload.get('salary_sample_size') or 0)
         med_str = ', '.join(
             f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in payload['medians']
         )
-        lines.append(f"- **{cli['me_salary_label']}:** {med_str}")
+        sample_suffix = f' [sample of {sample_sz}]' if sample_sz > 0 else ''
+        lines.append(f"- **{cli['me_salary_label']}:** {med_str}{sample_suffix}")
     if payload['top_missing']:
         gaps = ', '.join(f"{g['skill']} ({g['count']})" for g in payload['top_missing'])
         lines.append(f"- **{cli['me_gaps_label']}:** {gaps}")
@@ -239,6 +241,7 @@ async def run_me(
     matching_before = 0
     new_matching = 0
     new_total = 0
+    salary_sample_size = 0
     medians: list[dict[str, Any]] = []
     top_missing_payload: list[dict[str, Any]] = []
     top_new_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
@@ -303,6 +306,7 @@ async def run_me(
         new_total = int(rec_counts.get('all') or new_matching)
         matching_before = max(0, matching_now - new_matching)
 
+        salary_sample_size = len(cur_items)
         medians = compute_salary_medians(cur_items)
         raw_top_missing = list(current_match.get('top_missing') or [])
         if raw_top_missing:
@@ -399,7 +403,9 @@ async def run_me(
 
         top_gaps = top_missing_skills([fit for _, fit in all_paired], limit=5)
         top_missing_payload = [{'skill': name, 'count': count} for name, count in top_gaps]
-        medians = compute_salary_medians([item for item, _ in matching_now_pairs])
+        matching_now_items = [item for item, _ in matching_now_pairs]
+        salary_sample_size = len(matching_now_items)
+        medians = compute_salary_medians(matching_now_items)
 
     if top_new_pairs:
         save_last_vacancies([item for item, _ in top_new_pairs])
@@ -423,6 +429,7 @@ async def run_me(
         'matching_before': matching_before,
         'new_matching': new_matching,
         'new_total': new_total,
+        'salary_sample_size': salary_sample_size,
         'medians': medians,
         'top_missing': top_missing_payload,
         'top_new': [
@@ -479,7 +486,10 @@ async def run_me(
     summary.append(f"{cli['me_salary_label']}: ", style=TEXT_MUTED)
     if medians:
         med_parts = [f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in medians]
-        summary.append(' · '.join(med_parts) + '\n', style=f'bold {GREEN}')
+        summary.append(' · '.join(med_parts), style=f'bold {GREEN}')
+        if salary_sample_size > 0:
+            summary.append(f'  (sample of {fmt_count(salary_sample_size)})', style=TEXT_MUTED)
+        summary.append('\n')
     else:
         summary.append(f"{cli['me_no_salary']}\n", style=TEXT_MUTED)
 
