@@ -159,11 +159,14 @@ async def test_profile_tool_and_match_auto_skills(tmp_path: Path) -> None:
     save_search('moscow-ds', {'country': 'ru', 'profession': 'Data Scientist'}, path=searches_file)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == '/market/vacancies':
+        if request.url.path == '/market/vacancies/match' and request.method == 'POST':
             return httpx.Response(
                 200,
                 json={
                     'total': 1,
+                    'offset': 0,
+                    'counts': {'all': 1, 'exact': 0, 'one': 1, 'almost': 0, 'matched': 1},
+                    'top_missing': [{'skill': 'Docker', 'count': 1, 'only_missing': 1}],
                     'items': [
                         {
                             'id': 'fh-1',
@@ -173,6 +176,8 @@ async def test_profile_tool_and_match_auto_skills(tmp_path: Path) -> None:
                             'url': 'https://freehire.me/jobs/1',
                             'published_at': '2026-12-19T14:22:10+00:00',
                             'skills': ['Python', 'SQL', 'Docker'],
+                            'matched_skills': ['Python', 'SQL'],
+                            'missing_skills': ['Docker'],
                         },
                     ],
                 },
