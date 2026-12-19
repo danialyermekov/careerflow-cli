@@ -13,6 +13,7 @@ SHELLS = ('powershell', 'bash', 'zsh')
 
 SUBCOMMANDS = (
     'market',
+    'report',
     'juniors',
     'professions',
     'profession',
@@ -63,6 +64,7 @@ PROFESSION_ALIASES = (
 
 SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'market': ('--place', '--level', '--days', '--json'),
+    'report': ('--country', '--place', '--level', '--days', '--md', '--html', '--json', '-o', '--output', '--open'),
     'juniors': ('--experience', '--json'),
     'professions': ('--json',),
     'profession': ('--json',),
@@ -213,7 +215,7 @@ Register-ArgumentCompleter -Native -CommandName careerflow -ScriptBlock {{
         $candidates = $savedNames
     }} elseif ($cmd -eq 'new' -and -not ($wordToComplete -like '-*')) {{
         $candidates = $savedNames + $subFlags['new']
-    }} elseif ($cmd -in @('market', 'profession', 'compare', 'skills', 'salaries', 'companies') -and -not ($wordToComplete -like '-*')) {{
+    }} elseif ($cmd -in @('market', 'report', 'profession', 'compare', 'skills', 'salaries', 'companies') -and -not ($wordToComplete -like '-*')) {{
         $candidates = $profAliases + $subFlags[$cmd]
     }} else {{
         $candidates = $subFlags[$cmd]

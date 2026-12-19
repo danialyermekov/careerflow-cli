@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow report [profession ...]`: generate shareable IT market reports in Markdown (`--md`), self-contained single-file HTML with inline SVG trend charts (`--html` / `-o report.html --open`), or JSON (`--json`); supports comparing multiple roles (`report ds ml`) and markets side by side (`--country kz,ru` / `--country all`).
+
 ## [0.5.2] - 2026-12-19
 
 **MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.

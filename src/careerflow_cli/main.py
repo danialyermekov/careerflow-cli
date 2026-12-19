@@ -188,6 +188,24 @@ def _country_arg(raw: str) -> str:
         raise argparse.ArgumentTypeError(str(err)) from err
 
 
+def _report_country_arg(raw: str) -> str:
+    clean = str(raw).strip().lower()
+    if clean == 'all':
+        return 'kz,ru'
+    parts = [p.strip() for p in clean.replace(';', ',').split(',') if p.strip()]
+    if not parts:
+        raise argparse.ArgumentTypeError("Empty --country value. Use: kz | ru | kz,ru | all.")
+    out: list[str] = []
+    for part in parts:
+        try:
+            code = normalize_country(part)
+        except ValueError as err:
+            raise argparse.ArgumentTypeError(str(err)) from err
+        if code not in out:
+            out.append(code)
+    return ','.join(out)
+
+
 def _add_country_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--country',
@@ -249,6 +267,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_market.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_market.add_argument('--days', type=int, default=30)
     p_market.add_argument('--json', action='store_true', dest='as_json')
+
+    p_report = sub.add_parser('report', help='generate a shareable Markdown or self-contained HTML market report with SVG trend chart')
+    p_report.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
+    p_report.add_argument(
+        '--country',
+        dest='report_country',
+        type=_report_country_arg,
+        default=None,
+        metavar='kz|ru|kz,ru|all',
+        help='target market(s): kz, ru, or kz,ru / all for side-by-side comparison',
+    )
+    p_report.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_report.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_report.add_argument('--days', type=int, default=30, help='trend window in days (7-90, default 30)')
+    p_report.add_argument('--md', action='store_true', dest='as_md', help='render Markdown report (default for stdout)')
+    p_report.add_argument('--html', action='store_true', dest='as_html', help='render self-contained single-file HTML report with inline SVG chart')
+    p_report.add_argument('--json', action='store_true', dest='as_json', help='render structured JSON payload')
+    p_report.add_argument('-o', '--output', default=None, metavar='PATH', help='write report to file (format inferred from .html, .md, or .json)')
+    p_report.add_argument('--open', action='store_true', dest='open_file', help='open the written -o report file in the default browser')
 
     p_juniors = sub.add_parser('juniors', help='print entry-level IT market summary')
     _add_country_arg(p_juniors)
@@ -1356,6 +1393,11 @@ async def _run_subcommand(
     if args.command == 'cities':
         return await run_cities(args, console, client, cfg, lang, country=country)
 
+    if args.command == 'report':
+        from careerflow_cli.report import run_report
+
+        return await run_report(args, console, client, cfg, lang, country=country)
+
     if args.command == 'professions':
         history = await client.market_history(days=30, country=country)
         by_name = {row['profession']: row for row in (history.get('professions') or [])}
@@ -2052,6 +2094,7 @@ def _should_use_spinner(args: argparse.Namespace) -> bool:
         getattr(args, 'as_json', False)
         or getattr(args, 'as_csv', False)
         or getattr(args, 'as_md', False)
+        or getattr(args, 'as_html', False)
     )
 
 
@@ -2190,7 +2233,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare',
-        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
+        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open', 'report',
     })
     token = (
         get_token(api_url)
