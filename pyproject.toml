@@ -1,6 +1,6 @@
 [project]
 name = "careerflow-cli"
-version = "0.5.1"
+version = "0.5.2"
 description = "MCP server, Agent Skill and CLI for IT vacancies, salaries and skills in Kazakhstan and Russia (hh.kz, hh.ru and more)"
 readme = "README.md"
 requires-python = ">=3.11"
