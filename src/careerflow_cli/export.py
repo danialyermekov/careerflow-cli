@@ -942,18 +942,28 @@ def _vacancy_richness_score(item: dict[str, Any]) -> tuple[int, int, int, str]:
     return (has_salary, non_hh, skill_count, published)
 
 
+def _dedupe_format_key(item: dict[str, Any]) -> str:
+    fmt = str(item.get('work_format') or '').strip().lower()
+    if fmt:
+        return fmt
+    if item.get('is_remote'):
+        return 'remote'
+    return ''
+
+
 def dedupe_vacancies(
     items: list[dict[str, Any]],
     *,
     country: str = 'kz',
 ) -> tuple[list[dict[str, Any]], int]:
-    """Soft-deduplicate cross-posted vacancies by normalized (company, title).
+    """Soft-deduplicate cross-posted vacancies by normalized (company, title, city, work_format).
 
+    Never merges postings from different cities or with different work formats.
     Preserves the first-seen position in the list, keeps the richest card as primary,
     and attaches `also_on` (other board display names) on merged copies without mutating inputs.
     """
-    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    order: list[tuple[str, str] | tuple[str, int]] = []
+    groups: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+    order: list[tuple[str, str, str, str] | tuple[str, int]] = []
     singles: dict[int, dict[str, Any]] = {}
 
     for idx, item in enumerate(items):
@@ -963,7 +973,9 @@ def dedupe_vacancies(
             order.append(('__single__', idx))
             singles[idx] = item
             continue
-        key = (comp, title)
+        city_key = str(item.get('location_city') or '').strip().lower()
+        fmt_key = _dedupe_format_key(item)
+        key = (comp, title, city_key, fmt_key)
         if key not in groups:
             groups[key] = [item]
             order.append(key)
@@ -973,10 +985,11 @@ def dedupe_vacancies(
     result: list[dict[str, Any]] = []
     merged_count = 0
     for marker in order:
-        if marker[0] == '__single__':
+        if len(marker) == 2 and marker[0] == '__single__':
             result.append(singles[int(marker[1])])
             continue
-        group = groups[(str(marker[0]), str(marker[1]))]
+        group_key = (str(marker[0]), str(marker[1]), str(marker[2]), str(marker[3]))
+        group = groups[group_key]
         if len(group) == 1:
             result.append(group[0])
             continue

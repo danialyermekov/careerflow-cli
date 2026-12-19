@@ -87,6 +87,53 @@ def test_dedupe_vacancies_collapses_cross_posts_and_picks_richest() -> None:
     assert len([x for x in deduped if x['title'] == 'Backend Dev']) == 2
 
 
+def test_dedupe_does_not_merge_different_cities_or_work_formats() -> None:
+    astana_office = {
+        'id': '1',
+        'title': 'Data Scientist',
+        'company': 'Kaspi Bank',
+        'location_city': 'astana',
+        'work_format': 'office',
+        'source': 'hh',
+        'url': 'https://hh.kz/vacancy/1',
+    }
+    almaty_office = {
+        'id': '2',
+        'title': 'Data Scientist',
+        'company': 'Kaspi Bank',
+        'location_city': 'almaty',
+        'work_format': 'office',
+        'source': 'freehire',
+        'url': 'https://freehire.me/jobs/2',
+    }
+    astana_hybrid = {
+        'id': '3',
+        'title': 'Data Scientist',
+        'company': 'Kaspi Bank',
+        'location_city': 'astana',
+        'work_format': 'hybrid',
+        'source': 'freehire',
+        'url': 'https://freehire.me/jobs/3',
+    }
+    astana_office_dup = {
+        'id': '4',
+        'title': 'Data Scientist',
+        'company': 'ТОО Kaspi Bank',
+        'location_city': 'astana',
+        'work_format': 'office',
+        'source': 'freehire',
+        'url': 'https://freehire.me/jobs/4',
+    }
+
+    deduped, merged = dedupe_vacancies([astana_office, almaty_office, astana_hybrid, astana_office_dup])
+    assert merged == 1
+    assert len(deduped) == 3
+    cities_and_fmts = {(i['location_city'], i['work_format']) for i in deduped}
+    assert cities_and_fmts == {('astana', 'office'), ('almaty', 'office'), ('astana', 'hybrid')}
+    merged_item = next(i for i in deduped if i['location_city'] == 'astana' and i['work_format'] == 'office')
+    assert merged_item['also_on'] == ['hh.kz']
+
+
 def test_cli_vacancies_dedupe_flag_json_and_table(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
