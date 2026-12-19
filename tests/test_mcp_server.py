@@ -311,6 +311,10 @@ async def test_create_mcp_server_registers_all_six_tools_and_invokes_them() -> N
         'manage_seen',
         'track_application',
         'list_applications',
+        'role_brief',
+        'get_cities_breakdown',
+        'get_my_profile',
+        'saved_searches',
     }
     assert set(server.tools.keys()) == expected
     for desc, _fn in server.tools.values():

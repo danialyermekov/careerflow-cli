@@ -11,9 +11,11 @@ to title, company, url, source, user-owned application status (if tracked), and
 top-level aggregates.
 """
 import asyncio
+import contextlib
+import inspect
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +33,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import skill_label
-from careerflow_cli.config import normalize_country
+from careerflow_cli.config import load_config, normalize_country
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
@@ -42,11 +44,18 @@ from careerflow_cli.export import (
     format_vacancy_salary,
 )
 from careerflow_cli.fit import compute_fit, fit_sort_key, top_missing_skills
+from careerflow_cli.mcp_extras import (
+    tool_get_cities_breakdown,
+    tool_get_my_profile,
+    tool_role_brief,
+    tool_saved_searches,
+)
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
     _match_id_prefix,
     _submit_imported_application,
+    extract_profile_skills,
 )
 from careerflow_cli.professions import (
     ProfessionNotFoundError,
@@ -119,7 +128,8 @@ def _compact_vacancy(
         if item.get('salary_period'):
             out['salary_period'] = str(item['salary_period']).strip().lower()
     if item.get('published_at'):
-        out['published_at'] = str(item['published_at'])
+        pub_raw = str(item['published_at']).strip()
+        out['published_at'] = pub_raw[:10] if len(pub_raw) >= 10 else pub_raw
     skills = [skill_label(str(s)) for s in (item.get('skills') or [])[:8] if str(s).strip()]
     if skills:
         out['skills'] = skills
@@ -507,7 +517,7 @@ async def tool_compare_professions(
 async def tool_match_skills_to_vacancies(
     client: CareerFlowClient,
     *,
-    skills: list[str],
+    skills: list[str] | None = None,
     profession: str | list[str] | None = None,
     place: str | None = None,
     city: str | None = None,
@@ -522,12 +532,21 @@ async def tool_match_skills_to_vacancies(
     seen_bucket: str = DEFAULT_SEEN_BUCKET,
     hide_applied: bool = False,
     seen_path: Path | None = None,
+    config_file: Path | None = None,
 ) -> dict[str, Any]:
-    """Match a candidate's skills against live open vacancies and report readiness aggregates and top matches."""
+    """Match a candidate's skills (or saved profile/config skills) against open vacancies."""
     resolved_country = normalize_country(country)
     clean_skills = [str(s).strip() for s in (skills or []) if str(s).strip()]
     if not clean_skills:
-        raise ValueError('Provide at least one skill (e.g. ["python", "sql"]).')
+        if client.is_authenticated:
+            with contextlib.suppress(ApiError):
+                clean_skills = await extract_profile_skills(client)
+        if not clean_skills:
+            clean_skills = list(load_config(config_file).skills)
+    if not clean_skills:
+        raise ValueError(
+            'Provide at least one skill (e.g. ["python", "sql"]) or save defaults with `careerflow config --skills ...`.'
+        )
     if missing_max is not None and missing_max < 0:
         raise ValueError('missing_max must be >= 0.')
 
@@ -790,29 +809,55 @@ def create_mcp_server(
     client_factory: Callable[[], CareerFlowClient] | None = None,
     fastmcp_cls: Any = None,
     seen_path: Path | None = None,
+    warmup: bool = True,
 ) -> Any:
     """Create and configure the CareerFlow stdio MCP server."""
     if fastmcp_cls is None:
         fastmcp_cls = _load_mcp_server_class()
 
-    server = fastmcp_cls(
-        'careerflow',
-        instructions=(
-            'Live IT job market data for Kazakhstan (country="KZ", default) and Russia (country="RU") '
-            'plus personal application tracking from careerflow.live. Market tools work without '
-            'authentication; `track_application`, `list_applications`, and `hide_applied` use the '
-            'user\'s saved `careerflow login` token. Always cite vacancy URLs. After presenting a '
-            'shortlist of vacancies to the user, call `manage_seen(action="mark", urls=[...])` with '
-            'the URLs you actually showed so repeat searches skip them automatically (pass '
-            '`exclude_seen=False` for market analysis or when the user asks to see all postings). '
-            'Call `track_application` only when the user explicitly asks to track or update an application.'
-        ),
-    )
-
     def _make_client() -> CareerFlowClient:
         if client_factory is not None:
             return client_factory()
         return CareerFlowClient(base_url=api_url, token=get_token(api_url))
+
+    @contextlib.asynccontextmanager
+    async def _server_lifespan(_srv: Any) -> AsyncIterator[None]:
+        warm_task: asyncio.Task[None] | None = None
+        if warmup:
+            async def _warm_api() -> None:
+                with contextlib.suppress(Exception):
+                    async with _make_client() as client:
+                        await client.market_history(days=1)
+
+            warm_task = asyncio.create_task(_warm_api())
+        try:
+            yield
+        finally:
+            if warm_task is not None and not warm_task.done():
+                warm_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await warm_task
+
+    init_kwargs: dict[str, Any] = {
+        'instructions': (
+            'Daily-updated IT job market data for Kazakhstan (country="KZ", default) and Russia (country="RU") '
+            'plus personal application tracking from careerflow.live. Pick one tool per question: use `role_brief` '
+            'for single-role analytics, `compare_professions` for 2-6 roles, `get_cities_breakdown` for city splits, '
+            '`match_skills_to_vacancies` for skill fit (auto-uses saved profile/config skills when omitted), and '
+            '`saved_searches` for saved search deltas. Always cite vacancy URLs and total vs shown counts. '
+            'After presenting a shortlist, call `manage_seen(action="mark", urls=[...])` for the shown URLs.'
+        ),
+    }
+    try:
+        sig = inspect.signature(fastmcp_cls.__init__)
+        if 'lifespan' in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        ):
+            init_kwargs['lifespan'] = _server_lifespan
+    except (TypeError, ValueError):
+        pass
+
+    server = fastmcp_cls('careerflow', **init_kwargs)
 
     @server.tool(
         name='market_overview',
@@ -964,7 +1009,7 @@ def create_mcp_server(
         ),
     )
     async def match_skills_to_vacancies(
-        skills: list[str],
+        skills: list[str] | None = None,
         profession: str | None = None,
         place: str | None = None,
         city: str | None = None,
@@ -1075,6 +1120,80 @@ def create_mcp_server(
                 client,
                 status=status,
                 limit=limit,
+            )
+
+    @server.tool(
+        name='role_brief',
+        description=(
+            'Get a complete single-turn market dossier for one IT role in KZ or RU: open count, '
+            '7d new count, junior share, monthly salary percentiles by currency (with n), top 10 skills, '
+            'source breakdown, and top cities. Prefer this over calling market_overview + top_skills + salary_stats.'
+        ),
+    )
+    async def role_brief(
+        profession: str,
+        country: str = 'KZ',
+        place: str | None = None,
+        level: str | None = None,
+    ) -> dict[str, Any]:
+        async with _make_client() as client:
+            return await _safe_tool(tool_role_brief)(
+                client, profession=profession, country=country, place=place, level=level,
+            )
+
+    @server.tool(
+        name='get_cities_breakdown',
+        description=(
+            'Compare cities and remote buckets in KZ or RU: open counts, share %, office/hybrid/remote '
+            'split, median salaries, and top skills. Accepts optional profession (single or comma-separated), '
+            'country ("KZ" default or "RU"), level, source, and top (1-30).'
+        ),
+    )
+    async def get_cities_breakdown(
+        profession: str | None = None,
+        country: str = 'KZ',
+        level: str | None = None,
+        source: str | None = None,
+        top: int = 15,
+    ) -> dict[str, Any]:
+        async with _make_client() as client:
+            return await _safe_tool(tool_get_cities_breakdown)(
+                client, profession=profession, country=country, level=level, source=source, top=top,
+            )
+
+    @server.tool(
+        name='get_my_profile',
+        description=(
+            'Read the user\'s saved local defaults (country, lang, place, saved skills from account or '
+            'config.toml, and saved search names) without exposing any secrets or email.'
+        ),
+    )
+    async def get_my_profile() -> dict[str, Any]:
+        async with _make_client() as client:
+            return await _safe_tool(tool_get_my_profile)(client)
+
+    @server.tool(
+        name='saved_searches',
+        description=(
+            'List the user\'s locally saved CLI searches (action="list") or check newly appeared '
+            'unseen vacancies across one or all saved searches (action="check_new", optional name, '
+            'mark_seen=False default, limit 1-25).'
+        ),
+    )
+    async def saved_searches(
+        action: str = 'list',
+        name: str | None = None,
+        mark_seen: bool = False,
+        limit: int = 15,
+    ) -> dict[str, Any]:
+        async with _make_client() as client:
+            return await _safe_tool(tool_saved_searches)(
+                client,
+                action=action,
+                name=name,
+                mark_seen=mark_seen,
+                limit=limit,
+                compact_fn=_compact_vacancy,
             )
 
     return server
