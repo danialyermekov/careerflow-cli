@@ -58,7 +58,7 @@ def _make_item(
     }
 
 
-async def test_mcp_match_uses_server_counts_top_missing_and_hh_rules(tmp_path: Path) -> None:
+async def test_mcp_match_uses_server_counts_top_missing_and_hh_fit(tmp_path: Path) -> None:
     seen_reqs: list[httpx.Request] = []
     store = tmp_path / 'seen.json'
 
@@ -109,7 +109,8 @@ async def test_mcp_match_uses_server_counts_top_missing_and_hh_rules(tmp_path: P
 
     hh_row = next(i for i in res['items'] if i['source'] == 'hh')
     fh_row = next(i for i in res['items'] if i['source'] == 'freehire')
-    assert set(hh_row.keys()) == {'title', 'company', 'url', 'source'}
+    assert hh_row['fit'] == {'matched': 2, 'total': 2, 'missing': []}
+    assert hh_row['skills'] == ['Python', 'SQL']
     assert fh_row['fit'] == {'matched': 2, 'total': 3, 'missing': ['Linux']}
 
 

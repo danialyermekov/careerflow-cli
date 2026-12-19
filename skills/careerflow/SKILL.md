@@ -30,5 +30,5 @@ CLI fallback: `careerflow <cmd> --json` (or `me`, `roi`, `companies`, `digest`, 
 - **Aliases**: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `proj`, `ux`, `mobile`, `fe`, `fs`, `be`, `1c`, `cloud`/`devops`, `sec`, `sysadmin`, `support`, `architect`, `se`.
 - **Filters**: KZ eligibility `kz|worldwide|kz_listed`; RU `ru|worldwide|ru_listed` (never mix across countries). Formats: `office|hybrid|remote`. Levels: `junior|junior-1-3|middle|senior|lead`. Readiness bar: `missing_max=1`.
 - **Accuracy**: cite `updated` date, salary sample size `n`, direct URLs, and both shown and total/ready counts (e.g. "shown 10 of 52 ready"). Keep `KZT`/`RUB`/`USD`/`EUR` separate; never invent medians when `groups` is empty.
-- **`hh` boundary**: `source="hh"` rows are title, company, URL, and aggregates only; never scrape `hh` or send `hh` descriptions elsewhere.
+- **Row fields**: every source, `hh` included, returns place, format, level, salary, date, skills and `fit` when known. An absent field means CareerFlow has no value, not that the posting lacks it. No descriptions are returned: link to the posting, and never scrape `hh`.
 - **Seen & rate limit**: `exclude_seen=True` skips shown URLs (pass `False` for full market analysis). Mark only URLs included in your final answer with `manage_seen(action="mark")`. Limit: 240 GET/min per IP.

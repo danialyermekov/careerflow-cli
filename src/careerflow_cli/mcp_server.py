@@ -6,9 +6,8 @@ Requires the optional `mcp` extra: `pip install "careerflow-cli[mcp]"` or
 Market tools query public, unauthenticated CareerFlow endpoints. When the user has
 signed in with `careerflow login`, application tracking tools (`track_application`,
 `list_applications`) and `hide_applied` use the stored CLI token. Responses stay
-compact without vacancy descriptions, and `source="hh"` rows remain strictly limited
-to title, company, url, source, user-owned application status (if tracked), and
-top-level aggregates.
+compact and never carry vacancy descriptions; every source, hh included, returns the
+same extracted fields (place, work format, level, salary, date, skills and fit).
 """
 from __future__ import annotations
 
@@ -100,7 +99,7 @@ def _compact_vacancy(
     *,
     applied_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Serialize one vacancy compactly without descriptions; restrict `hh` rows to title/company/url."""
+    """Serialize one vacancy compactly without its description; all sources return the same fields."""
     raw_source = str(item.get('source') or '').strip().lower()
     base: dict[str, Any] = {
         'title': str(item.get('title') or ''),
@@ -111,8 +110,6 @@ def _compact_vacancy(
     app_status = applied_status_for(item, applied_map) if applied_map else None
     if app_status:
         base['applied_status'] = app_status
-    if raw_source == 'hh':
-        return base
 
     out = dict(base)
     if item.get('profession'):
@@ -615,12 +612,11 @@ async def tool_match_skills_to_vacancies(
     for item in items:
         fit = fit_from_match_item(item, clean_skills)
         compact = _compact_vacancy(item, applied_map=applied_map)
-        if compact.get('source') != 'hh':
-            compact['fit'] = {
-                'matched': fit.matched,
-                'total': fit.total,
-                'missing': [skill_label(s) for s in fit.missing],
-            }
+        compact['fit'] = {
+            'matched': fit.matched,
+            'total': fit.total,
+            'missing': [skill_label(s) for s in fit.missing],
+        }
         out_items.append(compact)
 
     top_missing_out = [
