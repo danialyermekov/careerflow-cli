@@ -793,28 +793,35 @@ async def run_digest(
 
     all_searches = load_searches()
     default_skills = await resolve_user_skills(None, client, cfg)
-    search_reports: list[dict[str, Any]] = []
-    for s_name, spec in all_searches.items():
+    sem = asyncio.Semaphore(4)
+
+    async def _evaluate_search(s_name: str, spec: dict[str, Any]) -> dict[str, Any]:
         spec_country = normalize_country(spec.get('country') or 'kz')
         pub_after = None
         if spec.get('since'):
             with contextlib.suppress(ValueError):
                 pub_after = since_to_published_after(str(spec['since']), now=ref_now)
-        data = await client.market_vacancies_all(
-            profession=spec.get('profession'),
-            place=spec.get('place'),
-            level=spec.get('level'),
-            city=spec.get('city'),
-            work_format=spec.get('work_format'),
-            eligibility=spec.get('eligibility'),
-            published_after=pub_after,
-            q=spec.get('query'),
-            has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
-            source=spec.get('source'),
-            country=spec_country,
-            limit=int(spec.get('limit') or 50),
-            fresh=False,
-        )
+        async with sem:
+            data = await client.market_vacancies_all(
+                profession=spec.get('profession'),
+                place=spec.get('place'),
+                level=spec.get('level'),
+                city=spec.get('city'),
+                work_format=spec.get('work_format'),
+                eligibility=spec.get('eligibility'),
+                published_after=pub_after,
+                q=spec.get('query'),
+                has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
+                source=spec.get('source'),
+                country=spec_country,
+                limit=int(spec.get('limit') or 50),
+                fresh=False,
+            )
+            spec_skills = (
+                await resolve_user_skills(spec.get('skills'), client, cfg)
+                if spec.get('skills')
+                else default_skills
+            )
         items = filter_by_eligibility(list(data.get('items') or []), spec.get('eligibility'))
         if spec.get('since'):
             with contextlib.suppress(ValueError):
@@ -824,11 +831,6 @@ async def run_digest(
                 items = filter_min_salary(items, parse_min_salary(str(spec['min_salary']), default_country=spec_country))
         if spec.get('exclude'):
             items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
-        spec_skills = (
-            await resolve_user_skills(spec.get('skills'), client, cfg)
-            if spec.get('skills')
-            else default_skills
-        )
         fits = None
         if spec_skills:
             paired = apply_fit_and_filter(
@@ -853,11 +855,15 @@ async def run_digest(
                     ready_new += 1
         if mark_seen:
             update_seen(s_name, fetched_ids)
-        search_reports.append({
+        return {
             'name': s_name,
             'new_count': new_count,
             'ready_new': ready_new if fits is not None else None,
-        })
+        }
+
+    search_reports = list(
+        await asyncio.gather(*(_evaluate_search(s_name, spec) for s_name, spec in all_searches.items()))
+    )
 
     apps_summary: dict[str, Any] | None = None
     stale_apps: list[dict[str, Any]] = []

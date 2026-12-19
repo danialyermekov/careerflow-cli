@@ -19,6 +19,12 @@ import httpx
 
 from careerflow_cli import __version__
 from careerflow_cli.config import normalize_country
+from careerflow_cli.http_cache import (
+    DEFAULT_DISK_CACHE_TTL,
+    DiskCache,
+    disk_cache_disabled,
+    is_public_cacheable_path,
+)
 
 DEFAULT_API_URL = 'https://careerflow.live'
 DEFAULT_CACHE_TTL = 300.0
@@ -257,6 +263,9 @@ class CareerFlowClient:
         retry_delay: float = 1.5,
         transport: httpx.AsyncBaseTransport | None = None,
         on_busy: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
+        use_disk_cache: bool = False,
+        disk_cache: DiskCache | None = None,
+        disk_cache_ttl: float = DEFAULT_DISK_CACHE_TTL,
     ) -> None:
         resolved = (base_url or os.environ.get('CAREERFLOW_API_URL') or DEFAULT_API_URL).rstrip('/')
         self.base_url = resolved
@@ -267,6 +276,12 @@ class CareerFlowClient:
         self._guest_token = secrets.token_hex(32)
         self._token: str | None = token.strip() if token and token.strip() else None
         self._cache: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, Any]] = {}
+        if disk_cache is not None:
+            self._disk_cache: DiskCache | None = disk_cache
+        elif use_disk_cache and transport is None and not disk_cache_disabled():
+            self._disk_cache = DiskCache(ttl=disk_cache_ttl)
+        else:
+            self._disk_cache = None
         headers = {
             'User-Agent': f'careerflow-cli/{__version__}',
             'Accept': 'application/json',
@@ -400,9 +415,17 @@ class CareerFlowClient:
             expires_at, cached = self._cache[key]
             if expires_at > now:
                 return cached
+        can_disk = self._disk_cache is not None and is_public_cacheable_path(path)
+        if not fresh and can_disk and self._disk_cache is not None:
+            hit, disk_data = self._disk_cache.get(self.base_url, 'GET', path, clean)
+            if hit:
+                self._cache[key] = (now + self.cache_ttl, disk_data)
+                return disk_data
         response = await self._request('GET', path, params=clean)
         data = self._parse_json(response, path)
         self._cache[key] = (now + self.cache_ttl, data)
+        if can_disk and self._disk_cache is not None:
+            self._disk_cache.set(self.base_url, 'GET', path, clean, data)
         return data
 
     # --- Public market endpoints ---
