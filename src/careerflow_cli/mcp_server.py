@@ -50,6 +50,7 @@ from careerflow_cli.mcp_extras import (
     tool_role_brief,
     tool_saved_searches,
 )
+from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import (
     ProfessionNotFoundError,
     normalize_place,
@@ -144,6 +145,25 @@ def _aggregate_sources(items: list[dict[str, Any]], *, country: str | None = Non
         label = source_name(src, url=item.get('url'), country=item.get('location_country') or country) or src
         counts[label] += 1
     return dict(counts.most_common())
+
+
+def _format_server_sources(raw: dict[str, Any], *, country: str | None = None) -> dict[str, int]:
+    return {
+        source_name(str(k), country=country): int(v)
+        for k, v in raw.items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and int(v) > 0
+    }
+
+
+def _extract_server_aggregates(data: dict[str, Any], *, country: str | None = None) -> dict[str, Any]:
+    agg: dict[str, Any] = {}
+    raw_sources = data.get('sources')
+    if isinstance(raw_sources, dict):
+        agg['sources'] = _format_server_sources(raw_sources, country=country)
+    raw_with_salary = data.get('with_salary')
+    if isinstance(raw_with_salary, int) and not isinstance(raw_with_salary, bool):
+        agg['with_salary'] = int(raw_with_salary)
+    return agg
 
 
 async def tool_market_overview(
@@ -315,22 +335,28 @@ async def tool_search_vacancies(
     if mark_seen and items:
         marked_seen, _ = store_mark_seen(items, bucket=resolved_bucket, path=seen_path)
 
-    with_salary = sum(1 for i in items if i.get('salary_min') or i.get('salary_max'))
-    aggregates: dict[str, Any] = {
+    page_with_salary = sum(1 for i in items if i.get('salary_min') or i.get('salary_max'))
+    page_aggregates: dict[str, Any] = {
         'sources': _aggregate_sources(items, country=resolved_country),
-        'with_salary': with_salary,
+        'with_salary': page_with_salary,
+    }
+    aggregates = _extract_server_aggregates(data, country=resolved_country)
+    filters: dict[str, Any] = {
         'seen_skipped': seen_skipped,
         'seen_bucket': resolved_bucket,
     }
     if hide_applied:
-        aggregates['applied_skipped'] = applied_skipped
+        filters['applied_skipped'] = applied_skipped
     if mark_seen:
-        aggregates['marked_seen'] = marked_seen
+        filters['marked_seen'] = marked_seen
     return {
+        'updated': data.get('updated'),
         'country': resolved_country.upper(),
         'total': int(data.get('total') or len(items)),
         'returned': len(items),
         'aggregates': aggregates,
+        'page_aggregates': page_aggregates,
+        'filters': filters,
         'items': [_compact_vacancy(item, applied_map=applied_map) for item in items],
     }
 
@@ -413,12 +439,14 @@ async def tool_salary_stats(
         for g in (data.get('groups') or [])
     ]
     return {
+        'updated': data.get('updated'),
         'country': resolved_country.upper(),
         'profession': resolved_prof,
         'place': resolved_place,
         'level': resolved_level,
         'total_open': int(data.get('open') or data.get('total') or 0),
         'with_salary': int(data.get('with_salary') or 0),
+        'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'groups': groups,
     }
 
@@ -511,6 +539,7 @@ async def tool_compare_professions(
         'country': resolved_country.upper(),
         'place': resolved_place,
         'level': resolved_level,
+        'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'professions': rows,
     }
 
@@ -600,7 +629,10 @@ async def tool_match_skills_to_vacancies(
     )
     items = list(data.get('items') or [])[:clamped_limit]
     counts = dict(data.get('counts') or {})
-    ready_count = int(counts.get('exact') or 0) + int(counts.get('one') or 0)
+    missing_0 = int(counts.get('exact') or 0)
+    missing_1 = int(counts.get('one') or 0)
+    missing_2_3 = int(counts.get('almost') or 0)
+    ready_count = missing_0 + missing_1
     total_open = int(counts.get('all') or data.get('total') or len(items))
     matched_count = int(data.get('total') if data.get('total') is not None else len(items))
 
@@ -629,32 +661,41 @@ async def tool_match_skills_to_vacancies(
         if str(row.get('skill') or '').strip()
     ]
 
-    aggregates: dict[str, Any] = {
+    page_with_salary = sum(1 for i in items if i.get('salary_min') or i.get('salary_max'))
+    page_aggregates: dict[str, Any] = {
         'sources': _aggregate_sources(items, country=resolved_country),
+        'with_salary': page_with_salary,
+    }
+    aggregates: dict[str, Any] = {
         'top_missing_skills': top_missing_out,
+        **_extract_server_aggregates(data, country=resolved_country),
+    }
+    filters: dict[str, Any] = {
         'seen_skipped': seen_skipped,
         'seen_bucket': resolved_bucket,
     }
     if hide_applied:
-        aggregates['applied_skipped'] = applied_skipped
+        filters['applied_skipped'] = applied_skipped
     if mark_seen:
-        aggregates['marked_seen'] = marked_seen
+        filters['marked_seen'] = marked_seen
 
     return {
+        'updated': data.get('updated'),
         'country': resolved_country.upper(),
         'skills': clean_skills,
         'counts': {
             'all': int(counts.get('all') or 0),
-            'exact': int(counts.get('exact') or 0),
-            'one': int(counts.get('one') or 0),
-            'almost': int(counts.get('almost') or 0),
-            'matched': int(counts.get('matched') or 0),
+            'missing_0': missing_0,
+            'missing_1': missing_1,
+            'missing_2_3': missing_2_3,
         },
-        'scanned': int(counts.get('all') or data.get('fetched') or len(items)),
         'total_open': total_open,
         'ready_count': ready_count,
         'matched_count': matched_count,
+        'missing_max': missing_max,
         'aggregates': aggregates,
+        'page_aggregates': page_aggregates,
+        'filters': filters,
         'items': out_items,
     }
 
@@ -932,6 +973,7 @@ def create_mcp_server(
             'Search IT vacancies (updated daily; KZ default, RU optional). Filters: profession (single or '
             'comma-separated aliases), city, work_format (office|hybrid|remote), eligibility '
             '(kz|kz_listed|ru|ru_listed|worldwide), level, query, salary_only, place, source, limit (1-50). '
+            'aggregates.with_salary includes hourly postings (salary_stats excludes hourly). '
             'exclude_seen=True skips seen_bucket; hide_applied=True needs login. No descriptions.'
         ),
         **_tool_opts,
@@ -996,6 +1038,7 @@ def create_mcp_server(
         name='salary_stats',
         description=(
             'Monthly salary percentiles (p25, median, p75, n) by currency (KZT/RUB/USD/EUR), updated daily. '
+            'with_salary counts month/annual postings only (excludes hourly). '
             'Pass profession/alias plus optional country (KZ|RU), place, level.'
         ),
         **_tool_opts,
@@ -1032,7 +1075,9 @@ def create_mcp_server(
         name='match_skills_to_vacancies',
         description=(
             'Match candidate skills against daily-updated vacancies (KZ default, RU optional). Returns '
-            'readiness counts, top missing skills, and top matches. Filters: profession (single or comma-separated), '
+            'counts (all, missing_0, missing_1, missing_2_3), ready_count (missing_0+missing_1), '
+            'matched_count (passing missing_max), top_missing_skills, and top matches (with_salary includes '
+            'hourly postings; salary_stats excludes hourly). Filters: profession (single or comma-separated), '
             'place, city, work_format, eligibility, level, missing_max (default 1; null=all), limit (1-25), '
             'exclude_seen (default True), mark_seen, seen_bucket, hide_applied.'
         ),

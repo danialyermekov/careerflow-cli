@@ -93,6 +93,7 @@ async def test_tool_get_cities_breakdown_uses_server_city_counts_and_labels_samp
             'work_format': 'hybrid',
             'salary_min': 900000,
             'salary_currency': 'KZT',
+            'salary_period': 'month',
             'skills': ['python', 'sql'],
         },
         {
@@ -142,7 +143,9 @@ async def test_tool_get_cities_breakdown_uses_server_city_counts_and_labels_samp
     assert almaty['count_source'] == 'server'
     assert almaty['sampled_open'] == 2
     assert almaty['sample_formats'] == {'office': 1, 'hybrid': 1, 'remote': 0}
-    assert almaty['sample_salaries'][0]['currency'] == 'KZT'
+    assert almaty['sample_with_salary'] == 1
+    assert almaty['sample_hourly'] == 0
+    assert 'sample_salaries' not in almaty  # n=1 < MIN_SALARY_SAMPLE (5)
     assert 'Python' in almaty['sample_top_skills']
 
     # Server cities with 0 items in sample (astana=310, shymkent=40) still appear with server counts!
