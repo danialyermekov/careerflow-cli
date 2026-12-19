@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow scan <resume.pdf|docx|md|txt>`: extract skills locally from a resume file without uploading any text, show top matching roles, market readiness, salary medians, skill gaps, and top matching vacancies (`--save`, `--md`, `--json`).
+
 ## [0.5.2] - 2026-12-19
 
 **MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.
