@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 
@@ -17,10 +18,13 @@ def _check_imported_modules(code: str) -> dict[str, bool]:
         '    "rich": "rich" in sys.modules,\n'
         '}))\n'
     )
+    env = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}
     res = subprocess.run(
         [sys.executable, '-c', script],
         capture_output=True,
         text=True,
+        encoding='utf-8',
+        env=env,
         check=True,
     )
     # Grab the last JSON line (after any command output)
