@@ -137,7 +137,8 @@ async def test_tool_market_overview() -> None:
     async with client:
         data = await tool_market_overview(client)
     assert data['open'] == 300
-    assert data['kz'] == 120
+    assert data['in_country'] == 120
+    assert 'kz' not in data
     assert data['remote'] == 180
     assert data['new_7d'] == 37
     assert data['sources']['hh.kz'] == 110
@@ -167,8 +168,9 @@ async def test_tool_search_vacancies_returns_hh_fields_without_descriptions() ->
     assert req.url.params['has_salary'] == 'true'
 
     assert res['total'] == 2
-    assert res['aggregates']['with_salary'] == 2
-    assert res['aggregates']['sources'] == {'hh.kz': 1, 'freehire.me': 1}
+    assert res['aggregates'] == {}
+    assert res['page_aggregates']['with_salary'] == 2
+    assert res['page_aggregates']['sources'] == {'hh.kz': 1, 'freehire.me': 1}
 
     hh_item, fh_item = res['items']
     # hh rows carry the same extracted fields as other sources, never the description
@@ -298,7 +300,8 @@ async def test_mcp_salary_period_and_multi_profession_queries() -> None:
     assert him['salary_period'] == 'hourly'
     assert hh['salary']
     assert hh['salary_period'] == 'month'
-    assert match_res['scanned'] == 2
+    assert match_res['total_open'] == 2
+    assert 'scanned' not in match_res
     assert sal_res['total_open'] == 85
 
 
@@ -306,8 +309,10 @@ async def test_tool_match_skills_to_vacancies_returns_fit_for_hh() -> None:
     client, _ = _make_mock_client()
     async with client:
         res = await tool_match_skills_to_vacancies(client, skills=['python', 'sql'], profession='da', missing_max=1)
-    assert res['scanned'] == 2
+    assert res['total_open'] == 2
+    assert 'scanned' not in res
     assert res['ready_count'] == 2
+    assert res['missing_max'] == 1
     assert res['aggregates']['top_missing_skills'] == [{'skill': 'Power BI', 'count': 1, 'only_missing': 1}]
 
     hh_out = next(i for i in res['items'] if i['source'] == 'hh')

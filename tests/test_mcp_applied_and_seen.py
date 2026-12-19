@@ -154,8 +154,8 @@ async def test_mcp_seen_toggle_and_buckets_in_search_and_match(tmp_path: Path) -
 
         # Next search in "ml" skips v1 by default (exclude_seen=True)
         res_filtered = await tool_search_vacancies(client, seen_bucket='ml', seen_path=store)
-        assert res_filtered['aggregates']['seen_skipped'] == 1
-        assert res_filtered['aggregates']['seen_bucket'] == 'ml'
+        assert res_filtered['filters']['seen_skipped'] == 1
+        assert res_filtered['filters']['seen_bucket'] == 'ml'
         assert [i['url'] for i in res_filtered['items']] == [
             'https://freehire.me/jobs/2002',
             'https://himalayas.app/jobs/3003',
@@ -163,12 +163,12 @@ async def test_mcp_seen_toggle_and_buckets_in_search_and_match(tmp_path: Path) -
 
         # Turning exclude_seen=False returns everything including v1
         res_all = await tool_search_vacancies(client, exclude_seen=False, seen_bucket='ml', seen_path=store)
-        assert res_all['aggregates']['seen_skipped'] == 0
+        assert res_all['filters']['seen_skipped'] == 0
         assert len(res_all['items']) == 3
 
         # Different bucket ("other") does not hide v1
         res_other = await tool_search_vacancies(client, seen_bucket='other', seen_path=store)
-        assert res_other['aggregates']['seen_skipped'] == 0
+        assert res_other['filters']['seen_skipped'] == 0
         assert len(res_other['items']) == 3
 
         # match_skills_to_vacancies respects exclude_seen and supports mark_seen=True
@@ -180,13 +180,13 @@ async def test_mcp_seen_toggle_and_buckets_in_search_and_match(tmp_path: Path) -
             mark_seen=True,
             seen_path=store,
         )
-        assert matched['aggregates']['seen_skipped'] == 1
-        assert matched['aggregates']['marked_seen'] == 2
+        assert matched['filters']['seen_skipped'] == 1
+        assert matched['filters']['marked_seen'] == 2
 
         # All 3 are now seen in "ml"
         res_empty = await tool_search_vacancies(client, seen_bucket='ml', seen_path=store)
         assert res_empty['returned'] == 0
-        assert res_empty['aggregates']['seen_skipped'] == 3
+        assert res_empty['filters']['seen_skipped'] == 3
 
         # Clear bucket "ml" restores results
         cleared = await tool_manage_seen(action='clear', bucket='ml', seen_path=store)
@@ -291,7 +291,7 @@ async def test_mcp_track_and_list_applications_with_auth_and_hide_applied(tmp_pa
             seen_bucket='ml',
             seen_path=store,
         )
-        assert hidden['aggregates']['applied_skipped'] == 1
+        assert hidden['filters']['applied_skipped'] == 1
         assert all(i['url'] != 'https://hh.kz/vacancy/1001' for i in hidden['items'])
 
         # Updating status via URL updates the existing application

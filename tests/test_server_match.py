@@ -101,7 +101,9 @@ async def test_mcp_match_uses_server_counts_top_missing_and_hh_fit(tmp_path: Pat
     assert res['total_open'] == 1837
     assert res['ready_count'] == 52
     assert res['matched_count'] == 52
-    assert res['counts'] == {'all': 1837, 'exact': 5, 'one': 47, 'almost': 419, 'matched': 471}
+    assert res['counts'] == {'all': 1837, 'missing_0': 5, 'missing_1': 47, 'missing_2_3': 419}
+    assert res['missing_max'] == 1
+    assert 'scanned' not in res
     assert res['aggregates']['top_missing_skills'] == [
         {'skill': 'Linux', 'count': 59, 'only_missing': 3},
         {'skill': 'Kubernetes', 'count': 42, 'only_missing': 6},
@@ -160,7 +162,7 @@ async def test_mcp_match_multi_profession_sums_counts_and_top_missing(tmp_path: 
         )
 
     assert set(profs_requested) == {'Data Scientist', 'Machine Learning Engineer'}
-    assert res['counts'] == {'all': 130, 'exact': 3, 'one': 17, 'almost': 35, 'matched': 55}
+    assert res['counts'] == {'all': 130, 'missing_0': 3, 'missing_1': 17, 'missing_2_3': 35}
     assert res['ready_count'] == 20
     assert res['matched_count'] == 20
     assert res['total_open'] == 130
@@ -241,7 +243,7 @@ async def test_mcp_match_paginates_via_offset_when_seen_or_applied_consume_page(
         )
 
     assert offsets_seen == [0, 50]
-    assert res['aggregates']['seen_skipped'] == 50
+    assert res['filters']['seen_skipped'] == 50
     assert [i['title'] for i in res['items']] == ['Engineer #51', 'Engineer #52', 'Engineer #53']
 
 
