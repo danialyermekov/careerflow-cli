@@ -195,3 +195,123 @@ def test_report_json_and_filtered_hides_unfiltered_juniors(
     assert data['juniors'] is None
     assert data['salaries']['min_sample_per_currency'] == 5
     assert data['top_cities_note'].startswith('Employer city')
+
+
+def test_report_single_role_header_no_double_parens_and_hides_zero_change_col(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setattr('careerflow_cli.main.get_token', lambda _url=None: None)
+
+    # Single role MD header must not wrap `Kazakhstan (KZ)` in extra parens.
+    client_role = CareerFlowClient(transport=httpx.MockTransport(_mock_handler), retries=0)
+    assert main_mod.main(['report', 'ds', '--country', 'kz', '--md'], client=client_role) == 0
+    role_md = capsys.readouterr().out
+    assert '((KZ))' not in role_md
+    assert '(Kazakhstan (KZ))' not in role_md
+    assert 'Data Scientist · IT Market Report · Kazakhstan (KZ)' in role_md
+
+    # When every profession has change == 0, omit the Change column in MD and HTML.
+    def zero_change_handler(request: httpx.Request) -> httpx.Response:
+        resp = _mock_handler(request)
+        if request.url.path == '/market/history' and not request.url.params.get('profession'):
+            body = resp.json()
+            for row in body.get('professions') or []:
+                row['change'] = 0
+            return httpx.Response(200, json=body)
+        return resp
+
+    c_md = CareerFlowClient(transport=httpx.MockTransport(zero_change_handler), retries=0)
+    assert main_mod.main(['report', '--country', 'kz', '--md'], client=c_md) == 0
+    md_zero = capsys.readouterr().out
+    assert '| Profession | Open |' in md_zero
+    assert '| Profession | Open | Change |' not in md_zero
+
+    c_html = CareerFlowClient(transport=httpx.MockTransport(zero_change_handler), retries=0)
+    assert main_mod.main(['report', '--country', 'kz', '--html'], client=c_html) == 0
+    html_zero = capsys.readouterr().out
+    assert '<th>Profession</th><th class="num">Open</th></tr>' in html_zero
+    assert '<th>Change</th>' not in html_zero
+
+
+def test_report_multi_profession_markdown_html_and_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setattr('careerflow_cli.main.get_token', lambda _url=None: None)
+
+    def multi_handler(request: httpx.Request) -> httpx.Response:
+        prof = request.url.params.get('profession')
+        if request.url.path == '/market/history' and prof == 'Machine Learning Engineer':
+            return httpx.Response(
+                200,
+                json={
+                    'updated': '2026-12-19',
+                    'snapshot': {'open': 135, 'country': 30, 'remote': 105, 'sources': {'freehire': 53, 'hh': 30}},
+                    'series': [
+                        {'day': '2026-12-15', 'open': 120, 'new': 12},
+                        {'day': '2026-12-19', 'open': 135, 'new': 25},
+                    ],
+                    'skills': [{'skill': 'python', 'share': 0.62}, {'skill': 'llm', 'share': 0.50}],
+                },
+            )
+        if request.url.path == '/market/salaries' and prof == 'Machine Learning Engineer':
+            return httpx.Response(
+                200,
+                json={
+                    'updated': '2026-12-19',
+                    'profession': prof,
+                    'with_salary': 17,
+                    'groups': [{'currency': 'KZT', 'count': 8, 'p25': 537500, 'median': 700000, 'p75': 912500}],
+                },
+            )
+        if request.url.path == '/market/juniors':
+            return httpx.Response(
+                200,
+                json={
+                    'updated': '2026-12-19',
+                    'open': 2035,
+                    'junior': 117,
+                    'professions': [
+                        {'profession': 'Data Scientist', 'junior': 1, 'open': 28, 'share': 0.036},
+                        {'profession': 'Machine Learning Engineer', 'junior': 7, 'open': 135, 'share': 0.052},
+                    ],
+                },
+            )
+        return _mock_handler(request)
+
+    # 1. Markdown multi-role report
+    c_md = CareerFlowClient(transport=httpx.MockTransport(multi_handler), retries=0)
+    assert main_mod.main(['report', 'ds', 'ml', '--country', 'kz', '--md'], client=c_md) == 0
+    md = capsys.readouterr().out
+    assert 'Data Scientist' in md and 'Machine Learning Engineer' in md
+    assert '## Comparison' in md
+    assert '700 000 KZT' in md
+    assert 'LLM' in md
+    assert 'Employer city; may include remote jobs based abroad that accept this country.' in md
+
+    # 2. Self-contained HTML multi-role report with unique SVG gradient IDs
+    out_html = tmp_path / 'kz-ds-ml.html'
+    c_html = CareerFlowClient(transport=httpx.MockTransport(multi_handler), retries=0)
+    assert main_mod.main(['report', 'ds', 'ml', '--country', 'kz', '-o', str(out_html)], client=c_html) == 0
+    capsys.readouterr()
+    html_text = out_html.read_text(encoding='utf-8')
+    assert '<!DOCTYPE html>' in html_text
+    assert html_text.count('<svg') == 2
+    assert 'id="cfArea-0"' in html_text and 'id="cfArea-1"' in html_text
+    assert 'Data Scientist' in html_text and 'Machine Learning Engineer' in html_text
+    assert '<script' not in html_text.lower()
+
+    # 3. JSON multi-role report
+    c_json = CareerFlowClient(transport=httpx.MockTransport(multi_handler), retries=0)
+    assert main_mod.main(['report', 'ds', 'ml', '--country', 'kz', '--json'], client=c_json) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload['mode'] == 'multi'
+    assert payload['professions'] == ['Data Scientist', 'Machine Learning Engineer']
+    assert len(payload['reports']) == 2
+

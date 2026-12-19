@@ -251,7 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_market.add_argument('--json', action='store_true', dest='as_json')
 
     p_report = sub.add_parser('report', help='generate a shareable Markdown or self-contained HTML market report with SVG trend chart')
-    p_report.add_argument('profession', nargs='?', default=None, help='optional profession name or alias (e.g. ds, ml, "Data Analyst")')
+    p_report.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
     _add_country_arg(p_report)
     p_report.add_argument('--place', default=None, help='filter by place: country | remote')
     p_report.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
