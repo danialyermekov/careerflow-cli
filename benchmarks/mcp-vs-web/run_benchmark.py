@@ -1,17 +1,20 @@
-"""Deterministic A/B benchmark: Claude Code (WebSearch/WebFetch) vs Claude Code (CareerFlow MCP + Skill).
+"""Deterministic 3-arm benchmark: WebSearch/WebFetch vs CareerFlow MCP 0.5.0 vs New CareerFlow MCP.
 
-Runs isolated, counterbalanced headless `claude -p --output-format json` pairs using your Claude Code
+Runs isolated, counterbalanced headless `claude -p --output-format json` runs using your Claude Code
 OAuth subscription (explicitly strips `ANTHROPIC_API_KEY` so your API balance is never charged).
+Fetches live server ground truth from `POST /market/vacancies/match` at run time to verify reported
+matching-vacancy counts and top missing skills objectively.
 
 Usage:
-    uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py
-    uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --runs 3 --effort medium
     uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --dry-run
+    uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --runs 2 --effort medium
+    uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --arms web mcp_0_5_0 mcp_new
     uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --resume benchmarks/mcp-vs-web/results/<dir>
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -32,7 +35,15 @@ import httpx
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BENCH_DIR.parent.parent
 DEFAULT_OUT_ROOT = BENCH_DIR / 'results'
-API_WARMUP_URL = 'https://careerflow.live/market/history?days=7'
+API_BASE_URL = 'https://careerflow.live'
+API_WARMUP_URL = f'{API_BASE_URL}/market/history?days=7'
+
+ALL_ARMS: tuple[str, ...] = ('web', 'mcp_0_5_0', 'mcp_new')
+ARM_LABELS: dict[str, str] = {
+    'web': 'WebSearch + WebFetch',
+    'mcp_0_5_0': 'CareerFlow MCP 0.5.0',
+    'mcp_new': 'CareerFlow MCP (new)',
+}
 
 FORMAT_INSTRUCTION = (
     'Отвечай кратко и по делу: сначала компактная Markdown-таблица с прямыми ссылками (если запрашивались вакансии) '
@@ -41,27 +52,49 @@ FORMAT_INSTRUCTION = (
 
 
 @dataclass(frozen=True)
+class MatchGroundTruthSpec:
+    skills: tuple[str, ...]
+    professions: tuple[str, ...] = ()
+    country: str = 'KZ'
+    city: str | None = None
+    place: str | None = None
+    missing_max: int = 1
+
+
+@dataclass(frozen=True)
 class BenchPrompt:
     prompt_id: str
     title: str
+    country: str
     text: str
+    ground_truth: MatchGroundTruthSpec | None = None
 
 
 PROMPTS: tuple[BenchPrompt, ...] = (
     BenchPrompt(
         prompt_id='p1_astana_ds_ml_fit',
-        title='Astana DS/ML fit + gaps',
+        title='Astana DS/ML fit + gaps (KZ)',
+        country='KZ',
         text=(
             'Найди актуальные открытые вакансии Data Scientist и Machine Learning Engineer в Астане '
             'для кандидата с навыками: Python, SQL, scikit-learn, Docker. '
-            'Покажи до 10 лучших совпадений (предпочтительно где не хватает <= 2 навыков) с прямыми ссылками, '
+            'Укажи общее число подходящих вакансий (где не хватает <= 2 навыков), '
+            'покажи до 10 лучших совпадений с прямыми ссылками, '
             'укажи зарплату если есть, и назови топ-3 недостающих навыка по этим вакансиям. '
             + FORMAT_INSTRUCTION
+        ),
+        ground_truth=MatchGroundTruthSpec(
+            skills=('python', 'sql', 'scikit-learn', 'docker'),
+            professions=('Data Scientist', 'Machine Learning Engineer'),
+            country='KZ',
+            city='astana',
+            missing_max=2,
         ),
     ),
     BenchPrompt(
         prompt_id='p2_compare_da_ds_de',
         title='Compare DA vs DS vs DE (KZ)',
+        country='KZ',
         text=(
             'Сравни текущий рынок IT-вакансий Казахстана для Data Analyst, Data Scientist и Data Engineer: '
             'число открытых вакансий (КЗ и удалёнка), новые за последнюю неделю, доля джунов, '
@@ -72,9 +105,41 @@ PROMPTS: tuple[BenchPrompt, ...] = (
     BenchPrompt(
         prompt_id='p3_remote_backend_kz',
         title='Remote Backend open to KZ with salary',
+        country='KZ',
         text=(
             'Найди до 15 актуальных удалённых Backend-вакансий с указанной зарплатой, куда берут кандидатов '
             'из Казахстана (worldwide или Казахстан в списке стран). Дай прямые ссылки, компанию, зарплату и источник. '
+            + FORMAT_INSTRUCTION
+        ),
+    ),
+    BenchPrompt(
+        prompt_id='p4_moscow_ml_fit_ru',
+        title='Moscow ML/DS fit + gaps (RU)',
+        country='RU',
+        text=(
+            'Найди актуальные открытые вакансии Machine Learning Engineer и Data Scientist в Москве (рынок России) '
+            'для кандидата с навыками: Python, SQL, PyTorch, Docker, Git. '
+            'Укажи общее число подходящих вакансий по всему рынку Москвы (где не хватает <= 1 навыка), '
+            'покажи до 10 лучших совпадений с прямыми ссылками, зарплатой в рублях если есть, '
+            'и назови топ-3 недостающих навыка. '
+            + FORMAT_INSTRUCTION
+        ),
+        ground_truth=MatchGroundTruthSpec(
+            skills=('python', 'sql', 'pytorch', 'docker', 'git'),
+            professions=('Machine Learning Engineer', 'Data Scientist'),
+            country='RU',
+            city='moscow',
+            missing_max=1,
+        ),
+    ),
+    BenchPrompt(
+        prompt_id='p5_compare_be_ml_da_ru',
+        title='Compare Backend vs ML vs DA (RU)',
+        country='RU',
+        text=(
+            'Сравни текущий рынок IT-вакансий России для Backend Developer, Machine Learning Engineer и Data Analyst: '
+            'число открытых вакансий (в РФ и удалёнка), новые за последнюю неделю, доля джунов, '
+            'медианная месячная зарплата раздельно по валютам (RUB/USD) с размером выборки n и топ-5 навыков по каждой роли. '
             + FORMAT_INSTRUCTION
         ),
     ),
@@ -96,20 +161,36 @@ KNOWN_JOB_DOMAINS: dict[str, str] = {
     'wellfound.com': 'Wellfound',
     'weworkremotely.com': 'WWR',
     'remotive.com': 'Remotive',
+    'superjob.ru': 'SuperJob',
+    'avito.ru': 'Avito',
 }
 
 
-def load_skill_prompt() -> str:
-    """Load `skills/careerflow/SKILL.md` from the repository."""
-    local_path = REPO_ROOT / 'skills' / 'careerflow' / 'SKILL.md'
-    if local_path.is_file():
-        raw = local_path.read_text(encoding='utf-8')
-    else:
-        raw = (
-            'Use the connected `careerflow` MCP tools (`market_overview`, `search_vacancies`, `top_skills`, '
-            '`salary_stats`, `compare_professions`, `match_skills_to_vacancies`) for live Kazakhstan IT '
-            'job-market queries. Keep currencies separate, report sample sizes `n`, and include direct URLs.'
+def load_skill_prompt(*, git_ref: str | None = None) -> str:
+    """Load `skills/careerflow/SKILL.md` from the working tree or a historical git tag/ref."""
+    raw: str | None = None
+    if git_ref:
+        proc = subprocess.run(
+            ['git', 'show', f'{git_ref}:skills/careerflow/SKILL.md'],
+            cwd=REPO_ROOT,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            check=False,
         )
+        if proc.returncode == 0 and proc.stdout.strip():
+            raw = proc.stdout
+    if raw is None:
+        local_path = REPO_ROOT / 'skills' / 'careerflow' / 'SKILL.md'
+        if local_path.is_file():
+            raw = local_path.read_text(encoding='utf-8')
+        else:
+            raw = (
+                'Use the connected `careerflow` MCP tools for Kazakhstan and Russia IT job-market queries. '
+                'Keep currencies separate, report sample sizes `n`, and include direct URLs.'
+            )
     stripped = re.sub(r'^---\r?\n.*?\r?\n---\r?\n', '', raw, count=1, flags=re.DOTALL).strip()
     return (
         'You have the CareerFlow MCP server connected. Use ONLY the `careerflow` MCP tools to answer.\n\n'
@@ -124,6 +205,141 @@ def warmup_api() -> float:
         resp = client.get(API_WARMUP_URL)
         resp.raise_for_status()
     return time.perf_counter() - t0
+
+
+def fetch_ground_truth(
+    prompts: list[BenchPrompt],
+    *,
+    api_base: str = API_BASE_URL,
+    client: httpx.Client | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Fetch authoritative server counts and top_missing from POST /market/vacancies/match at run time."""
+    owned = client is None
+    http = client or httpx.Client(timeout=35.0)
+    results: dict[str, dict[str, Any]] = {}
+    try:
+        for prompt in prompts:
+            spec = prompt.ground_truth
+            if spec is None:
+                continue
+            profs: list[str | None] = list(spec.professions) if spec.professions else [None]
+            counts_sum = {'all': 0, 'exact': 0, 'one': 0, 'almost': 0, 'matched': 0}
+            missing_agg: dict[str, dict[str, Any]] = {}
+            total_matched = 0
+            for prof in profs:
+                payload: dict[str, Any] = {
+                    'skills': list(spec.skills),
+                    'missing_max': spec.missing_max,
+                    'sort': 'fit',
+                    'limit': 50,
+                    'offset': 0,
+                }
+                if prof:
+                    payload['profession'] = prof
+                if spec.city:
+                    payload['city'] = spec.city
+                if spec.place:
+                    payload['place'] = spec.place
+                if spec.country.upper() != 'KZ':
+                    payload['country'] = spec.country.upper()
+                resp = http.post(f'{api_base.rstrip("/")}/market/vacancies/match', json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+                total_matched += int(data.get('total') or 0)
+                c = data.get('counts') or {}
+                for k in counts_sum:
+                    counts_sum[k] += int(c.get(k) or 0)
+                for row in data.get('top_missing') or []:
+                    sk = str(row.get('skill') or '').strip()
+                    if not sk:
+                        continue
+                    key = sk.lower()
+                    entry = missing_agg.setdefault(key, {'skill': sk, 'count': 0, 'only_missing': 0})
+                    entry['count'] += int(row.get('count') or 0)
+                    entry['only_missing'] += int(row.get('only_missing') or 0)
+            ranked_missing = sorted(
+                missing_agg.values(),
+                key=lambda r: (-r['count'], -r['only_missing'], r['skill'].lower()),
+            )
+            results[prompt.prompt_id] = {
+                'fetched_at_utc': datetime.now(UTC).isoformat(),
+                'country': spec.country.upper(),
+                'missing_max': spec.missing_max,
+                'expected_matched_count': total_matched,
+                'expected_ready_count': counts_sum['exact'] + counts_sum['one'],
+                'counts': counts_sum,
+                'top_missing': ranked_missing[:5],
+            }
+    finally:
+        if owned:
+            http.close()
+    return results
+
+
+def _normalize_skill_token(raw: str) -> str:
+    return re.sub(r'[^a-z0-9а-яё+#]+', '', raw.lower())
+
+
+def evaluate_quality(result_text: str, truth: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Compare an answer's claimed match count and missing skills against live server ground truth."""
+    if not truth:
+        return None
+    text = result_text or ''
+    expected_count = int(truth.get('expected_matched_count') or 0)
+    expected_ready = int(truth.get('expected_ready_count') or 0)
+
+    # Extract integers appearing in the answer (ignore URLs and years like 2026)
+    text_no_urls = URL_RE.sub(' ', text)
+    raw_nums = [int(m) for m in re.findall(r'\b\d{1,5}\b', text_no_urls)]
+    candidate_nums = [n for n in raw_nums if n not in {2025, 2026, 2027}]
+
+    exact_count_hit = expected_count in candidate_nums
+    ready_count_hit = expected_ready in candidate_nums
+
+    # Best proximity to expected_count among numbers near matching/summary keywords
+    near_matches = re.findall(
+        r'(?:подходящ\w*|совпаден\w*|найден\w*|доступн\w*|всего|ready|matched|итого)[^\n]{0,35}?(\d{1,5})'
+        r'|(\d{1,5})[^\n]{0,35}?(?:подходящ\w*|совпаден\w*|ваканси\w*|ready|matched)',
+        text_no_urls,
+        flags=re.IGNORECASE,
+    )
+    context_nums = [int(a or b) for a, b in near_matches if (a or b)]
+    pool = context_nums or candidate_nums
+    closest_num: int | None = None
+    abs_err: int | None = None
+    if pool:
+        closest_num = min(pool, key=lambda n: abs(n - expected_count))
+        abs_err = abs(closest_num - expected_count)
+
+    top3_expected = [str(r['skill']) for r in (truth.get('top_missing') or [])[:3]]
+    top5_expected = [str(r['skill']) for r in (truth.get('top_missing') or [])[:5]]
+    text_low = text_no_urls.lower()
+    text_norm = _normalize_skill_token(text_no_urls)
+
+    def _skill_mentioned(skill_name: str) -> bool:
+        low = skill_name.lower()
+        if low in text_low:
+            return True
+        norm = _normalize_skill_token(skill_name)
+        return bool(norm) and norm in text_norm
+
+    hit_top3 = [s for s in top3_expected if _skill_mentioned(s)]
+    hit_top5 = [s for s in top5_expected if _skill_mentioned(s)]
+    recall_top3 = round(len(hit_top3) / len(top3_expected), 3) if top3_expected else None
+    recall_top5 = round(len(hit_top5) / len(top5_expected), 3) if top5_expected else None
+
+    return {
+        'expected_matched_count': expected_count,
+        'expected_ready_count': expected_ready,
+        'exact_count_mentioned': exact_count_hit,
+        'ready_count_mentioned': ready_count_hit,
+        'closest_claimed_count': closest_num,
+        'count_abs_error': abs_err,
+        'expected_top3_missing': top3_expected,
+        'matched_top3_missing': hit_top3,
+        'missing_top3_recall': recall_top3,
+        'missing_top5_recall': recall_top5,
+    }
 
 
 def extract_urls(text: str) -> list[str]:
@@ -180,6 +396,49 @@ def verify_urls(urls: list[str], *, limit: int = 20) -> dict[str, int]:
     return counts
 
 
+def build_mcp_server_configs(cfg_dir: Path) -> dict[str, Path]:
+    """Create ephemeral MCP config JSONs for `web`, `mcp_0_5_0`, and `mcp_new`."""
+    empty_cfg = cfg_dir / 'mcp_empty.json'
+    empty_cfg.write_text(json.dumps({'mcpServers': {}}, indent=2), encoding='utf-8')
+
+    uvx_bin = shutil.which('uvx') or 'uvx'
+    mcp_050_cfg = cfg_dir / 'mcp_0_5_0.json'
+    mcp_050_cfg.write_text(
+        json.dumps(
+            {
+                'mcpServers': {
+                    'careerflow': {
+                        'command': uvx_bin,
+                        'args': ['--from', 'careerflow-cli[mcp]==0.5.0', 'careerflow', 'mcp'],
+                        'env': {'CAREERFLOW_NO_UPDATE_CHECK': '1', 'PYTHONUTF8': '1'},
+                    }
+                }
+            },
+            indent=2,
+        ),
+        encoding='utf-8',
+    )
+
+    new_entry = 'careerflow_cli.cli' if importlib.util.find_spec('careerflow_cli.cli') else 'careerflow_cli.main'
+    mcp_new_cfg = cfg_dir / 'mcp_new.json'
+    mcp_new_cfg.write_text(
+        json.dumps(
+            {
+                'mcpServers': {
+                    'careerflow': {
+                        'command': sys.executable,
+                        'args': ['-m', new_entry, 'mcp'],
+                        'env': {'CAREERFLOW_NO_UPDATE_CHECK': '1', 'PYTHONUTF8': '1'},
+                    }
+                }
+            },
+            indent=2,
+        ),
+        encoding='utf-8',
+    )
+    return {'web': empty_cfg, 'mcp_0_5_0': mcp_050_cfg, 'mcp_new': mcp_new_cfg}
+
+
 def build_claude_command(
     *,
     claude_bin: str,
@@ -218,7 +477,7 @@ def build_claude_command(
             '--allowedTools',
             'WebSearch,WebFetch',
         ])
-    elif arm == 'mcp':
+    elif arm in {'mcp', 'mcp_0_5_0', 'mcp_new'}:
         cmd.extend([
             '--tools=',
             '--allowedTools',
@@ -250,8 +509,9 @@ def run_single(
     timeout_s: int,
     check_urls: bool,
     answers_dir: Path,
+    truth: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    """Execute one isolated run in a fresh empty temp dir. Returns (record, quota_hit)."""
+    """Execute one isolated run with stdin=/dev/null and an isolated config dir so `seen` never leaks."""
     cmd = build_claude_command(
         claude_bin=claude_bin,
         prompt_text=prompt.text,
@@ -268,6 +528,12 @@ def run_single(
 
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix='cf-bench-') as tmp_cwd:
+        # Isolate CareerFlow config/seen cache per run so repeat 1's seen list never hides vacancies in repeat 2.
+        isolated_cfg = Path(tmp_cwd) / '.cf_config'
+        isolated_cfg.mkdir(parents=True, exist_ok=True)
+        env['XDG_CONFIG_HOME'] = str(isolated_cfg)
+        if os.name == 'nt':
+            env['APPDATA'] = str(isolated_cfg)
         try:
             proc = subprocess.run(
                 cmd,
@@ -318,6 +584,7 @@ def run_single(
     urls = extract_urls(result_text)
     sources = classify_sources(urls)
     url_stats = verify_urls(urls) if check_urls else {'checked': 0, 'live': 0, 'bot_walled': 0, 'dead': 0}
+    quality = evaluate_quality(result_text, truth)
 
     in_tok = int(usage.get('input_tokens') or 0)
     cache_create = int(usage.get('cache_creation_input_tokens') or 0)
@@ -331,6 +598,7 @@ def run_single(
         'timestamp_utc': datetime.now(UTC).isoformat(),
         'prompt_id': prompt.prompt_id,
         'prompt_title': prompt.title,
+        'country': prompt.country,
         'arm': arm,
         'repeat': repeat,
         'requested_model': model,
@@ -353,7 +621,8 @@ def run_single(
         'urls_count': len(urls),
         'sources': sources,
         'url_check': url_stats,
-        'has_salary_figures': bool(re.search(r'(KZT|₸|USD|\$|EUR|€|\b[0-9]{3}\s?[0-9]{3}\b)', result_text)),
+        'quality': quality,
+        'has_salary_figures': bool(re.search(r'(KZT|₸|RUB|₽|руб|USD|\$|EUR|€|\b[0-9]{3}\s?[0-9]{3}\b)', result_text, flags=re.IGNORECASE)),
         'has_sample_size_n': bool(re.search(r'\bn\s*=\s*\d+', result_text, flags=re.IGNORECASE)),
         'answer_file': answer_file.name,
         'stderr_preview': (proc.stderr or '').strip()[:300],
@@ -365,77 +634,145 @@ def _med(values: list[float]) -> float:
     return float(statistics.median(values)) if values else 0.0
 
 
-def _fmt_ratio(a: float, b: float) -> str:
-    if a <= 0 or b <= 0:
-        return '—'
-    return f'{a / b:.1f}x'
+def _delta_tag(old_val: float, new_val: float, *, lower_is_better: bool) -> str:
+    if old_val == 0 and new_val == 0:
+        return 'SAME (0)'
+    if old_val == 0:
+        verdict = 'REGRESSED' if lower_is_better else 'IMPROVED'
+        return f'{verdict} ({old_val:.2f} -> {new_val:.2f})'
+    pct = ((new_val - old_val) / abs(old_val)) * 100.0
+    if abs(pct) < 1.0:
+        return f'SAME ({pct:+.1f}%)'
+    improved = (new_val < old_val) if lower_is_better else (new_val > old_val)
+    tag = 'IMPROVED' if improved else 'REGRESSED'
+    return f'{tag} ({pct:+.1f}%)'
 
 
-def generate_report(records: list[dict[str, Any]], *, out_dir: Path, kzt_rate: float) -> str:
+def generate_report(
+    records: list[dict[str, Any]],
+    *,
+    out_dir: Path,
+    kzt_rate: float,
+    ground_truth: dict[str, dict[str, Any]] | None = None,
+) -> str:
     ok = [r for r in records if not r.get('is_error')]
-    web_ok = [r for r in ok if r['arm'] == 'web']
-    mcp_ok = [r for r in ok if r['arm'] == 'mcp']
+    present_arms = [a for a in ALL_ARMS if any(r['arm'] == a for r in records)] or ['web', 'mcp_0_5_0', 'mcp_new']
+    by_arm = {arm: [r for r in ok if r['arm'] == arm] for arm in present_arms}
 
     models = sorted({m for r in ok for m in (r.get('resolved_models') or [])})
     efforts = sorted({str(r.get('effort', '')) for r in ok if r.get('effort')})
+    arm_counts = ', '.join(f'{arm}: {len(by_arm[arm])}' for arm in present_arms)
 
     lines: list[str] = [
-        '# CareerFlow MCP + Skill vs Standard Web Search Benchmark',
+        '# CareerFlow MCP Benchmark: Web vs MCP 0.5.0 vs New MCP',
         '',
         f'- **Generated (UTC):** {datetime.now(UTC).strftime("%Y-%m-%d %H:%M")}',
         f'- **Model(s):** {", ".join(models) or "unknown"}',
         f'- **Effort:** {", ".join(efforts) or "unknown"}',
-        f'- **Completed runs:** {len(ok)} ok / {len(records)} total (Web: {len(web_ok)}, MCP: {len(mcp_ok)})',
+        f'- **Completed runs:** {len(ok)} ok / {len(records)} total ({arm_counts})',
         f'- **Exchange rate for KZT display:** 1 USD = {kzt_rate:.0f} KZT',
         '',
         '## Overall medians (all prompts combined)',
         '',
-        '| Metric | WebSearch + WebFetch | CareerFlow MCP + Skill | Diff |',
-        '| --- | ---: | ---: | ---: |',
+        '| Metric | ' + ' | '.join(ARM_LABELS.get(a, a) for a in present_arms) + ' |',
+        '| --- | ' + ' | '.join('---:' for _ in present_arms) + ' |',
     ]
 
-    def _row(label: str, web_vals: list[float], mcp_vals: list[float], fmt: str, ratio_dir: str = 'lower_better') -> str:
-        wm, mm = _med(web_vals), _med(mcp_vals)
-        w_str = fmt.format(wm) if web_vals else '—'
-        m_str = fmt.format(mm) if mcp_vals else '—'
-        if ratio_dir == 'lower_better':
-            diff = f'{_fmt_ratio(wm, mm)} faster/cheaper' if (wm > 0 and mm > 0) else '—'
-        elif ratio_dir == 'higher_better':
-            diff = f'{_fmt_ratio(mm, wm)} more' if (wm > 0 and mm > 0) else '—'
-        else:
-            diff = '—'
-        return f'| {label} | {w_str} | {m_str} | {diff} |'
+    def _overall_row(label: str, extractor: Any, fmt: str) -> str:
+        cells: list[str] = []
+        for arm in present_arms:
+            vals = [float(extractor(r)) for r in by_arm[arm] if extractor(r) is not None]
+            cells.append(fmt.format(_med(vals)) if vals else '—')
+        return f'| {label} | ' + ' | '.join(cells) + ' |'
 
     lines.extend([
-        _row('Wall time (s)', [r['wall_seconds'] for r in web_ok], [r['wall_seconds'] for r in mcp_ok], '{:.1f}s'),
-        _row('Agent turns', [r['num_turns'] for r in web_ok], [r['num_turns'] for r in mcp_ok], '{:.1f}'),
-        _row('Total tokens (incl. cache)', [r['total_tokens'] for r in web_ok], [r['total_tokens'] for r in mcp_ok], '{:,.0f}'),
-        _row('Output tokens', [r['output_tokens'] for r in web_ok], [r['output_tokens'] for r in mcp_ok], '{:,.0f}'),
-        _row('API-equivalent cost (USD)', [r['total_cost_usd'] for r in web_ok], [r['total_cost_usd'] for r in mcp_ok], '${:.4f}'),
-        _row(
-            'API-equivalent cost (KZT)',
-            [r['total_cost_usd'] * kzt_rate for r in web_ok],
-            [r['total_cost_usd'] * kzt_rate for r in mcp_ok],
-            '{:.0f} ₸',
+        _overall_row('Wall time (s)', lambda r: r['wall_seconds'], '{:.1f}s'),
+        _overall_row('Agent turns', lambda r: r['num_turns'], '{:.1f}'),
+        _overall_row('Total tokens (incl. cache)', lambda r: r['total_tokens'], '{:,.0f}'),
+        _overall_row('Output tokens', lambda r: r['output_tokens'], '{:,.0f}'),
+        _overall_row('API-equivalent cost (USD)', lambda r: r['total_cost_usd'], '${:.4f}'),
+        _overall_row('API-equivalent cost (KZT)', lambda r: r['total_cost_usd'] * kzt_rate, '{:.0f} ₸'),
+        _overall_row('Unique URLs returned', lambda r: r['urls_count'], '{:.1f}'),
+        _overall_row('Unique job boards', lambda r: len(r['sources']), '{:.1f}'),
+        _overall_row(
+            'Ground-truth count abs error',
+            lambda r: (r.get('quality') or {}).get('count_abs_error'),
+            '{:.1f}',
         ),
-        _row('Unique URLs returned', [r['urls_count'] for r in web_ok], [r['urls_count'] for r in mcp_ok], '{:.1f}', 'higher_better'),
-        _row('Unique job boards', [len(r['sources']) for r in web_ok], [len(r['sources']) for r in mcp_ok], '{:.1f}', 'higher_better'),
+        _overall_row(
+            'Top-3 missing skills recall',
+            lambda r: ((r.get('quality') or {}).get('missing_top3_recall') * 100.0)
+            if (r.get('quality') or {}).get('missing_top3_recall') is not None
+            else None,
+            '{:.0f}%',
+        ),
+    ])
+
+    # Explicit honest comparison of mcp_new vs mcp_0_5_0 (including regressions!)
+    if by_arm.get('mcp_0_5_0') and by_arm.get('mcp_new'):
+        old_runs = by_arm['mcp_0_5_0']
+        new_runs = by_arm['mcp_new']
+        lines.extend([
+            '',
+            '## New MCP vs MCP 0.5.0 (improvements & regressions)',
+            '',
+            '| Metric | MCP 0.5.0 | New MCP | Verdict |',
+            '| --- | ---: | ---: | --- |',
+        ])
+        comparisons: list[tuple[str, Any, str, bool]] = [
+            ('Wall time (s)', lambda r: r['wall_seconds'], '{:.1f}s', True),
+            ('Agent turns', lambda r: r['num_turns'], '{:.1f}', True),
+            ('Total tokens (incl. cache)', lambda r: r['total_tokens'], '{:,.0f}', True),
+            ('Output tokens', lambda r: r['output_tokens'], '{:,.0f}', True),
+            ('API-equivalent cost (USD)', lambda r: r['total_cost_usd'], '${:.4f}', True),
+            ('Unique URLs returned', lambda r: r['urls_count'], '{:.1f}', False),
+            ('Ground-truth count abs error', lambda r: (r.get('quality') or {}).get('count_abs_error'), '{:.1f}', True),
+            (
+                'Top-3 missing skills recall (%)',
+                lambda r: ((r.get('quality') or {}).get('missing_top3_recall') * 100.0)
+                if (r.get('quality') or {}).get('missing_top3_recall') is not None
+                else None,
+                '{:.0f}%',
+                False,
+            ),
+        ]
+        for label, ext, fmt, lower_better in comparisons:
+            ov = [float(ext(r)) for r in old_runs if ext(r) is not None]
+            nv = [float(ext(r)) for r in new_runs if ext(r) is not None]
+            if not ov or not nv:
+                continue
+            om, nm = _med(ov), _med(nv)
+            lines.append(f'| {label} | {fmt.format(om)} | {fmt.format(nm)} | {_delta_tag(om, nm, lower_is_better=lower_better)} |')
+
+    lines.extend([
         '',
         '## Per-prompt breakdown (medians)',
         '',
-        '| Prompt | Arm | Runs | Time (s) | Turns | Total tokens | Cost (USD) | URLs | Live / Bot-wall / Dead | Sources |',
-        '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
+        '| Prompt | Arm | Runs | Time (s) | Turns | Total tokens | Cost (USD) | URLs | Quality (count err / top-3 gaps) | Sources |',
+        '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |',
     ])
 
     for prompt in PROMPTS:
-        for arm in ('web', 'mcp'):
+        for arm in present_arms:
             sub = [r for r in ok if r['prompt_id'] == prompt.prompt_id and r['arm'] == arm]
             if not sub:
                 continue
             src_union = sorted({s for r in sub for s in r.get('sources', [])})
-            live = round(_med([r['url_check']['live'] for r in sub]))
-            walled = round(_med([r['url_check']['bot_walled'] for r in sub]))
-            dead = round(_med([r['url_check']['dead'] for r in sub]))
+            q_errs = [
+                float(r['quality']['count_abs_error'])
+                for r in sub
+                if isinstance(r.get('quality'), dict) and r['quality'].get('count_abs_error') is not None
+            ]
+            q_recalls = [
+                float(r['quality']['missing_top3_recall']) * 100.0
+                for r in sub
+                if isinstance(r.get('quality'), dict) and r['quality'].get('missing_top3_recall') is not None
+            ]
+            q_cell = '—'
+            if q_errs or q_recalls:
+                err_s = f'err={_med(q_errs):.0f}' if q_errs else 'err=n/a'
+                rec_s = f'gaps={_med(q_recalls):.0f}%' if q_recalls else 'gaps=n/a'
+                q_cell = f'{err_s} / {rec_s}'
             lines.append(
                 f"| {prompt.title} | `{arm}` | {len(sub)} "
                 f"| {_med([r['wall_seconds'] for r in sub]):.1f}s "
@@ -443,8 +780,20 @@ def generate_report(records: list[dict[str, Any]], *, out_dir: Path, kzt_rate: f
                 f"| {_med([r['total_tokens'] for r in sub]):,.0f} "
                 f"| ${_med([r['total_cost_usd'] for r in sub]):.4f} "
                 f"| {_med([r['urls_count'] for r in sub]):.1f} "
-                f"| {live} / {walled} / {dead} "
+                f"| {q_cell} "
                 f"| {', '.join(src_union) or '—'} |"
+            )
+
+    if ground_truth:
+        lines.extend(['', '## Server ground truth snapshot (POST /market/vacancies/match)', ''])
+        for pid, gt in ground_truth.items():
+            gaps_str = ', '.join(
+                f"{r['skill']} ({r['count']}, only={r['only_missing']})" for r in (gt.get('top_missing') or [])[:5]
+            ) or '—'
+            lines.append(
+                f"- `{pid}` ({gt['country']}, `missing_max={gt['missing_max']}`): "
+                f"matched={gt['expected_matched_count']}, ready(<=1)={gt['expected_ready_count']}, "
+                f"counts={gt['counts']}, top_missing: {gaps_str}"
             )
 
     errors = [r for r in records if r.get('is_error')]
@@ -460,14 +809,37 @@ def generate_report(records: list[dict[str, Any]], *, out_dir: Path, kzt_rate: f
     report_text = '\n'.join(lines) + '\n'
     (out_dir / 'report.md').write_text(report_text, encoding='utf-8')
     (out_dir / 'summary.json').write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding='utf-8')
+    if ground_truth is not None:
+        (out_dir / 'ground_truth.json').write_text(json.dumps(ground_truth, ensure_ascii=False, indent=2), encoding='utf-8')
     return report_text
 
 
+def build_schedule(
+    prompts: list[BenchPrompt],
+    arms: list[str],
+    runs: int,
+    done_keys: set[tuple[str, str, int]],
+) -> list[tuple[BenchPrompt, str, int]]:
+    """Counterbalance arm order across repeats using cyclic rotation (Latin-square style)."""
+    schedule: list[tuple[BenchPrompt, str, int]] = []
+    for repeat in range(1, runs + 1):
+        shift = (repeat - 1) % max(1, len(arms))
+        arm_order = arms[shift:] + arms[:shift]
+        for prompt in prompts:
+            for arm in arm_order:
+                if (prompt.prompt_id, arm, repeat) not in done_keys:
+                    schedule.append((prompt, arm, repeat))
+    return schedule
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description='Deterministic Claude Code A/B benchmark: Web vs CareerFlow MCP.')
+    parser = argparse.ArgumentParser(
+        description='Deterministic 3-arm Claude Code benchmark: Web vs MCP 0.5.0 vs New MCP.'
+    )
     parser.add_argument('--model', default='opus', help='Claude model alias or full ID (default: opus)')
     parser.add_argument('--effort', choices=('low', 'medium', 'high', 'xhigh', 'max'), default='medium', help='Claude effort level (default: medium)')
-    parser.add_argument('--runs', type=int, default=2, help='Repeats per prompt per arm (default: 2 -> 12 runs total)')
+    parser.add_argument('--runs', type=int, default=2, help='Repeats per prompt per arm (default: 2)')
+    parser.add_argument('--arms', nargs='+', choices=ALL_ARMS, default=list(ALL_ARMS), help='Arms to run (default: web mcp_0_5_0 mcp_new)')
     parser.add_argument('--prompts', nargs='*', choices=[p.prompt_id for p in PROMPTS], default=None, help='Subset of prompt IDs to run')
     parser.add_argument('--timeout', type=int, default=180, help='Per-run timeout in seconds (default: 180)')
     parser.add_argument('--kzt-rate', type=float, default=520.0, help='USD to KZT rate for display (default: 520)')
@@ -482,42 +854,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     selected_prompts = [p for p in PROMPTS if not args.prompts or p.prompt_id in args.prompts]
-    skill_prompt = load_skill_prompt()
+    selected_arms = list(dict.fromkeys(args.arms))
+    skill_prompts = {
+        'web': '',
+        'mcp_0_5_0': load_skill_prompt(git_ref='v0.5.0'),
+        'mcp_new': load_skill_prompt(),
+    }
 
     if args.resume:
         out_dir = args.resume.resolve()
-        out_dir.mkdir(parents=True, exist_ok=True)
     else:
         stamp = datetime.now().strftime('%Y-%m-%d_%H%M%S')
         out_dir = DEFAULT_OUT_ROOT / f'{stamp}_{args.model}_{args.effort}'
-        out_dir.mkdir(parents=True, exist_ok=True)
 
     answers_dir = out_dir / 'answers'
-    answers_dir.mkdir(parents=True, exist_ok=True)
     raw_log = out_dir / 'raw_runs.jsonl'
+    gt_file = out_dir / 'ground_truth.json'
 
-    # Ephemeral MCP configs live inside a temp directory so local interpreter paths never pollute results/.
     with tempfile.TemporaryDirectory(prefix='cf-bench-cfg-') as cfg_tmp:
-        cfg_dir = Path(cfg_tmp)
-        empty_mcp_cfg = cfg_dir / 'mcp_empty.json'
-        empty_mcp_cfg.write_text(json.dumps({'mcpServers': {}}, indent=2), encoding='utf-8')
-
-        cf_mcp_cfg = cfg_dir / 'mcp_careerflow.json'
-        cf_mcp_cfg.write_text(
-            json.dumps(
-                {
-                    'mcpServers': {
-                        'careerflow': {
-                            'command': sys.executable,
-                            'args': ['-m', 'careerflow_cli.main', 'mcp'],
-                            'env': {'CAREERFLOW_NO_UPDATE_CHECK': '1', 'PYTHONUTF8': '1'},
-                        }
-                    }
-                },
-                indent=2,
-            ),
-            encoding='utf-8',
-        )
+        arm_cfgs = build_mcp_server_configs(Path(cfg_tmp))
 
         records: list[dict[str, Any]] = []
         done_keys: set[tuple[str, str, int]] = set()
@@ -534,39 +889,43 @@ def main(argv: list[str] | None = None) -> int:
             print('Note: ANTHROPIC_API_KEY detected in env — stripping it in child processes so Claude uses OAuth.')
 
         print(f'Output dir: {out_dir}')
-        print(f'Model: {args.model} | Effort: {args.effort} | Prompts: {len(selected_prompts)} | Runs/prompt: {args.runs}')
+        print(
+            f'Model: {args.model} | Effort: {args.effort} | Arms: {", ".join(selected_arms)} '
+            f'| Prompts: {len(selected_prompts)} | Runs/prompt: {args.runs}'
+        )
 
-        schedule: list[tuple[BenchPrompt, str, int]] = []
-        for repeat in range(1, args.runs + 1):
-            arm_order = ('web', 'mcp') if repeat % 2 == 1 else ('mcp', 'web')
-            for prompt in selected_prompts:
-                for arm in arm_order:
-                    if (prompt.prompt_id, arm, repeat) not in done_keys:
-                        schedule.append((prompt, arm, repeat))
+        schedule = build_schedule(selected_prompts, selected_arms, args.runs, done_keys)
 
         if args.dry_run:
             print(f'Dry run: {len(schedule)} runs planned (0 Claude tokens spent).')
-            for prompt, arm, repeat in schedule[:4]:
-                cfg_path = empty_mcp_cfg if arm == 'web' else cf_mcp_cfg
+            for prompt, arm, repeat in schedule[:6]:
                 cmd = build_claude_command(
                     claude_bin=claude_bin,
                     prompt_text='<prompt>',
                     arm=arm,
                     model=args.model,
                     effort=args.effort,
-                    mcp_config_path=cfg_path,
-                    skill_prompt='<SKILL.md>',
+                    mcp_config_path=arm_cfgs[arm],
+                    skill_prompt='<SKILL.md>' if arm != 'web' else '',
                 )
                 print(f'  [{prompt.prompt_id} | {arm} | r{repeat}] {" ".join(cmd)}')
             return 0
 
+        out_dir.mkdir(parents=True, exist_ok=True)
+        answers_dir.mkdir(parents=True, exist_ok=True)
+
         print('Warming up careerflow.live API...')
         warm_s = warmup_api()
-        print(f'API warm ({warm_s:.2f}s). Starting {len(schedule)} isolated runs...\n')
+        print(f'API warm ({warm_s:.2f}s). Fetching server ground truth...')
+        if gt_file.is_file():
+            ground_truth = json.loads(gt_file.read_text(encoding='utf-8'))
+        else:
+            ground_truth = fetch_ground_truth(selected_prompts)
+            gt_file.write_text(json.dumps(ground_truth, ensure_ascii=False, indent=2), encoding='utf-8')
+        print(f'Ground truth captured for {len(ground_truth)} match prompt(s). Starting {len(schedule)} isolated runs...\n')
 
         for idx, (prompt, arm, repeat) in enumerate(schedule, start=1):
             print(f'[{idx}/{len(schedule)}] {prompt.prompt_id} | arm={arm} | repeat={repeat} ...', flush=True)
-            cfg_path = empty_mcp_cfg if arm == 'web' else cf_mcp_cfg
             rec, quota_hit = run_single(
                 claude_bin=claude_bin,
                 prompt=prompt,
@@ -574,24 +933,31 @@ def main(argv: list[str] | None = None) -> int:
                 repeat=repeat,
                 model=args.model,
                 effort=args.effort,
-                mcp_config_path=cfg_path,
-                skill_prompt=skill_prompt,
+                mcp_config_path=arm_cfgs[arm],
+                skill_prompt=skill_prompts[arm],
                 timeout_s=args.timeout,
                 check_urls=not args.no_url_check,
                 answers_dir=answers_dir,
+                truth=ground_truth.get(prompt.prompt_id),
             )
             records.append(rec)
             with raw_log.open('a', encoding='utf-8') as fh:
                 fh.write(json.dumps(rec, ensure_ascii=False) + '\n')
 
             status = 'ERR' if rec['is_error'] else 'OK'
+            q = rec.get('quality') or {}
+            q_part = (
+                f" | q_err={q.get('count_abs_error')} gaps={round((q.get('missing_top3_recall') or 0) * 100)}%"
+                if q
+                else ''
+            )
             print(
                 f"   -> {status} | {rec['wall_seconds']:.1f}s | turns={rec['num_turns']} | "
                 f"tokens={rec['total_tokens']:,} | cost=${rec['total_cost_usd']:.4f} | "
-                f"urls={rec['urls_count']} ({', '.join(rec['sources']) or 'none'})",
+                f"urls={rec['urls_count']} ({', '.join(rec['sources']) or 'none'}){q_part}",
                 flush=True,
             )
-            generate_report(records, out_dir=out_dir, kzt_rate=args.kzt_rate)
+            generate_report(records, out_dir=out_dir, kzt_rate=args.kzt_rate, ground_truth=ground_truth)
 
             if quota_hit:
                 print(
