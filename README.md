@@ -104,7 +104,7 @@ The same five questions about Kazakhstan and Russia, asked in Claude Code (Opus 
 | Tokens, cache included | 115,968 | **35,694** | 3.2x fewer |
 | API-equivalent cost | $0.42 | **$0.10** | 4.3x cheaper |
 
-Measured on the code after 0.5.0 that will ship as 0.5.1. Web search can open hh postings and read their full text; the MCP server returns only title, company and link for them. [Method, comparison with 0.5.0, regressions and all 30 answers](https://github.com/danialyermekov/careerflow-cli/blob/main/benchmarks/mcp-vs-web-v2/README.md).
+Measured on the code after 0.5.0 that will ship as 0.5.1. Web search can open hh postings and read their full text; in this run the MCP server returned only title, company and link for them (it now returns skills, salary and level too). [Method, comparison with 0.5.0, regressions and all 30 answers](https://github.com/danialyermekov/careerflow-cli/blob/main/benchmarks/mcp-vs-web-v2/README.md).
 
 ## Privacy
 

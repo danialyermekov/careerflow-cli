@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- MCP: hh.kz and hh.ru postings now return the same fields as other sources (city, work format, level, salary, date, skills and fit). Descriptions are still never returned.
+
 ## [0.5.0] - 2026-12-19
 
 - Russia's IT market: `--country KZ|RU` (and a saved default in config) across market, vacancy, salary, skill, company and city commands, a TUI country switch (`g`), a `country` parameter on every MCP tool, Russian cities, salaries in RUB and the `ru`/`worldwide`/`ru_listed` eligibility values.

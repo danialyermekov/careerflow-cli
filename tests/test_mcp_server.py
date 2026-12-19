@@ -145,7 +145,7 @@ async def test_tool_market_overview() -> None:
     assert data['top_skills'][0] == {'skill': 'SQL', 'share_pct': 65.0}
 
 
-async def test_tool_search_vacancies_enforces_strict_hh_projection_and_no_descriptions() -> None:
+async def test_tool_search_vacancies_returns_hh_fields_without_descriptions() -> None:
     client, seen = _make_mock_client()
     async with client:
         res = await tool_search_vacancies(
@@ -171,8 +171,13 @@ async def test_tool_search_vacancies_enforces_strict_hh_projection_and_no_descri
     assert res['aggregates']['sources'] == {'hh.kz': 1, 'freehire.me': 1}
 
     hh_item, fh_item = res['items']
-    # Strict HH compliance: ONLY title, company, url, source (no description, salary, skills)
-    assert set(hh_item.keys()) == {'title', 'company', 'url', 'source'}
+    # hh rows carry the same extracted fields as other sources, never the description
+    assert 'description' not in hh_item
+    assert hh_item['work_format'] == 'office'
+    assert hh_item['place'].startswith('Almaty')
+    assert hh_item['level'] == 'Sen'
+    assert hh_item['salary']
+    assert hh_item['skills'] == ['SQL', 'Python']
     assert hh_item['title'] == 'Senior Data Analyst'
     assert hh_item['company'] == 'Kaspi'
     assert hh_item['url'] == 'https://hh.kz/vacancy/101'
@@ -291,13 +296,13 @@ async def test_mcp_salary_period_and_multi_profession_queries() -> None:
     hh = next(i for i in res['items'] if i['source'] == 'hh')
     assert him['salary'] == '$60–110/hr'
     assert him['salary_period'] == 'hourly'
-    # HH rows still strictly omit salary_period and salary
-    assert set(hh.keys()) == {'title', 'company', 'url', 'source'}
+    assert hh['salary']
+    assert hh['salary_period'] == 'month'
     assert match_res['scanned'] == 2
     assert sal_res['total_open'] == 85
 
 
-async def test_tool_match_skills_to_vacancies_respects_hh_restriction() -> None:
+async def test_tool_match_skills_to_vacancies_returns_fit_for_hh() -> None:
     client, _ = _make_mock_client()
     async with client:
         res = await tool_match_skills_to_vacancies(client, skills=['python', 'sql'], profession='da', missing_max=1)
@@ -307,7 +312,8 @@ async def test_tool_match_skills_to_vacancies_respects_hh_restriction() -> None:
 
     hh_out = next(i for i in res['items'] if i['source'] == 'hh')
     fh_out = next(i for i in res['items'] if i['source'] == 'freehire')
-    assert set(hh_out.keys()) == {'title', 'company', 'url', 'source'}
+    assert hh_out['fit'] == {'matched': 2, 'total': 2, 'missing': []}
+    assert 'description' not in hh_out
     assert fh_out['fit'] == {'matched': 2, 'total': 3, 'missing': ['Power BI']}
 
 

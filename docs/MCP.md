@@ -53,7 +53,7 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 
 ## Data limits
 
-Responses carry no vacancy descriptions. For hh.kz and hh.ru postings the tools return only title, company and link, your own application status if you track it, and totals. To see salary and skill fit for hh postings, use the CLI: `careerflow vacancies --fit`. Nothing it shows is sent to an AI model.
+Responses carry no vacancy descriptions. All sources, hh.kz and hh.ru included, return the same extracted fields: title, company, link, city, work format, level, salary, date, skills and how they match yours. Skills are extracted automatically, so check the original posting before applying.
 
 ## Agent Skill
 

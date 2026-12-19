@@ -244,7 +244,8 @@ async def test_tool_saved_searches_mark_seen_marks_only_shown_and_reports_remain
         rep1 = page1['reports'][0]
         assert rep1['remaining_new'] == 3
         assert len(rep1['items']) == 2
-        assert set(rep1['items'][0].keys()) == {'title', 'company', 'url', 'source'}
+        assert 'description' not in rep1['items'][0]
+        assert rep1['items'][0]['salary']
 
         # Next call sees the remaining 3 unseen vacancies!
         page2 = await tool_saved_searches(
