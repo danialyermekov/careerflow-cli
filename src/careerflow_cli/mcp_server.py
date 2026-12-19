@@ -11,9 +11,11 @@ to title, company, url, source, user-owned application status (if tracked), and
 top-level aggregates.
 """
 import asyncio
+import contextlib
+import inspect
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -208,7 +210,7 @@ async def _load_applied_map_for_mcp(
             raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
         return {}
     try:
-        apps_data = await client.list_applications(fresh=False)
+        apps_data = await client.list_applications(fresh=True)
     except ApiError:
         if required:
             raise
@@ -788,16 +790,47 @@ def create_mcp_server(
     *,
     api_url: str | None = None,
     client_factory: Callable[[], CareerFlowClient] | None = None,
+    token_provider: Callable[[str | None], str | None] | None = None,
     fastmcp_cls: Any = None,
     seen_path: Path | None = None,
 ) -> Any:
-    """Create and configure the CareerFlow stdio MCP server."""
+    """Create and configure the CareerFlow stdio MCP server with a single shared session client."""
     if fastmcp_cls is None:
         fastmcp_cls = _load_mcp_server_class()
 
-    server = fastmcp_cls(
-        'careerflow',
-        instructions=(
+    shared_client: CareerFlowClient | None = None
+    sync_token = token_provider is not None or client_factory is None
+    resolve_token = token_provider or get_token
+
+    def _get_client() -> CareerFlowClient:
+        nonlocal shared_client
+        if shared_client is None:
+            if client_factory is not None:
+                shared_client = client_factory()
+            else:
+                shared_client = CareerFlowClient(base_url=api_url, token=resolve_token(api_url))
+        if sync_token:
+            latest = resolve_token(shared_client.base_url)
+            if latest != shared_client.token:
+                shared_client.set_token(latest)
+        return shared_client
+
+    async def _close_client() -> None:
+        nonlocal shared_client
+        if shared_client is not None:
+            client_to_close = shared_client
+            shared_client = None
+            await client_to_close.aclose()
+
+    @contextlib.asynccontextmanager
+    async def _lifespan(_srv: Any) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            await _close_client()
+
+    init_kwargs: dict[str, Any] = {
+        'instructions': (
             'Live IT job market data for Kazakhstan (country="KZ", default) and Russia (country="RU") '
             'plus personal application tracking from careerflow.live. Market tools work without '
             'authentication; `track_application`, `list_applications`, and `hide_applied` use the '
@@ -807,12 +840,16 @@ def create_mcp_server(
             '`exclude_seen=False` for market analysis or when the user asks to see all postings). '
             'Call `track_application` only when the user explicitly asks to track or update an application.'
         ),
-    )
+    }
+    try:
+        sig = inspect.signature(fastmcp_cls.__init__)
+        if 'lifespan' in sig.parameters:
+            init_kwargs['lifespan'] = _lifespan
+    except (TypeError, ValueError):
+        pass
 
-    def _make_client() -> CareerFlowClient:
-        if client_factory is not None:
-            return client_factory()
-        return CareerFlowClient(base_url=api_url, token=get_token(api_url))
+    server = fastmcp_cls('careerflow', **init_kwargs)
+    server._careerflow_close = _close_client
 
     @server.tool(
         name='market_overview',
@@ -830,10 +867,9 @@ def create_mcp_server(
         level: str | None = None,
         country: str = 'KZ',
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_market_overview)(
-                client, profession=profession, place=place, level=level, country=country,
-            )
+        return await _safe_tool(tool_market_overview)(
+            _get_client(), profession=profession, place=place, level=level, country=country,
+        )
 
     @server.tool(
         name='search_vacancies',
@@ -869,26 +905,25 @@ def create_mcp_server(
         seen_bucket: str = DEFAULT_SEEN_BUCKET,
         hide_applied: bool = False,
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_search_vacancies)(
-                client,
-                profession=profession,
-                city=city,
-                work_format=work_format,
-                eligibility=eligibility,
-                level=level,
-                query=query,
-                salary_only=salary_only,
-                place=place,
-                source=source,
-                country=country,
-                limit=limit,
-                exclude_seen=exclude_seen,
-                mark_seen=mark_seen,
-                seen_bucket=seen_bucket,
-                hide_applied=hide_applied,
-                seen_path=seen_path,
-            )
+        return await _safe_tool(tool_search_vacancies)(
+            _get_client(),
+            profession=profession,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            level=level,
+            query=query,
+            salary_only=salary_only,
+            place=place,
+            source=source,
+            country=country,
+            limit=limit,
+            exclude_seen=exclude_seen,
+            mark_seen=mark_seen,
+            seen_bucket=seen_bucket,
+            hide_applied=hide_applied,
+            seen_path=seen_path,
+        )
 
     @server.tool(
         name='top_skills',
@@ -905,10 +940,9 @@ def create_mcp_server(
         country: str = 'KZ',
         limit: int = 15,
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_top_skills)(
-                client, profession=profession, place=place, level=level, country=country, limit=limit,
-            )
+        return await _safe_tool(tool_top_skills)(
+            _get_client(), profession=profession, place=place, level=level, country=country, limit=limit,
+        )
 
     @server.tool(
         name='salary_stats',
@@ -924,10 +958,9 @@ def create_mcp_server(
         level: str | None = None,
         country: str = 'KZ',
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_salary_stats)(
-                client, profession=profession, place=place, level=level, country=country,
-            )
+        return await _safe_tool(tool_salary_stats)(
+            _get_client(), profession=profession, place=place, level=level, country=country,
+        )
 
     @server.tool(
         name='compare_professions',
@@ -945,10 +978,9 @@ def create_mcp_server(
         level: str | None = None,
         country: str = 'KZ',
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_compare_professions)(
-                client, professions=professions, place=place, level=level, country=country,
-            )
+        return await _safe_tool(tool_compare_professions)(
+            _get_client(), professions=professions, place=place, level=level, country=country,
+        )
 
     @server.tool(
         name='match_skills_to_vacancies',
@@ -979,25 +1011,24 @@ def create_mcp_server(
         seen_bucket: str = DEFAULT_SEEN_BUCKET,
         hide_applied: bool = False,
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_match_skills_to_vacancies)(
-                client,
-                skills=skills,
-                profession=profession,
-                place=place,
-                city=city,
-                work_format=work_format,
-                eligibility=eligibility,
-                level=level,
-                country=country,
-                missing_max=missing_max,
-                limit=limit,
-                exclude_seen=exclude_seen,
-                mark_seen=mark_seen,
-                seen_bucket=seen_bucket,
-                hide_applied=hide_applied,
-                seen_path=seen_path,
-            )
+        return await _safe_tool(tool_match_skills_to_vacancies)(
+            _get_client(),
+            skills=skills,
+            profession=profession,
+            place=place,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            level=level,
+            country=country,
+            missing_max=missing_max,
+            limit=limit,
+            exclude_seen=exclude_seen,
+            mark_seen=mark_seen,
+            seen_bucket=seen_bucket,
+            hide_applied=hide_applied,
+            seen_path=seen_path,
+        )
 
     @server.tool(
         name='manage_seen',
@@ -1044,18 +1075,17 @@ def create_mcp_server(
         mark_seen: bool = True,
         seen_bucket: str = DEFAULT_SEEN_BUCKET,
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_track_application)(
-                client,
-                url=url,
-                application_id=application_id,
-                status=status,
-                note=note,
-                reason=reason,
-                mark_seen=mark_seen,
-                seen_bucket=seen_bucket,
-                seen_path=seen_path,
-            )
+        return await _safe_tool(tool_track_application)(
+            _get_client(),
+            url=url,
+            application_id=application_id,
+            status=status,
+            note=note,
+            reason=reason,
+            mark_seen=mark_seen,
+            seen_bucket=seen_bucket,
+            seen_path=seen_path,
+        )
 
     @server.tool(
         name='list_applications',
@@ -1070,12 +1100,11 @@ def create_mcp_server(
         status: str | None = None,
         limit: int = 30,
     ) -> dict[str, Any]:
-        async with _make_client() as client:
-            return await _safe_tool(tool_list_applications)(
-                client,
-                status=status,
-                limit=limit,
-            )
+        return await _safe_tool(tool_list_applications)(
+            _get_client(),
+            status=status,
+            limit=limit,
+        )
 
     return server
 
@@ -1087,5 +1116,11 @@ def run_mcp_stdio(*, api_url: str | None = None) -> int:
     except ImportError as error:
         sys.stderr.write(f'{error}\n')
         return 2
-    server.run(transport='stdio')
+    try:
+        server.run(transport='stdio')
+    finally:
+        close_fn = getattr(server, '_careerflow_close', None)
+        if close_fn is not None:
+            with contextlib.suppress(RuntimeError):
+                asyncio.run(close_fn())
     return 0
