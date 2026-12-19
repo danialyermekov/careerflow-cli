@@ -49,6 +49,10 @@ FORMAT_INSTRUCTION = (
     'Отвечай кратко и по делу: сначала компактная Markdown-таблица с прямыми ссылками (если запрашивались вакансии) '
     'или цифрами по ролям, затем 3-5 коротких буллетов со сводкой. Без воды и общих советов.'
 )
+MATCH_TRAILER_INSTRUCTION = (
+    ' Закончи ответ отдельной последней строкой строго в формате '
+    '(без Markdown, звёздочек и пояснений): MATCHED=<число>; MISSING=<навык1,навык2,навык3>'
+)
 
 
 @dataclass(frozen=True)
@@ -82,6 +86,7 @@ PROMPTS: tuple[BenchPrompt, ...] = (
             'покажи до 10 лучших совпадений с прямыми ссылками, '
             'укажи зарплату если есть, и назови топ-3 недостающих навыка по этим вакансиям. '
             + FORMAT_INSTRUCTION
+            + MATCH_TRAILER_INSTRUCTION
         ),
         ground_truth=MatchGroundTruthSpec(
             skills=('python', 'sql', 'scikit-learn', 'docker'),
@@ -123,6 +128,7 @@ PROMPTS: tuple[BenchPrompt, ...] = (
             'покажи до 10 лучших совпадений с прямыми ссылками, зарплатой в рублях если есть, '
             'и назови топ-3 недостающих навыка. '
             + FORMAT_INSTRUCTION
+            + MATCH_TRAILER_INSTRUCTION
         ),
         ground_truth=MatchGroundTruthSpec(
             skills=('python', 'sql', 'pytorch', 'docker', 'git'),
@@ -207,13 +213,37 @@ def warmup_api() -> float:
     return time.perf_counter() - t0
 
 
+def _canonical_skill_key(raw: str) -> str:
+    """Normalize a single skill name for exact whole-token comparison (never substring)."""
+    aliases = {
+        'golang': 'go',
+        'postgres': 'postgresql',
+        'pg': 'postgresql',
+        'k8s': 'kubernetes',
+        'sklearn': 'scikitlearn',
+        'js': 'javascript',
+        'ts': 'typescript',
+        'py': 'python',
+        'csharp': 'c#',
+        'cpp': 'c++',
+        'reactjs': 'react',
+        'vuejs': 'vue',
+        'nodejs': 'node',
+        'powerbi': 'powerbi',
+        'pbi': 'powerbi',
+    }
+    cleaned = re.sub(r'[^a-z0-9а-яё+#]+', '', str(raw).strip().lower())
+    return aliases.get(cleaned, cleaned)
+
+
 def fetch_ground_truth(
     prompts: list[BenchPrompt],
     *,
     api_base: str = API_BASE_URL,
     client: httpx.Client | None = None,
+    max_pages_per_prof: int = 10,
 ) -> dict[str, dict[str, Any]]:
-    """Fetch authoritative server counts and top_missing from POST /market/vacancies/match at run time."""
+    """Fetch authoritative server counts and exact missing_max-scoped top_missing from POST /market/vacancies/match."""
     owned = client is None
     http = client or httpx.Client(timeout=35.0)
     results: dict[str, dict[str, Any]] = {}
@@ -224,39 +254,69 @@ def fetch_ground_truth(
                 continue
             profs: list[str | None] = list(spec.professions) if spec.professions else [None]
             counts_sum = {'all': 0, 'exact': 0, 'one': 0, 'almost': 0, 'matched': 0}
-            missing_agg: dict[str, dict[str, Any]] = {}
             total_matched = 0
+            seen_item_keys: set[str] = set()
+            matched_items: list[dict[str, Any]] = []
+
             for prof in profs:
-                payload: dict[str, Any] = {
-                    'skills': list(spec.skills),
-                    'missing_max': spec.missing_max,
-                    'sort': 'fit',
-                    'limit': 50,
-                    'offset': 0,
-                }
-                if prof:
-                    payload['profession'] = prof
-                if spec.city:
-                    payload['city'] = spec.city
-                if spec.place:
-                    payload['place'] = spec.place
-                if spec.country.upper() != 'KZ':
-                    payload['country'] = spec.country.upper()
-                resp = http.post(f'{api_base.rstrip("/")}/market/vacancies/match', json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                total_matched += int(data.get('total') or 0)
-                c = data.get('counts') or {}
-                for k in counts_sum:
-                    counts_sum[k] += int(c.get(k) or 0)
-                for row in data.get('top_missing') or []:
-                    sk = str(row.get('skill') or '').strip()
-                    if not sk:
+                offset = 0
+                prof_total: int | None = None
+                for page_idx in range(max_pages_per_prof):
+                    payload: dict[str, Any] = {
+                        'skills': list(spec.skills),
+                        'missing_max': spec.missing_max,
+                        'sort': 'fit',
+                        'limit': 50,
+                        'offset': offset,
+                    }
+                    if prof:
+                        payload['profession'] = prof
+                    if spec.city:
+                        payload['city'] = spec.city
+                    if spec.place:
+                        payload['place'] = spec.place
+                    if spec.country.upper() != 'KZ':
+                        payload['country'] = spec.country.upper()
+                    resp = http.post(f'{api_base.rstrip("/")}/market/vacancies/match', json=payload)
+                    resp.raise_for_status()
+                    data = resp.json()
+                    if page_idx == 0:
+                        prof_total = int(data.get('total') or 0)
+                        total_matched += prof_total
+                        c = data.get('counts') or {}
+                        for k in counts_sum:
+                            counts_sum[k] += int(c.get(k) or 0)
+                    page_items = list(data.get('items') or [])
+                    for item in page_items:
+                        src = str(item.get('source') or '').strip().lower()
+                        sid = str(item.get('source_id') or '').strip()
+                        ikey = f'{src}:{sid}' if (src and sid) else str(item.get('url') or item.get('id') or '')
+                        if ikey and ikey in seen_item_keys:
+                            continue
+                        if ikey:
+                            seen_item_keys.add(ikey)
+                        matched_items.append(item)
+                    if len(page_items) < 50 or (prof_total is not None and offset + len(page_items) >= prof_total):
+                        break
+                    offset += len(page_items)
+
+            # Compute ground-truth missing skills strictly over the same missing_max vacancies
+            missing_agg: dict[str, dict[str, Any]] = {}
+            for item in matched_items:
+                miss_list = [str(s).strip() for s in (item.get('missing_skills') or []) if str(s).strip()]
+                if not miss_list or len(miss_list) > spec.missing_max:
+                    continue
+                item_seen_skills: set[str] = set()
+                for sk in miss_list:
+                    key = _canonical_skill_key(sk)
+                    if not key or key in item_seen_skills:
                         continue
-                    key = sk.lower()
+                    item_seen_skills.add(key)
                     entry = missing_agg.setdefault(key, {'skill': sk, 'count': 0, 'only_missing': 0})
-                    entry['count'] += int(row.get('count') or 0)
-                    entry['only_missing'] += int(row.get('only_missing') or 0)
+                    entry['count'] += 1
+                    if len(miss_list) == 1:
+                        entry['only_missing'] += 1
+
             ranked_missing = sorted(
                 missing_agg.values(),
                 key=lambda r: (-r['count'], -r['only_missing'], r['skill'].lower()),
@@ -268,6 +328,7 @@ def fetch_ground_truth(
                 'expected_matched_count': total_matched,
                 'expected_ready_count': counts_sum['exact'] + counts_sum['one'],
                 'counts': counts_sum,
+                'sampled_items_for_missing': len(matched_items),
                 'top_missing': ranked_missing[:5],
             }
     finally:
@@ -276,65 +337,71 @@ def fetch_ground_truth(
     return results
 
 
-def _normalize_skill_token(raw: str) -> str:
-    return re.sub(r'[^a-z0-9а-яё+#]+', '', raw.lower())
+TRAILER_RE = re.compile(
+    r'^\s*`?\s*MATCHED\s*=\s*(\d+)\s*;\s*MISSING\s*=\s*(.*?)\s*`?\s*$',
+    re.IGNORECASE,
+)
+
+
+def parse_quality_trailer(result_text: str) -> tuple[int, list[str]] | None:
+    """Parse the required final `MATCHED=<int>; MISSING=<s1,s2,s3>` line; return None if absent."""
+    non_empty = [line.strip() for line in (result_text or '').splitlines() if line.strip()]
+    if not non_empty:
+        return None
+    # Check strictly the last non-empty line
+    match = TRAILER_RE.match(non_empty[-1])
+    if not match:
+        return None
+    claimed_count = int(match.group(1))
+    raw_missing = match.group(2).strip()
+    if not raw_missing or raw_missing.lower() in {'none', 'нет', '-', '—', 'n/a'}:
+        claimed_skills: list[str] = []
+    else:
+        claimed_skills = [part.strip() for part in re.split(r'[,;]', raw_missing) if part.strip()]
+    return claimed_count, claimed_skills
 
 
 def evaluate_quality(result_text: str, truth: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Compare an answer's claimed match count and missing skills against live server ground truth."""
+    """Verify ONLY the final `MATCHED=<N>; MISSING=<s1,s2,s3>` line against server ground truth."""
     if not truth:
         return None
-    text = result_text or ''
     expected_count = int(truth.get('expected_matched_count') or 0)
     expected_ready = int(truth.get('expected_ready_count') or 0)
-
-    # Extract integers appearing in the answer (ignore URLs and years like 2026)
-    text_no_urls = URL_RE.sub(' ', text)
-    raw_nums = [int(m) for m in re.findall(r'\b\d{1,5}\b', text_no_urls)]
-    candidate_nums = [n for n in raw_nums if n not in {2025, 2026, 2027}]
-
-    exact_count_hit = expected_count in candidate_nums
-    ready_count_hit = expected_ready in candidate_nums
-
-    # Best proximity to expected_count among numbers near matching/summary keywords
-    near_matches = re.findall(
-        r'(?:подходящ\w*|совпаден\w*|найден\w*|доступн\w*|всего|ready|matched|итого)[^\n]{0,35}?(\d{1,5})'
-        r'|(\d{1,5})[^\n]{0,35}?(?:подходящ\w*|совпаден\w*|ваканси\w*|ready|matched)',
-        text_no_urls,
-        flags=re.IGNORECASE,
-    )
-    context_nums = [int(a or b) for a, b in near_matches if (a or b)]
-    pool = context_nums or candidate_nums
-    closest_num: int | None = None
-    abs_err: int | None = None
-    if pool:
-        closest_num = min(pool, key=lambda n: abs(n - expected_count))
-        abs_err = abs(closest_num - expected_count)
-
     top3_expected = [str(r['skill']) for r in (truth.get('top_missing') or [])[:3]]
     top5_expected = [str(r['skill']) for r in (truth.get('top_missing') or [])[:5]]
-    text_low = text_no_urls.lower()
-    text_norm = _normalize_skill_token(text_no_urls)
 
-    def _skill_mentioned(skill_name: str) -> bool:
-        low = skill_name.lower()
-        if low in text_low:
-            return True
-        norm = _normalize_skill_token(skill_name)
-        return bool(norm) and norm in text_norm
+    parsed = parse_quality_trailer(result_text or '')
+    if parsed is None:
+        return {
+            'scored': False,
+            'expected_matched_count': expected_count,
+            'expected_ready_count': expected_ready,
+            'claimed_count': None,
+            'claimed_missing': [],
+            'exact_count_match': False,
+            'count_abs_error': None,
+            'expected_top3_missing': top3_expected,
+            'matched_top3_missing': [],
+            'missing_top3_recall': None,
+            'missing_top5_recall': None,
+        }
 
-    hit_top3 = [s for s in top3_expected if _skill_mentioned(s)]
-    hit_top5 = [s for s in top5_expected if _skill_mentioned(s)]
+    claimed_count, claimed_skills = parsed
+    claimed_keys = {_canonical_skill_key(s) for s in claimed_skills if _canonical_skill_key(s)}
+
+    hit_top3 = [s for s in top3_expected if _canonical_skill_key(s) in claimed_keys]
+    hit_top5 = [s for s in top5_expected if _canonical_skill_key(s) in claimed_keys]
     recall_top3 = round(len(hit_top3) / len(top3_expected), 3) if top3_expected else None
     recall_top5 = round(len(hit_top5) / len(top5_expected), 3) if top5_expected else None
 
     return {
+        'scored': True,
         'expected_matched_count': expected_count,
         'expected_ready_count': expected_ready,
-        'exact_count_mentioned': exact_count_hit,
-        'ready_count_mentioned': ready_count_hit,
-        'closest_claimed_count': closest_num,
-        'count_abs_error': abs_err,
+        'claimed_count': claimed_count,
+        'claimed_missing': claimed_skills,
+        'exact_count_match': claimed_count == expected_count,
+        'count_abs_error': abs(claimed_count - expected_count),
         'expected_top3_missing': top3_expected,
         'matched_top3_missing': hit_top3,
         'missing_top3_recall': recall_top3,
@@ -695,6 +762,13 @@ def generate_report(
         _overall_row('Unique URLs returned', lambda r: r['urls_count'], '{:.1f}'),
         _overall_row('Unique job boards', lambda r: len(r['sources']), '{:.1f}'),
         _overall_row(
+            'Quality trailer scored (%)',
+            lambda r: (100.0 if (r.get('quality') or {}).get('scored') else 0.0)
+            if isinstance(r.get('quality'), dict)
+            else None,
+            '{:.0f}%',
+        ),
+        _overall_row(
             'Ground-truth count abs error',
             lambda r: (r.get('quality') or {}).get('count_abs_error'),
             '{:.1f}',
@@ -758,21 +832,18 @@ def generate_report(
             if not sub:
                 continue
             src_union = sorted({s for r in sub for s in r.get('sources', [])})
-            q_errs = [
-                float(r['quality']['count_abs_error'])
-                for r in sub
-                if isinstance(r.get('quality'), dict) and r['quality'].get('count_abs_error') is not None
-            ]
-            q_recalls = [
-                float(r['quality']['missing_top3_recall']) * 100.0
-                for r in sub
-                if isinstance(r.get('quality'), dict) and r['quality'].get('missing_top3_recall') is not None
-            ]
+            q_all = [r['quality'] for r in sub if isinstance(r.get('quality'), dict)]
+            q_unscored = sum(1 for q in q_all if not q.get('scored'))
+            q_errs = [float(q['count_abs_error']) for q in q_all if q.get('scored') and q.get('count_abs_error') is not None]
+            q_recalls = [float(q['missing_top3_recall']) * 100.0 for q in q_all if q.get('scored') and q.get('missing_top3_recall') is not None]
             q_cell = '—'
-            if q_errs or q_recalls:
-                err_s = f'err={_med(q_errs):.0f}' if q_errs else 'err=n/a'
-                rec_s = f'gaps={_med(q_recalls):.0f}%' if q_recalls else 'gaps=n/a'
-                q_cell = f'{err_s} / {rec_s}'
+            if q_all:
+                if q_errs or q_recalls:
+                    err_s = f'err={_med(q_errs):.0f}' if q_errs else 'err=n/a'
+                    rec_s = f'gaps={_med(q_recalls):.0f}%' if q_recalls else 'gaps=n/a'
+                    q_cell = f'{err_s} / {rec_s}' + (f' ({q_unscored} unscored)' if q_unscored else '')
+                else:
+                    q_cell = f'UNSCORED ({q_unscored}/{len(q_all)})'
             lines.append(
                 f"| {prompt.title} | `{arm}` | {len(sub)} "
                 f"| {_med([r['wall_seconds'] for r in sub]):.1f}s "
@@ -793,7 +864,7 @@ def generate_report(
             lines.append(
                 f"- `{pid}` ({gt['country']}, `missing_max={gt['missing_max']}`): "
                 f"matched={gt['expected_matched_count']}, ready(<=1)={gt['expected_ready_count']}, "
-                f"counts={gt['counts']}, top_missing: {gaps_str}"
+                f"counts={gt.get('counts') or {}}, top_missing: {gaps_str}"
             )
 
     errors = [r for r in records if r.get('is_error')]
