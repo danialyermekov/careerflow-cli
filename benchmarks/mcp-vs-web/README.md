@@ -99,7 +99,9 @@ Each prompt appends the same formatting instruction:
 
 ---
 
-## Reproduce it yourself
+## Reproduce it yourself (v2: 3 arms, KZ + RU, ground-truth quality check)
+
+`run_benchmark.py` now supports 3 counterbalanced arms in one run on the same day's data — `web`, `mcp_0_5_0` (`uvx --from "careerflow-cli[mcp]==0.5.0"`), and `mcp_new` (local repo) — plus 2 Russia prompts (`p4_moscow_ml_fit_ru`, `p5_compare_be_ml_da_ru`), `stdin=/dev/null` + isolated config dir per run, live `POST /market/vacancies/match` ground-truth verification (`ground_truth.json`), and an explicit improvements/regressions table comparing `mcp_new` vs `mcp_0_5_0`. New runs write to a fresh timestamped folder under `results/` without touching earlier results.
 
 Requires [Claude Code](https://docs.anthropic.com/en/docs/claude-code) signed in via OAuth (the script strips `ANTHROPIC_API_KEY` from child processes so your API key is never billed) and `uv`:
 
@@ -107,8 +109,11 @@ Requires [Claude Code](https://docs.anthropic.com/en/docs/claude-code) signed in
 # Preview exact commands (0 tokens spent):
 uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --dry-run
 
-# Run full 12-run benchmark (3 prompts x 2 repeats, opus, medium effort):
+# Run full 3-arm benchmark (5 prompts x 3 arms x 2 repeats = 30 runs):
 uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --runs 2 --model opus --effort medium
+
+# Or run a subset of arms / prompts:
+uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --arms web mcp_0_5_0 mcp_new --runs 1
 
 # Resume if interrupted by a rate limit:
 uv run --locked --extra mcp python benchmarks/mcp-vs-web/run_benchmark.py --resume benchmarks/mcp-vs-web/results/<dir>

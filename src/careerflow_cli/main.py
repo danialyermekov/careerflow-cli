@@ -1,4 +1,6 @@
 """CLI entry point for CareerFlow: launches the pixel TUI or runs fast stdout subcommands."""
+from __future__ import annotations
+
 import argparse
 import asyncio
 import contextlib
@@ -11,8 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -40,7 +42,6 @@ from careerflow_cli.api import (
     source_name,
     validate_eligibility_for_country,
 )
-from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.apps_analytics import run_applications_export, run_applications_stats
 from careerflow_cli.auth_store import get_token
 from careerflow_cli.charts import (
@@ -69,6 +70,7 @@ from careerflow_cli.doctor import run_doctor
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
+    dedupe_vacancies,
     export_vacancies_to_file,
     filter_by_eligibility,
     filter_exclude,
@@ -92,6 +94,8 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import (
     VacancyFit,
     apply_fit_and_filter,
+    compute_fit,
+    fit_from_match_item,
     normalize_skill,
     parse_skills_csv,
     resolve_user_skills,
@@ -107,6 +111,7 @@ from careerflow_cli.i18n import (
     format_api_error,
     tr_cli,
 )
+from careerflow_cli.mcp_install import MCP_CLIENTS, MCP_MODES, run_mcp_install_cli
 from careerflow_cli.mcp_server import run_mcp_stdio
 from careerflow_cli.me import DEFAULT_ME_DAYS, DEFAULT_ME_LIMIT, DEFAULT_ME_MISSING_MAX, run_me
 from careerflow_cli.notify import send_notification
@@ -152,11 +157,14 @@ from careerflow_cli.seen_store import (
     DEFAULT_SEEN_BUCKET,
     clear_seen,
     filter_unseen,
+    get_seen_keys,
     list_seen_summary,
     normalize_bucket,
+    normalize_seen_key,
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+from careerflow_cli.setup_wizard import run_init_wizard
 from careerflow_cli.update_check import (
     STARTUP_CHECK_TIMEOUT,
     check_for_update,
@@ -216,6 +224,7 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--since', default=None, metavar='PERIOD', help='keep postings published within period (e.g. 24h, 3d, 7d, 2w)')
     parser.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
     parser.add_argument('--hide-applied', action='store_true', help='hide vacancies already in your applications tracker')
+    parser.add_argument('--dedupe', action='store_true', help='collapse cross-posted duplicates with the same company and title')
     parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
 
 
@@ -228,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--api-url', default=None, help=f'API base URL (default: {DEFAULT_API_URL})')
     parser.add_argument('--lang', choices=LANGS, default=None, help='UI/recommendation language (en, ru, kk)')
     parser.add_argument('--country', type=_country_arg, default=None, metavar='kz|ru', help='target market: kz | ru (default: kz)')
+    parser.add_argument('--no-cache', action='store_true', help='bypass local disk cache for public market endpoints')
     parser.add_argument('--no-splash', action='store_true', help='skip the full-screen pixel CF logo splash')
     parser.add_argument('--no-color', action='store_true', help='disable ANSI colors (also honours NO_COLOR)')
     sub = parser.add_subparsers(dest='command')
@@ -304,6 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_country_arg(p_digest)
     p_digest.add_argument('--stale-days', type=int, default=7, metavar='N', help='flag applied items waiting >= N days without reply (default 7)')
     p_digest.add_argument('--mark-seen', action='store_true', help='mark current saved-search vacancies as seen (read-only by default)')
+    p_digest.add_argument('--short', action='store_true', help='compact 3-line summary for terminal startup or cron')
     p_digest.add_argument('--json', action='store_true', dest='as_json')
 
     p_me = sub.add_parser('me', help='your weekly personal market snapshot without login (matching count, gaps, top 5 new, median salary)')
@@ -372,6 +383,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_open = sub.add_parser('open', help='open one or more vacancies from the last listing in your browser (e.g. 2, 1 3, 1-4)')
     p_open.add_argument('targets', nargs='+', metavar='N_OR_RANGE', help='1-based vacancy numbers or ranges (e.g. 2, 1 3, 1-4; max 10)')
     p_open.add_argument('--print-url', action='store_true', help='print the URL(s) instead of opening a browser')
+
+    p_show = sub.add_parser('show', help='inspect full details of vacancy #N from the last listing offline (zero API calls)')
+    p_show.add_argument('index', type=int, metavar='N', help='1-based vacancy number from the last listing')
+    p_show.add_argument('--skills', default=None, help='comma-separated skills to highlight matched vs missing skills')
+    p_show.add_argument('--json', action='store_true', dest='as_json')
 
     p_search = sub.add_parser('search', help='manage saved vacancy searches (save, list, run, rm)')
     search_sub = p_search.add_subparsers(dest='search_action')
@@ -449,8 +465,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_apps_exp.add_argument('--md', action='store_true', dest='as_md')
     p_apps_exp.add_argument('--json', action='store_true', dest='as_json')
 
-    p_apply = sub.add_parser('apply', help='add a vacancy by URL or listing number (#N) to your applications tracker')
-    p_apply.add_argument('target', metavar='URL_OR_N', help='vacancy https:// URL or 1-based number from the last listing')
+    p_apply = sub.add_parser('apply', help='add vacancy URL(s) or listing numbers (#N / 1-3) to your applications tracker')
+    p_apply.add_argument('targets', nargs='+', metavar='URL_OR_N', help='vacancy https:// URL(s) or 1-based numbers/ranges from the last listing (e.g. 2, 1 3, 1-3)')
     p_apply.add_argument('--status', choices=APPLICATION_STATUSES, default='applied')
     p_apply.add_argument('--note', default=None)
     p_apply.add_argument('--json', action='store_true', dest='as_json')
@@ -507,7 +523,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument('-y', '--yes', action='store_true', dest='assume_yes', help='install without confirmation prompt')
     p_upd.add_argument('--json', action='store_true', dest='as_json')
 
-    sub.add_parser('mcp', help='run read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients')
+    p_mcp = sub.add_parser('mcp', help='run stdio MCP server or install config for Claude Desktop, Cursor, or Claude Code')
+    mcp_sub = p_mcp.add_subparsers(dest='mcp_action')
+    p_mcp_inst = mcp_sub.add_parser('install', help='add CareerFlow MCP server to Claude Desktop, Cursor, or Claude Code config')
+    p_mcp_inst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code')
+    p_mcp_inst.add_argument('--mode', choices=MCP_MODES, default='auto', help='launch mode: auto | uvx | local (default auto)')
+    p_mcp_inst.add_argument('--project', action='store_true', help='write project-scoped config (.cursor/mcp.json or .mcp.json)')
+    p_mcp_inst.add_argument('--path', default=None, metavar='FILE', help='explicit target JSON config path')
+    p_mcp_inst.add_argument('--dry-run', action='store_true', help='preview target path and JSON entry without modifying files')
+    p_mcp_inst.add_argument('--json', action='store_true', dest='as_json')
+    p_mcp_uninst = mcp_sub.add_parser('uninstall', help='remove CareerFlow MCP server entry from client config')
+    p_mcp_uninst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code')
+    p_mcp_uninst.add_argument('--project', action='store_true', help='target project-scoped config')
+    p_mcp_uninst.add_argument('--path', default=None, metavar='FILE', help='explicit target JSON config path')
+    p_mcp_uninst.add_argument('--dry-run', action='store_true', help='preview removal without modifying files')
+    p_mcp_uninst.add_argument('--json', action='store_true', dest='as_json')
+
+    p_init = sub.add_parser('init', help='interactive quick setup for market, language, skills, and a starter saved search')
+    p_init.add_argument('--country', type=_country_arg, default=None, dest='init_country', metavar='kz|ru', help='default market: kz | ru')
+    p_init.add_argument('--lang', choices=LANGS, default=None, dest='init_lang', help='default language: en | ru | kk')
+    p_init.add_argument('--place', default=None, dest='init_place', help='default place: all | country | remote')
+    p_init.add_argument('--skills', default=None, dest='init_skills', help='comma-separated core skills')
+    p_init.add_argument('--search-name', default=None, dest='init_search_name', help='optional starter saved search name')
+    p_init.add_argument('--profession', nargs='+', action='extend', default=None, dest='init_profession', metavar='ROLE', help='profession(s) for starter saved search')
+    p_init.add_argument('--city', default=None, dest='init_city', help='city for starter saved search')
+    p_init.add_argument('--yes', action='store_true', dest='non_interactive', help='save defaults without prompting')
+    p_init.add_argument('--json', action='store_true', dest='as_json')
 
     p_doc = sub.add_parser('doctor', help='check CLI version, API reachability, auth status, config, and MCP extra')
     _add_country_arg(p_doc)
@@ -592,6 +633,7 @@ def _apply_post_filters_and_sort(
     min_salary: str | None = None,
     exclude: str | None = None,
     country: str = 'kz',
+    dedupe: bool = False,
 ) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
     items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
     if eligibility:
@@ -602,6 +644,8 @@ def _apply_post_filters_and_sort(
         items = filter_exclude(items, parse_exclude_terms(exclude))
     if hide_applied and applied_map:
         items = [item for item in items if not applied_status_for(item, applied_map)]
+    if dedupe:
+        items, _ = dedupe_vacancies(items, country=country)
     if user_skills:
         paired = apply_fit_and_filter(
             items,
@@ -664,6 +708,8 @@ def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
         parts.append(f'missing<={spec["missing_max"]}')
     if spec.get('hide_applied'):
         parts.append('hide-applied')
+    if spec.get('dedupe'):
+        parts.append('dedupe')
     if spec.get('limit') and spec['limit'] != 15:
         parts.append(f'limit={spec["limit"]}')
     return ' · '.join(parts) or '(all)'
@@ -710,6 +756,7 @@ async def _fetch_for_search_spec(
         min_salary=spec.get('min_salary'),
         exclude=spec.get('exclude'),
         country=spec_country,
+        dedupe=bool(spec.get('dedupe')),
     )
     return items, total_count, fits
 
@@ -955,7 +1002,7 @@ def _print_vacancies_table(
         row: list[Any] = [
             str(idx + start_index),
             title_cell,
-            str(item.get('company') or '—'),
+            Text(str(item.get('company') or '—')),
             level_str,
             place,
         ]
@@ -969,7 +1016,11 @@ def _print_vacancies_table(
                 missing_str += f' +{len(fit.missing) - 4}'
             row.append(Text(fit.label, style=_fit_style(fit)))
             row.append(missing_str or '—')
-        row.append(source_name(item.get('source'), url=url, country=item.get('location_country')))
+        src_label = source_name(item.get('source'), url=url, country=item.get('location_country'))
+        also_on = item.get('also_on')
+        if isinstance(also_on, list) and also_on:
+            src_label = ' + '.join([src_label, *(str(s) for s in also_on if str(s))])
+        row.append(src_label)
         if show_urls:
             row.append(url)
         tbl.add_row(*row)
@@ -1114,6 +1165,83 @@ def _run_last_command(args: argparse.Namespace, console: Console, lang: str) -> 
         lang=lang,
         title=cli['last_title'].format(count=len(cached)),
     )
+    return 0
+
+
+def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfig, lang: str) -> int:
+    cli = tr_cli(lang)
+    cached = load_last_vacancies()
+    if not cached:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['open_empty_cache']}")
+        return 2
+    idx = int(args.index)
+    if idx < 1 or idx > len(cached):
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + cli['open_out_of_range'].format(index=idx, total=len(cached))
+        )
+        return 2
+    item = cached[idx - 1]
+    user_skills = parse_skills_csv(args.skills) if args.skills else list(cfg.skills)
+    fit = compute_fit(item.get('skills'), user_skills) if user_skills else None
+
+    if args.as_json:
+        payload: dict[str, Any] = {'index': idx, 'vacancy': item}
+        if fit is not None:
+            payload['fit'] = {
+                'matched': fit.matched,
+                'total': fit.total,
+                'missing': list(fit.missing),
+                'skills_used': user_skills,
+            }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    url = str(item.get('url') or '').strip()
+    src = source_name(item.get('source'), url=url, country=item.get('location_country'))
+    place = format_vacancy_place(item, lang=lang)
+    elig = format_vacancy_eligibility(item, lang=lang)
+    level = format_vacancy_level(item)
+    salary = format_vacancy_salary(item)
+    age = format_vacancy_age(item.get('published_at'), lang)
+    published = str(item.get('published_at') or '')[:10]
+
+    lines: list[str] = [
+        f"[bold #FAFAFA]{markup_escape(str(item.get('title') or '—'))}[/]",
+        f"[{TEXT_MUTED}]Company:[/]   {markup_escape(str(item.get('company') or '—'))}",
+    ]
+    if item.get('profession'):
+        lines.append(f"[{TEXT_MUTED}]Role:[/]      {markup_escape(local_profession(str(item['profession']), lang))}")
+    meta_place = f'{place} ({elig})' if elig else place
+    lines.append(f"[{TEXT_MUTED}]Place:[/]     {markup_escape(meta_place)}")
+    if level != '—':
+        lines.append(f"[{TEXT_MUTED}]Level:[/]     {markup_escape(level)}")
+    sal_color = GREEN if salary != '—' else TEXT_MUTED
+    lines.append(f"[{TEXT_MUTED}]Salary:[/]    [{sal_color}]{markup_escape(salary)}[/]")
+    if published:
+        lines.append(f"[{TEXT_MUTED}]Published:[/] {markup_escape(published)} ({markup_escape(age)})")
+    lines.append(f"[{TEXT_MUTED}]Source:[/]    {markup_escape(src or '—')}")
+
+    raw_skills = [str(s).strip() for s in (item.get('skills') or []) if str(s).strip()]
+    if raw_skills:
+        if fit is not None and user_skills:
+            user_norm = {normalize_skill(s) for s in user_skills}
+            matched_lbls = [markup_escape(skill_label(s)) for s in raw_skills if normalize_skill(s) in user_norm]
+            missing_lbls = [markup_escape(skill_label(s)) for s in fit.missing]
+            lines.append(f"[{TEXT_MUTED}]Fit:[/]       [{_fit_style(fit)}]{markup_escape(fit.label)}[/]")
+            if matched_lbls:
+                lines.append(f"[{GREEN}]Matched:[/]   {', '.join(matched_lbls)}")
+            if missing_lbls:
+                lines.append(f"[{AMBER}]Missing:[/]   {', '.join(missing_lbls)}")
+        else:
+            lines.append(
+                f"[{TEXT_MUTED}]Skills:[/]    {', '.join(markup_escape(skill_label(s)) for s in raw_skills)}"
+            )
+    if url:
+        safe_url = markup_escape(url)
+        lines.append(f"[{TEXT_MUTED}]URL:[/]       [underline #A1A1AA]{safe_url}[/]")
+
+    console.print(Panel('\n'.join(lines), title=f'Vacancy #{idx} of {len(cached)}', border_style='#27272A'))
     return 0
 
 
@@ -1423,8 +1551,8 @@ async def _run_subcommand(
                 webbrowser.open(url)
             console.print(
                 f"[bold #16A34A]{cli['open_opened']}[/] [bold #FAFAFA]#{idx}[/] "
-                f"{chosen.get('title') or ''} · {chosen.get('company') or '—'}\n"
-                f'  [underline #A1A1AA link={url}]{url}[/]'
+                f"{markup_escape(str(chosen.get('title') or ''))} · {markup_escape(str(chosen.get('company') or '—'))}\n"
+                f'  [underline #A1A1AA]{markup_escape(url)}[/]'
             )
         return 0
 
@@ -1469,6 +1597,7 @@ async def _run_subcommand(
                 'since': args.since,
                 'missing_max': args.missing_max,
                 'hide_applied': bool(args.hide_applied),
+                'dedupe': bool(getattr(args, 'dedupe', False)),
                 'limit': args.limit,
             }
             saved = save_search(args.name, spec)
@@ -1626,40 +1755,127 @@ async def _run_subcommand(
 
         applied_map = await _load_applied_map(client)
         pub_after = since_to_published_after(args.since) if args.since else None
-        data = await client.market_vacancies_all(
-            profession=profession,
-            place=place,
-            level=args.level,
-            city=normalize_city(args.city),
-            work_format=args.work_format,
-            eligibility=eligibility,
-            published_after=pub_after,
-            q=args.query,
-            has_salary=True if (args.salary_only or args.min_salary) else None,
-            source=args.source,
-            country=country,
-            limit=args.limit,
-            fresh=False,
-        )
-        raw_items = list(data.get('items') or [])
-        total = int(data.get('total', 0))
+        min_salary_kzt = parse_min_salary(args.min_salary, default_country=country) if args.min_salary else None
         seen_bucket = normalize_bucket(getattr(args, 'seen_bucket', None))
+        exclude_seen = bool(getattr(args, 'exclude_seen', False))
         seen_skipped = 0
-        if getattr(args, 'exclude_seen', False):
-            raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
-        items, fits = _apply_post_filters_and_sort(
-            raw_items,
-            user_skills=user_skills,
-            sort_mode=sort_mode,
-            since=args.since,
-            missing_max=args.missing_max,
-            hide_applied=bool(args.hide_applied),
-            applied_map=applied_map,
-            eligibility=eligibility,
-            min_salary=args.min_salary,
-            exclude=args.exclude,
-            country=country,
-        )
+        dedupe_flag = bool(getattr(args, 'dedupe', False))
+        match_counts: dict[str, int] | None = None
+        match_top_missing: list[dict[str, Any]] | None = None
+
+        used_server_match = False
+        if needs_fit and user_skills:
+            seen_keys = get_seen_keys(seen_bucket) if exclude_seen else set()
+            since_delta = parse_since(args.since) if args.since else None
+            exclude_terms = parse_exclude_terms(args.exclude) if args.exclude else []
+            server_sort = {'date': 'newest', 'salary': 'salary', 'fit': 'fit'}.get(sort_mode, 'fit')
+
+            def _keep_cli_item(item: dict[str, Any]) -> bool:
+                nonlocal seen_skipped
+                if since_delta is not None and not filter_since([item], since_delta):
+                    return False
+                if eligibility and not filter_by_eligibility([item], eligibility):
+                    return False
+                if min_salary_kzt is not None and not filter_min_salary([item], min_salary_kzt):
+                    return False
+                if exclude_terms and not filter_exclude([item], exclude_terms):
+                    return False
+                if args.hide_applied and applied_map and applied_status_for(item, applied_map):
+                    return False
+                if exclude_seen and seen_keys:
+                    key = normalize_seen_key(item)
+                    if key and key in seen_keys:
+                        seen_skipped += 1
+                        return False
+                return True
+
+            has_post_filter = bool(
+                since_delta is not None
+                or eligibility
+                or min_salary_kzt is not None
+                or exclude_terms
+                or (args.hide_applied and applied_map)
+                or (exclude_seen and seen_keys)
+            )
+            try:
+                match_data = await client.market_vacancies_match_all(
+                    skills=user_skills,
+                    profession=profession,
+                    place=place,
+                    level=args.level,
+                    city=normalize_city(args.city),
+                    work_format=args.work_format,
+                    eligibility=eligibility,
+                    published_after=pub_after,
+                    q=args.query,
+                    exclude=args.exclude,
+                    has_salary=True if (args.salary_only or args.min_salary) else None,
+                    min_salary=min_salary_kzt,
+                    source=args.source,
+                    sort=server_sort,
+                    missing_max=args.missing_max,
+                    country=country,
+                    limit=args.limit,
+                    max_pages=6,
+                    item_filter=_keep_cli_item if has_post_filter else None,
+                    fresh=False,
+                )
+                used_server_match = True
+                items = list(match_data.get('items') or [])
+                if dedupe_flag:
+                    items, _ = dedupe_vacancies(items, country=country)
+                fits = [fit_from_match_item(item, user_skills) for item in items]
+                match_counts = dict(match_data.get('counts') or {})
+                raw_top = list(match_data.get('top_missing') or [])
+                if raw_top:
+                    match_top_missing = [
+                        {
+                            'skill': skill_label(str(r.get('skill') or '')),
+                            'count': int(r.get('count') or 0),
+                            'only_missing': int(r.get('only_missing') or 0),
+                        }
+                        for r in raw_top[:5]
+                        if str(r.get('skill') or '').strip()
+                    ]
+                total = int(match_data.get('total') if match_data.get('total') is not None else len(items))
+            except ApiError as error:
+                if error.status_code not in {404, 405}:
+                    raise
+
+        if not used_server_match:
+            data = await client.market_vacancies_all(
+                profession=profession,
+                place=place,
+                level=args.level,
+                city=normalize_city(args.city),
+                work_format=args.work_format,
+                eligibility=eligibility,
+                published_after=pub_after,
+                q=args.query,
+                has_salary=True if (args.salary_only or args.min_salary) else None,
+                source=args.source,
+                country=country,
+                limit=args.limit,
+                fresh=False,
+            )
+            raw_items = list(data.get('items') or [])
+            total = int(data.get('total', 0))
+            if exclude_seen:
+                raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
+            items, fits = _apply_post_filters_and_sort(
+                raw_items,
+                user_skills=user_skills,
+                sort_mode=sort_mode,
+                since=args.since,
+                missing_max=args.missing_max,
+                hide_applied=bool(args.hide_applied),
+                applied_map=applied_map,
+                eligibility=eligibility,
+                min_salary=args.min_salary,
+                exclude=args.exclude,
+                country=country,
+                dedupe=dedupe_flag,
+            )
         if getattr(args, 'mark_seen', False) and items:
             store_mark_seen(items, bucket=seen_bucket)
         save_last_vacancies(items)
@@ -1687,7 +1903,9 @@ async def _run_subcommand(
 
         if args.as_json:
             payload: dict[str, Any] = {'country': country.upper(), 'total': total, 'items': items}
-            if getattr(args, 'exclude_seen', False):
+            if match_counts is not None:
+                payload['counts'] = match_counts
+            if exclude_seen:
                 payload['seen_skipped'] = seen_skipped
                 payload['seen_bucket'] = seen_bucket
             if fits is not None:
@@ -1696,7 +1914,11 @@ async def _run_subcommand(
                     {**item, 'fit': {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)}}
                     for item, fit in zip(items, fits, strict=True)
                 ]
-                payload['top_missing'] = [{'skill': name, 'count': cnt} for name, cnt in top_missing_skills(fits)]
+                payload['top_missing'] = (
+                    match_top_missing
+                    if match_top_missing is not None
+                    else [{'skill': name, 'count': cnt} for name, cnt in top_missing_skills(fits)]
+                )
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
         if args.as_csv:
@@ -1789,7 +2011,7 @@ async def _run_subcommand(
     return 0
 
 
-_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'last', 'learn', 'search', 'completion'})
+_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'init', 'open', 'show', 'last', 'learn', 'search', 'completion'})
 
 
 class _SpinnerTracker:
@@ -1854,9 +2076,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     api_url = args.api_url or cfg.api_url or None
     no_color = bool(args.no_color or os.environ.get('NO_COLOR'))
 
-    token = get_token(api_url) if client is None else None
-
     if args.command is None:
+        token = get_token(api_url) if client is None else None
         if no_color:
             os.environ['NO_COLOR'] = '1'
         relaunch_argv = _build_relaunch_argv(args)
@@ -1874,6 +2095,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
                             return relaunch_careerflow(relaunch_argv, console=console, lang=lang)
                         return rc
                     skip_tui_update_check = True
+        from careerflow_cli.app import CareerFlowApp
+
         app = CareerFlowApp(
             client=client,
             api_url=api_url,
@@ -1911,11 +2134,42 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     if args.command == 'last':
         return _run_last_command(args, Console(no_color=no_color), lang)
 
+    if args.command == 'show':
+        return _run_show_command(args, Console(no_color=no_color), cfg, lang)
+
     if args.command == 'seen':
         return _run_seen_command(args, Console(no_color=no_color))
 
     if args.command == 'mcp':
+        mcp_action = getattr(args, 'mcp_action', None)
+        if mcp_action in {'install', 'uninstall'}:
+            return run_mcp_install_cli(
+                action=mcp_action,
+                client=args.client,
+                path=args.path,
+                project=bool(args.project),
+                mode=getattr(args, 'mode', 'auto'),
+                api_url=api_url,
+                dry_run=bool(args.dry_run),
+                as_json=bool(args.as_json),
+                console=Console(no_color=no_color),
+            )
         return run_mcp_stdio(api_url=api_url)
+
+    if args.command == 'init':
+        return run_init_wizard(
+            console=Console(no_color=no_color),
+            cfg=cfg,
+            country=getattr(args, 'init_country', None),
+            lang=getattr(args, 'init_lang', None),
+            place=getattr(args, 'init_place', None),
+            skills=getattr(args, 'init_skills', None),
+            search_name=getattr(args, 'init_search_name', None),
+            profession=getattr(args, 'init_profession', None),
+            city=getattr(args, 'init_city', None),
+            non_interactive=bool(getattr(args, 'non_interactive', False)),
+            as_json=bool(getattr(args, 'as_json', False)),
+        )
 
     if args.command in {'update', 'upgrade'}:
         console = Console(no_color=no_color)
@@ -1931,6 +2185,15 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
 
     console = Console(no_color=no_color)
     cli = tr_cli(lang)
+    _PUBLIC_ONLY_COMMANDS = frozenset({
+        'market', 'juniors', 'professions', 'profession', 'compare',
+        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
+    })
+    token = (
+        get_token(api_url)
+        if (client is None and args.command not in _PUBLIC_ONLY_COMMANDS)
+        else None
+    )
     spinner_hook = None
     if client is None and _should_use_spinner(args):
         target_host = urlparse(api_url or DEFAULT_API_URL).netloc or (api_url or DEFAULT_API_URL)
@@ -1948,7 +2211,12 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             if client is not None:
                 rc = await _run_subcommand(args, console, client, cfg, lang, country=country)
             else:
-                async with CareerFlowClient(base_url=api_url, token=token, on_busy=spinner_hook) as managed:
+                async with CareerFlowClient(
+                    base_url=api_url,
+                    token=token,
+                    on_busy=spinner_hook,
+                    use_disk_cache=not bool(getattr(args, 'no_cache', False)),
+                ) as managed:
                     rc = await _run_subcommand(args, console, managed, cfg, lang, country=country)
         except BaseException:
             if update_task is not None:
@@ -1973,14 +2241,18 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     except ApiError as error:
         console.print(f"[bold #EF4444]{cli['error']}:[/] {format_api_error(error, lang, default_url=api_url or DEFAULT_API_URL)}")
         return 1
-    except httpx.TimeoutException:
-        msg = cli['err_cold_start_timeout'].format(url=api_url or DEFAULT_API_URL)
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
-        return 1
-    except httpx.HTTPError:
-        msg = cli['err_unreachable'].format(url=api_url or DEFAULT_API_URL)
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
-        return 1
+    except Exception as error:
+        import httpx
+
+        if isinstance(error, httpx.TimeoutException):
+            msg = cli['err_cold_start_timeout'].format(url=api_url or DEFAULT_API_URL)
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
+            return 1
+        if isinstance(error, httpx.HTTPError):
+            msg = cli['err_unreachable'].format(url=api_url or DEFAULT_API_URL)
+            console.print(f"[bold #EF4444]{cli['error']}:[/] {msg}")
+            return 1
+        raise
 
 
 if __name__ == '__main__':

@@ -114,6 +114,19 @@ def _make_mock_client() -> tuple[CareerFlowClient, list[httpx.Request]]:
             return httpx.Response(200, json=JUNIORS_DATA)
         if request.url.path == '/market/vacancies':
             return httpx.Response(200, json={'total': len(VACANCIES_MIXED), 'items': VACANCIES_MIXED})
+        if request.url.path == '/market/vacancies/match' and request.method == 'POST':
+            items = [
+                {**VACANCIES_MIXED[0], 'matched_skills': ['sql', 'python'], 'missing_skills': []},
+                {**VACANCIES_MIXED[1], 'matched_skills': ['sql', 'python'], 'missing_skills': ['power bi']},
+            ]
+            return httpx.Response(200, json={
+                'total': 2,
+                'offset': 0,
+                'counts': {'all': 2, 'exact': 1, 'one': 1, 'almost': 0, 'matched': 2},
+                'top_missing': [{'skill': 'power bi', 'count': 1, 'only_missing': 1}],
+                'cities': [],
+                'items': items,
+            })
         return httpx.Response(404)
 
     return CareerFlowClient(transport=httpx.MockTransport(handler), retries=0), seen
@@ -242,6 +255,26 @@ async def test_mcp_salary_period_and_multi_profession_queries() -> None:
             if prof == 'Machine Learning Engineer':
                 return httpx.Response(200, json={'total': 2, 'items': [hourly_item, hh_item]})
             return httpx.Response(200, json={'total': 0, 'items': []})
+        if request.url.path == '/market/vacancies/match' and request.method == 'POST':
+            import json as _json
+            body = _json.loads(request.content)
+            prof = body.get('profession')
+            seen_profs.append(prof)
+            if prof == 'Data Scientist':
+                return httpx.Response(200, json={
+                    'total': 1, 'offset': 0,
+                    'counts': {'all': 1, 'exact': 1, 'one': 0, 'almost': 0, 'matched': 1},
+                    'top_missing': [],
+                    'items': [{**hourly_item, 'matched_skills': ['python', 'sql'], 'missing_skills': []}],
+                })
+            if prof == 'Machine Learning Engineer':
+                return httpx.Response(200, json={
+                    'total': 1, 'offset': 0,
+                    'counts': {'all': 1, 'exact': 0, 'one': 1, 'almost': 0, 'matched': 1},
+                    'top_missing': [{'skill': 'pytorch', 'count': 1, 'only_missing': 1}],
+                    'items': [{**hh_item, 'matched_skills': ['python'], 'missing_skills': ['pytorch']}],
+                })
+            return httpx.Response(200, json={'total': 0, 'offset': 0, 'counts': {}, 'top_missing': [], 'items': []})
         if request.url.path == '/market/salaries':
             return httpx.Response(200, json={'profession': 'Data Analyst', 'open': 85, 'with_salary': 7, 'groups': []})
         return httpx.Response(404)
@@ -270,7 +303,7 @@ async def test_tool_match_skills_to_vacancies_respects_hh_restriction() -> None:
         res = await tool_match_skills_to_vacancies(client, skills=['python', 'sql'], profession='da', missing_max=1)
     assert res['scanned'] == 2
     assert res['ready_count'] == 2
-    assert res['aggregates']['top_missing_skills'] == [{'skill': 'Power BI', 'count': 1}]
+    assert res['aggregates']['top_missing_skills'] == [{'skill': 'Power BI', 'count': 1, 'only_missing': 1}]
 
     hh_out = next(i for i in res['items'] if i['source'] == 'hh')
     fh_out = next(i for i in res['items'] if i['source'] == 'freehire')
@@ -311,6 +344,10 @@ async def test_create_mcp_server_registers_all_six_tools_and_invokes_them() -> N
         'manage_seen',
         'track_application',
         'list_applications',
+        'role_brief',
+        'get_cities_breakdown',
+        'get_my_profile',
+        'saved_searches',
     }
     assert set(server.tools.keys()) == expected
     for desc, _fn in server.tools.values():

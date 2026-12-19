@@ -13,6 +13,7 @@ from rich.text import Text
 
 from careerflow_cli.api import (
     MAX_VACANCIES_LIMIT,
+    ApiError,
     CareerFlowClient,
     city_label,
     normalize_city,
@@ -39,6 +40,7 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import (
     VacancyFit,
     compute_fit,
+    fit_from_match_item,
     fit_sort_key,
     resolve_user_skills,
     top_missing_skills,
@@ -150,10 +152,12 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
         f"({cli['me_week_ago_inline'].format(before=payload['matching_before'], added=payload['new_matching'])})"
     )
     if payload['medians']:
+        sample_sz = int(payload.get('salary_sample_size') or 0)
         med_str = ', '.join(
             f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in payload['medians']
         )
-        lines.append(f"- **{cli['me_salary_label']}:** {med_str}")
+        sample_suffix = f' [sample of {sample_sz}]' if sample_sz > 0 else ''
+        lines.append(f"- **{cli['me_salary_label']}:** {med_str}{sample_suffix}")
     if payload['top_missing']:
         gaps = ', '.join(f"{g['skill']} ({g['count']})" for g in payload['top_missing'])
         lines.append(f"- **{cli['me_gaps_label']}:** {gaps}")
@@ -229,70 +233,179 @@ async def run_me(
     cutoff = ref_now - window
     cutoff_iso = cutoff.isoformat()
 
-    # Keep total API load tiny (at most ~6 GET calls, well within 240/min limit).
-    current_data = await client.market_vacancies_all(
-        profession=profession,
-        place=place,
-        level=level,
-        city=city,
-        work_format=work_format,
-        eligibility=eligibility,
-        country=eff_country,
-        has_salary=True if min_salary_kzt is not None else None,
-        limit=limit,
-        fresh=False,
-    )
-    recent_data = await client.market_vacancies_all(
-        profession=profession,
-        place=place,
-        level=level,
-        city=city,
-        work_format=work_format,
-        eligibility=eligibility,
-        country=eff_country,
-        has_salary=True if min_salary_kzt is not None else None,
-        published_after=cutoff_iso,
-        limit=min(limit, 100),
-        fresh=False,
-    )
+    # Prefer server-side POST /market/vacancies/match for full-market accuracy (fallback to GET on 404/405).
+    used_server_match = False
+    scanned_count = 0
+    total_open = 0
+    matching_now = 0
+    matching_before = 0
+    new_matching = 0
+    new_total = 0
+    salary_sample_size = 0
+    medians: list[dict[str, Any]] = []
+    top_missing_payload: list[dict[str, Any]] = []
+    top_new_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
 
-    current_raw = filter_by_eligibility(list(current_data.get('items') or []), eligibility)
-    recent_raw = filter_by_eligibility(
-        filter_since(list(recent_data.get('items') or []), window, now=ref_now),
-        eligibility,
-    )
-    if min_salary_kzt is not None:
-        current_raw = filter_min_salary(current_raw, min_salary_kzt)
-        recent_raw = filter_min_salary(recent_raw, min_salary_kzt)
-    if exclude_terms:
-        current_raw = filter_exclude(current_raw, exclude_terms)
-        recent_raw = filter_exclude(recent_raw, exclude_terms)
-    total_open = int(current_data.get('total') or len(current_raw))
-    all_items = _merge_dedup(current_raw, recent_raw)
+    try:
+        current_match = await client.market_vacancies_match_all(
+            skills=user_skills,
+            profession=profession,
+            place=place,
+            level=level,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            country=eff_country,
+            has_salary=True if min_salary_kzt is not None else None,
+            min_salary=min_salary_kzt,
+            exclude=exclude_raw,
+            missing_max=missing_max,
+            sort='fit',
+            limit=limit,
+            max_pages=4,
+            fresh=False,
+        )
+        recent_match = await client.market_vacancies_match_all(
+            skills=user_skills,
+            profession=profession,
+            place=place,
+            level=level,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            country=eff_country,
+            has_salary=True if min_salary_kzt is not None else None,
+            min_salary=min_salary_kzt,
+            exclude=exclude_raw,
+            published_after=cutoff_iso,
+            missing_max=missing_max,
+            sort='fit',
+            limit=min(limit, 50),
+            max_pages=2,
+            fresh=False,
+        )
+        used_server_match = True
+        cur_items = filter_by_eligibility(list(current_match.get('items') or []), eligibility)
+        rec_items = filter_by_eligibility(
+            filter_since(list(recent_match.get('items') or []), window, now=ref_now),
+            eligibility,
+        )
+        if min_salary_kzt is not None:
+            cur_items = filter_min_salary(cur_items, min_salary_kzt)
+            rec_items = filter_min_salary(rec_items, min_salary_kzt)
+        if exclude_terms:
+            cur_items = filter_exclude(cur_items, exclude_terms)
+            rec_items = filter_exclude(rec_items, exclude_terms)
 
-    all_paired: list[tuple[dict[str, Any], VacancyFit]] = [
-        (item, compute_fit(item.get('skills'), user_skills)) for item in all_items
-    ]
-    matching_now_pairs = [
-        (item, fit) for item, fit in all_paired if fit.total > 0 and len(fit.missing) <= missing_max
-    ]
-    matching_before_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
-    matching_new_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
-    for item, fit in matching_now_pairs:
-        pub = parse_published_at(item.get('published_at'))
-        if pub is not None and pub >= cutoff:
-            matching_new_pairs.append((item, fit))
+        cur_counts = dict(current_match.get('counts') or {})
+        rec_counts = dict(recent_match.get('counts') or {})
+        total_open = int(cur_counts.get('all') or current_match.get('total') or len(cur_items))
+        scanned_count = total_open
+        matching_now = int(current_match.get('total') if current_match.get('total') is not None else len(cur_items))
+        new_matching = int(recent_match.get('total') if recent_match.get('total') is not None else len(rec_items))
+        new_total = int(rec_counts.get('all') or new_matching)
+        matching_before = max(0, matching_now - new_matching)
+
+        salary_sample_size = len(cur_items)
+        medians = compute_salary_medians(cur_items)
+        raw_top_missing = list(current_match.get('top_missing') or [])
+        if raw_top_missing:
+            top_missing_payload = [
+                {
+                    'skill': skill_label(str(row.get('skill') or '')),
+                    'count': int(row.get('count') or 0),
+                    'only_missing': int(row.get('only_missing') or 0),
+                }
+                for row in raw_top_missing[:5]
+                if str(row.get('skill') or '').strip()
+            ]
         else:
-            matching_before_pairs.append((item, fit))
+            cur_fits = [fit_from_match_item(item, user_skills) for item in cur_items]
+            top_missing_payload = [
+                {'skill': name, 'count': count} for name, count in top_missing_skills(cur_fits, limit=5)
+            ]
 
-    recent_paired: list[tuple[dict[str, Any], VacancyFit]] = [
-        (item, compute_fit(item.get('skills'), user_skills)) for item in recent_raw
-    ]
-    recent_paired.sort(key=lambda pair: fit_sort_key(pair[1]), reverse=True)
-    top_new_pairs = recent_paired[:TOP_NEW_COUNT]
+        rec_paired = [(item, fit_from_match_item(item, user_skills)) for item in rec_items]
+        rec_paired.sort(key=lambda pair: fit_sort_key(pair[1]), reverse=True)
+        top_new_pairs = rec_paired[:TOP_NEW_COUNT]
+    except ApiError as error:
+        if error.status_code not in {404, 405}:
+            raise
 
-    top_gaps = top_missing_skills([fit for _, fit in all_paired], limit=5)
-    medians = compute_salary_medians([item for item, _ in matching_now_pairs])
+    if not used_server_match:
+        # Keep total API load tiny (at most ~6 GET calls, well within 240/min limit).
+        current_data = await client.market_vacancies_all(
+            profession=profession,
+            place=place,
+            level=level,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            country=eff_country,
+            has_salary=True if min_salary_kzt is not None else None,
+            limit=limit,
+            fresh=False,
+        )
+        recent_data = await client.market_vacancies_all(
+            profession=profession,
+            place=place,
+            level=level,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            country=eff_country,
+            has_salary=True if min_salary_kzt is not None else None,
+            published_after=cutoff_iso,
+            limit=min(limit, 100),
+            fresh=False,
+        )
+
+        current_raw = filter_by_eligibility(list(current_data.get('items') or []), eligibility)
+        recent_raw = filter_by_eligibility(
+            filter_since(list(recent_data.get('items') or []), window, now=ref_now),
+            eligibility,
+        )
+        if min_salary_kzt is not None:
+            current_raw = filter_min_salary(current_raw, min_salary_kzt)
+            recent_raw = filter_min_salary(recent_raw, min_salary_kzt)
+        if exclude_terms:
+            current_raw = filter_exclude(current_raw, exclude_terms)
+            recent_raw = filter_exclude(recent_raw, exclude_terms)
+        total_open = int(current_data.get('total') or len(current_raw))
+        all_items = _merge_dedup(current_raw, recent_raw)
+        scanned_count = len(all_items)
+
+        all_paired: list[tuple[dict[str, Any], VacancyFit]] = [
+            (item, compute_fit(item.get('skills'), user_skills)) for item in all_items
+        ]
+        matching_now_pairs = [
+            (item, fit) for item, fit in all_paired if fit.total > 0 and len(fit.missing) <= missing_max
+        ]
+        matching_before_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
+        matching_new_pairs: list[tuple[dict[str, Any], VacancyFit]] = []
+        for item, fit in matching_now_pairs:
+            pub = parse_published_at(item.get('published_at'))
+            if pub is not None and pub >= cutoff:
+                matching_new_pairs.append((item, fit))
+            else:
+                matching_before_pairs.append((item, fit))
+
+        matching_now = len(matching_now_pairs)
+        matching_before = len(matching_before_pairs)
+        new_matching = len(matching_new_pairs)
+        new_total = len(recent_raw)
+
+        recent_paired: list[tuple[dict[str, Any], VacancyFit]] = [
+            (item, compute_fit(item.get('skills'), user_skills)) for item in recent_raw
+        ]
+        recent_paired.sort(key=lambda pair: fit_sort_key(pair[1]), reverse=True)
+        top_new_pairs = recent_paired[:TOP_NEW_COUNT]
+
+        top_gaps = top_missing_skills([fit for _, fit in all_paired], limit=5)
+        top_missing_payload = [{'skill': name, 'count': count} for name, count in top_gaps]
+        matching_now_items = [item for item, _ in matching_now_pairs]
+        salary_sample_size = len(matching_now_items)
+        medians = compute_salary_medians(matching_now_items)
 
     if top_new_pairs:
         save_last_vacancies([item for item, _ in top_new_pairs])
@@ -310,14 +423,15 @@ async def run_me(
             'eligibility': eligibility,
             'level': level,
         },
-        'scanned': len(all_items),
+        'scanned': scanned_count,
         'total_open': total_open,
-        'matching_now': len(matching_now_pairs),
-        'matching_before': len(matching_before_pairs),
-        'new_matching': len(matching_new_pairs),
-        'new_total': len(recent_raw),
+        'matching_now': matching_now,
+        'matching_before': matching_before,
+        'new_matching': new_matching,
+        'new_total': new_total,
+        'salary_sample_size': salary_sample_size,
         'medians': medians,
-        'top_missing': [{'skill': name, 'count': count} for name, count in top_gaps],
+        'top_missing': top_missing_payload,
         'top_new': [
             {
                 **item,
@@ -353,18 +467,18 @@ async def run_me(
     summary.append(', '.join(skill_label(s) for s in user_skills) + '\n', style='bold #FAFAFA')
 
     summary.append(f"{cli['me_matching_label']}: ", style=TEXT_MUTED)
-    summary.append(fmt_count(len(matching_now_pairs)), style=f'bold {GREEN}')
+    summary.append(fmt_count(matching_now), style=f'bold {GREEN}')
     summary.append(
         '  '
         + cli['me_week_ago_inline'].format(
-            before=fmt_count(len(matching_before_pairs)),
-            added=fmt_count(len(matching_new_pairs)),
+            before=fmt_count(matching_before),
+            added=fmt_count(new_matching),
         ),
         style=TEXT_MUTED,
     )
-    if total_open > len(all_items):
+    if total_open > scanned_count:
         summary.append(
-            f" ({cli['me_sample_note'].format(scanned=fmt_count(len(all_items)), total=fmt_count(total_open))})",
+            f" ({cli['me_sample_note'].format(scanned=fmt_count(scanned_count), total=fmt_count(total_open))})",
             style=TEXT_MUTED,
         )
     summary.append('\n')
@@ -372,20 +486,23 @@ async def run_me(
     summary.append(f"{cli['me_salary_label']}: ", style=TEXT_MUTED)
     if medians:
         med_parts = [f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in medians]
-        summary.append(' · '.join(med_parts) + '\n', style=f'bold {GREEN}')
+        summary.append(' · '.join(med_parts), style=f'bold {GREEN}')
+        if salary_sample_size > 0:
+            summary.append(f'  (sample of {fmt_count(salary_sample_size)})', style=TEXT_MUTED)
+        summary.append('\n')
     else:
         summary.append(f"{cli['me_no_salary']}\n", style=TEXT_MUTED)
 
     summary.append(f"{cli['me_gaps_label']}: ", style=TEXT_MUTED)
-    if top_gaps:
-        gaps_text = ', '.join(f'{name} ({count})' for name, count in top_gaps)
+    if top_missing_payload:
+        gaps_text = ', '.join(f"{g['skill']} ({g['count']})" for g in top_missing_payload)
         summary.append(gaps_text, style=AMBER)
     else:
         summary.append(cli['vac_all_skills_covered'], style=GREEN)
 
     console.print(Panel(summary, title=title, border_style='#27272A'))
 
-    if not all_items and eff_country != 'kz':
+    if total_open == 0 and eff_country != 'kz':
         console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(eff_country, lang))}[/]")
         return 0
 

@@ -7,15 +7,64 @@ from typing import Any
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.charts import skill_label
 from careerflow_cli.config import UserConfig
-from careerflow_cli.personal import extract_profile_skills
 
-_SKILL_ALIASES = {
+_SKILL_ALIASES: dict[str, str] = {
+    'py': 'python',
+    'python3': 'python',
     'reactjs': 'react',
     'vuejs': 'vue',
     'nodejs': 'node',
+    'nextjs': 'nextjs',
+    'pg': 'postgresql',
     'postgres': 'postgresql',
+    'psql': 'postgresql',
+    'mongo': 'mongodb',
+    'mssql': 'sqlserver',
     'k8s': 'kubernetes',
+    'kube': 'kubernetes',
     'golang': 'go',
+    'js': 'javascript',
+    'ts': 'typescript',
+    'sklearn': 'scikitlearn',
+    'scikit': 'scikitlearn',
+    'torch': 'pytorch',
+    'tf': 'terraform',
+    'pbi': 'powerbi',
+    'googlecloud': 'gcp',
+    'apacheairflow': 'airflow',
+    'apachekafka': 'kafka',
+    'apachespark': 'spark',
+    'csharp': 'c#',
+    'cpp': 'c++',
+    'dotnet': 'net',
+    'ghactions': 'githubactions',
+}
+
+_CANONICAL_DISPLAY: dict[str, str] = {
+    'python': 'Python',
+    'react': 'React',
+    'vue': 'Vue',
+    'node': 'Node.js',
+    'nextjs': 'Next.js',
+    'postgresql': 'PostgreSQL',
+    'mongodb': 'MongoDB',
+    'sqlserver': 'SQL Server',
+    'kubernetes': 'Kubernetes',
+    'go': 'Go',
+    'javascript': 'JavaScript',
+    'typescript': 'TypeScript',
+    'scikitlearn': 'scikit-learn',
+    'pytorch': 'PyTorch',
+    'terraform': 'Terraform',
+    'powerbi': 'Power BI',
+    'gcp': 'GCP',
+    'airflow': 'Airflow',
+    'kafka': 'Kafka',
+    'spark': 'Spark',
+    'c#': 'C#',
+    'c++': 'C++',
+    'net': '.NET',
+    'githubactions': 'GitHub Actions',
 }
 
 
@@ -24,10 +73,38 @@ def normalize_skill(name: str) -> str:
     return _SKILL_ALIASES.get(raw, raw)
 
 
+def canonicalize_skill(name: str) -> str:
+    """Resolve common shorthand skill aliases (e.g. `pg` -> `PostgreSQL`, `sklearn` -> `scikit-learn`)."""
+    clean = str(name).strip()
+    if not clean:
+        return ''
+    raw_key = ''.join(ch for ch in clean.lower() if ch not in ' ._-')
+    if raw_key in _SKILL_ALIASES:
+        canonical_key = _SKILL_ALIASES[raw_key]
+        return _CANONICAL_DISPLAY.get(canonical_key, clean)
+    return clean
+
+
+def canonicalize_skills(skills: list[str]) -> list[str]:
+    """Expand aliases and deduplicate skills while preserving order."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in skills:
+        canon = canonicalize_skill(raw)
+        if not canon:
+            continue
+        norm = normalize_skill(canon)
+        if norm in seen:
+            continue
+        seen.add(norm)
+        out.append(canon)
+    return out
+
+
 def parse_skills_csv(raw: str | None) -> list[str]:
     if not raw:
         return []
-    return [s.strip() for s in raw.replace(';', ',').split(',') if s.strip()]
+    return canonicalize_skills([s.strip() for s in raw.replace(';', ',').split(',') if s.strip()])
 
 
 @dataclass(frozen=True)
@@ -65,6 +142,21 @@ def compute_fit(vacancy_skills: list[str] | None, user_skills: list[str]) -> Vac
         else:
             missing.append(clean)
     return VacancyFit(matched=matched, total=len(seen), missing=tuple(missing))
+
+
+def fit_from_match_item(item: dict[str, Any], user_skills: list[str]) -> VacancyFit:
+    """Build VacancyFit from server-provided `matched_skills`/`missing_skills`, falling back to `compute_fit`."""
+    matched_raw = item.get('matched_skills')
+    missing_raw = item.get('missing_skills')
+    if isinstance(matched_raw, list) and isinstance(missing_raw, list):
+        matched_clean = [str(s).strip() for s in matched_raw if str(s).strip()]
+        missing_clean = tuple(str(s).strip() for s in missing_raw if str(s).strip())
+        return VacancyFit(
+            matched=len(matched_clean),
+            total=len(matched_clean) + len(missing_clean),
+            missing=missing_clean,
+        )
+    return compute_fit(item.get('skills'), user_skills)
 
 
 def fit_sort_key(fit: VacancyFit) -> tuple[int, float, int, int]:
@@ -115,6 +207,8 @@ async def resolve_user_skills(
     if explicit:
         return explicit
     if client.is_authenticated:
+        from careerflow_cli.personal import extract_profile_skills
+
         with contextlib.suppress(ApiError):
             profile_skills = await extract_profile_skills(client)
             if profile_skills:

@@ -5,6 +5,8 @@ network / 5xx / 429 responses, while caching read-only GETs in memory for 5 minu
 When authenticated with a `cf_cli_...` token, sends `Authorization: Bearer ...` without
 ever logging or echoing credentials in error messages.
 """
+from __future__ import annotations
+
 import asyncio
 import contextlib
 import json
@@ -12,13 +14,20 @@ import os
 import secrets
 import time
 from collections.abc import Callable, Sequence
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlparse
-
-import httpx
 
 from careerflow_cli import __version__
 from careerflow_cli.config import normalize_country
+from careerflow_cli.http_cache import (
+    DEFAULT_DISK_CACHE_TTL,
+    DiskCache,
+    disk_cache_disabled,
+    is_public_cacheable_path,
+)
+
+if TYPE_CHECKING:
+    import httpx
 
 DEFAULT_API_URL = 'https://careerflow.live'
 DEFAULT_CACHE_TTL = 300.0
@@ -153,6 +162,59 @@ CITY_LABELS: dict[str, dict[str, str]] = {
 MAX_VACANCIES_PAGE = 50
 MAX_VACANCIES_LIMIT = 200
 MAX_QUERY_LEN = 100
+MAX_MATCH_MISSING_MAX = 3
+MATCH_BUCKETS = ('all', 'exact', 'one', 'almost', 'matched')
+MATCH_SORTS = ('newest', 'salary', 'fit')
+
+
+def merge_match_counts(counts_list: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """Sum server `counts` dicts across multiple profession match responses."""
+    totals = {'all': 0, 'exact': 0, 'one': 0, 'almost': 0, 'matched': 0}
+    for counts in counts_list:
+        if not isinstance(counts, dict):
+            continue
+        for key in totals:
+            totals[key] += int(counts.get(key) or 0)
+    return totals
+
+
+def merge_top_missing(
+    lists: Sequence[Sequence[dict[str, Any]]],
+    *,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Aggregate server `top_missing` entries across multiple professions."""
+    agg: dict[str, dict[str, Any]] = {}
+    for entries in lists:
+        for entry in entries or ():
+            if not isinstance(entry, dict):
+                continue
+            raw_skill = str(entry.get('skill') or '').strip()
+            if not raw_skill:
+                continue
+            key = raw_skill.lower()
+            row = agg.get(key)
+            if row is None:
+                row = {'skill': raw_skill, 'count': 0, 'only_missing': 0}
+                agg[key] = row
+            row['count'] += int(entry.get('count') or 0)
+            row['only_missing'] += int(entry.get('only_missing') or 0)
+            if entry.get('one_of_two') is not None:
+                row['one_of_two'] = int(row.get('one_of_two', 0)) + int(entry['one_of_two'])
+    ranked = sorted(agg.values(), key=lambda r: (-r['count'], -r['only_missing'], r['skill'].lower()))
+    return ranked[:limit] if limit is not None else ranked
+
+
+def _match_item_fit_key(item: dict[str, Any]) -> tuple[int, float, int, int]:
+    matched = item.get('matched_skills')
+    missing = item.get('missing_skills')
+    if isinstance(matched, list) and isinstance(missing, list):
+        m_cnt = len(matched)
+        miss_cnt = len(missing)
+        total = m_cnt + miss_cnt
+        ratio = m_cnt / total if total > 0 else -1.0
+        return (1 if total > 0 else 0, ratio, -miss_cnt, m_cnt)
+    return (0, -1.0, 0, 0)
 
 
 def api_country_param(country: str | None) -> str | None:
@@ -257,6 +319,9 @@ class CareerFlowClient:
         retry_delay: float = 1.5,
         transport: httpx.AsyncBaseTransport | None = None,
         on_busy: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
+        use_disk_cache: bool = False,
+        disk_cache: DiskCache | None = None,
+        disk_cache_ttl: float = DEFAULT_DISK_CACHE_TTL,
     ) -> None:
         resolved = (base_url or os.environ.get('CAREERFLOW_API_URL') or DEFAULT_API_URL).rstrip('/')
         self.base_url = resolved
@@ -267,19 +332,38 @@ class CareerFlowClient:
         self._guest_token = secrets.token_hex(32)
         self._token: str | None = token.strip() if token and token.strip() else None
         self._cache: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, Any]] = {}
-        headers = {
+        if disk_cache is not None:
+            self._disk_cache: DiskCache | None = disk_cache
+        elif use_disk_cache and transport is None and not disk_cache_disabled():
+            self._disk_cache = DiskCache(ttl=disk_cache_ttl)
+        else:
+            self._disk_cache = None
+        self._timeout = timeout
+        self._transport = transport
+        self._headers = {
             'User-Agent': f'careerflow-cli/{__version__}',
             'Accept': 'application/json',
             'X-Guest-Token': self._guest_token,
         }
         if self._token:
-            headers['Authorization'] = f'Bearer {self._token}'
-        self._client = httpx.AsyncClient(
-            base_url=self.base_url,
-            timeout=timeout,
-            transport=transport,
-            headers=headers,
-        )
+            self._headers['Authorization'] = f'Bearer {self._token}'
+        self._client: httpx.AsyncClient | None = None
+
+    def _ensure_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            import httpx
+
+            self._client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self._timeout,
+                transport=self._transport,
+                headers=dict(self._headers),
+            )
+        return self._client
+
+    @property
+    def token(self) -> str | None:
+        return self._token
 
     @property
     def is_authenticated(self) -> bool:
@@ -287,15 +371,22 @@ class CareerFlowClient:
 
     def set_token(self, token: str | None) -> None:
         clean = token.strip() if token and token.strip() else None
+        if clean == self._token:
+            return
         self._token = clean
         if clean:
-            self._client.headers['Authorization'] = f'Bearer {clean}'
+            self._headers['Authorization'] = f'Bearer {clean}'
+            if self._client is not None:
+                self._client.headers['Authorization'] = f'Bearer {clean}'
         else:
-            self._client.headers.pop('Authorization', None)
-        self.clear_cache()
+            self._headers.pop('Authorization', None)
+            if self._client is not None:
+                self._client.headers.pop('Authorization', None)
+        self.clear_private_cache()
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        if self._client is not None:
+            await self._client.aclose()
 
     async def __aenter__(self) -> Self:
         return self
@@ -305,6 +396,11 @@ class CareerFlowClient:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+
+    def clear_private_cache(self) -> None:
+        """Drop cached personal/account responses while preserving public `/market/*` cache."""
+        for key in [k for k in self._cache if not k[0].startswith('/market/')]:
+            self._cache.pop(key, None)
 
     def _parse_json(self, response: httpx.Response, path: str) -> Any:
         try:
@@ -323,10 +419,13 @@ class CareerFlowClient:
             return await self._request_with_retries(method, path, **kwargs)
 
     async def _request_with_retries(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        import httpx
+
+        http_client = self._ensure_client()
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):
             try:
-                response = await self._client.request(method, path, **kwargs)
+                response = await http_client.request(method, path, **kwargs)
             except httpx.TimeoutException as error:
                 last_error = error
                 if attempt < self.retries:
@@ -400,9 +499,17 @@ class CareerFlowClient:
             expires_at, cached = self._cache[key]
             if expires_at > now:
                 return cached
+        can_disk = self._disk_cache is not None and is_public_cacheable_path(path)
+        if not fresh and can_disk and self._disk_cache is not None:
+            hit, disk_data = self._disk_cache.get(self.base_url, 'GET', path, clean)
+            if hit:
+                self._cache[key] = (now + self.cache_ttl, disk_data)
+                return disk_data
         response = await self._request('GET', path, params=clean)
         data = self._parse_json(response, path)
         self._cache[key] = (now + self.cache_ttl, data)
+        if can_disk and self._disk_cache is not None:
+            self._disk_cache.set(self.base_url, 'GET', path, clean, data)
         return data
 
     # --- Public market endpoints ---
@@ -663,6 +770,249 @@ class CareerFlowClient:
         total = max(len(merged), total_sum - dups)
         return {'total': total, 'offset': 0, 'items': merged[:target]}
 
+    async def market_vacancies_match(
+        self,
+        *,
+        skills: Sequence[str],
+        profession: str | None = None,
+        place: str | None = None,
+        level: str | None = None,
+        city: str | None = None,
+        work_format: str | None = None,
+        eligibility: str | None = None,
+        fresh_days: int | None = None,
+        published_after: str | None = None,
+        q: str | None = None,
+        exclude: str | None = None,
+        has_salary: bool | None = None,
+        min_salary: int | None = None,
+        source: str | None = None,
+        sort: str | None = None,
+        bucket: str | None = None,
+        missing_max: int | None = None,
+        new_since: str | None = None,
+        country: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        """Query `POST /market/vacancies/match` for full-market skill-fit counts, top_missing, and ranked items."""
+        clean_skills = [str(s).strip() for s in skills if str(s).strip()]
+        payload: dict[str, Any] = {
+            'skills': clean_skills,
+            'offset': max(0, int(offset)),
+            'limit': max(1, min(int(limit), MAX_VACANCIES_PAGE)),
+        }
+        if profession and profession.strip():
+            payload['profession'] = profession.strip()
+        if place and place.strip():
+            payload['place'] = place.strip()
+        if level and level.strip():
+            payload['level'] = level.strip().lower()
+        clean_city = normalize_city(city)
+        if clean_city:
+            payload['city'] = clean_city
+        if work_format and work_format.strip():
+            payload['work_format'] = work_format.strip().lower()
+        if eligibility and eligibility.strip():
+            payload['eligibility'] = eligibility.strip().lower()
+        if fresh_days is not None:
+            payload['fresh_days'] = max(1, min(int(fresh_days), 30))
+        if published_after and published_after.strip():
+            payload['published_after'] = published_after.strip()
+        if q and q.strip():
+            payload['q'] = q.strip()[:MAX_QUERY_LEN]
+        if exclude and exclude.strip():
+            payload['exclude'] = exclude.strip()[:200]
+        if has_salary:
+            payload['has_salary'] = True
+        if min_salary is not None and int(min_salary) > 0:
+            payload['min_salary'] = int(min_salary)
+        if source and source.strip():
+            payload['source'] = source.strip().lower()
+        if sort and sort.strip():
+            payload['sort'] = sort.strip().lower()
+        if bucket and bucket.strip():
+            payload['bucket'] = bucket.strip().lower()
+        if missing_max is not None and 0 <= int(missing_max) <= MAX_MATCH_MISSING_MAX:
+            payload['missing_max'] = int(missing_max)
+        if new_since and new_since.strip():
+            payload['new_since'] = new_since.strip()
+        country_param = api_country_param(country)
+        if country_param:
+            payload['country'] = country_param
+
+        cache_key = (
+            '/market/vacancies/match',
+            (('body', json.dumps(payload, sort_keys=True, ensure_ascii=False)),),
+        )
+        now = time.monotonic()
+        if not fresh and cache_key in self._cache:
+            expires_at, cached = self._cache[cache_key]
+            if expires_at > now:
+                return cached
+        response = await self._request('POST', '/market/vacancies/match', json=payload)
+        data = self._parse_json(response, '/market/vacancies/match')
+        self._cache[cache_key] = (now + self.cache_ttl, data)
+        return data
+
+    async def market_vacancies_match_all(
+        self,
+        *,
+        skills: Sequence[str],
+        profession: str | Sequence[str] | None = None,
+        place: str | None = None,
+        level: str | None = None,
+        city: str | None = None,
+        work_format: str | None = None,
+        eligibility: str | None = None,
+        fresh_days: int | None = None,
+        published_after: str | None = None,
+        q: str | None = None,
+        exclude: str | None = None,
+        has_salary: bool | None = None,
+        min_salary: int | None = None,
+        source: str | None = None,
+        sort: str | None = None,
+        bucket: str | None = None,
+        missing_max: int | None = None,
+        new_since: str | None = None,
+        country: str | None = None,
+        limit: int = 20,
+        max_pages: int = 6,
+        item_filter: Callable[[dict[str, Any]], bool] | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        """Query `/market/vacancies/match` across 0/1/N professions, paginating through hidden items via `offset`."""
+        target = max(1, min(int(limit), MAX_VACANCIES_LIMIT))
+        if isinstance(profession, str):
+            profs: list[str | None] = [profession.strip()] if profession.strip() else [None]
+        elif profession is not None:
+            cleaned = list(dict.fromkeys(str(p).strip() for p in profession if str(p).strip()))
+            profs = cleaned or [None]
+        else:
+            profs = [None]
+
+        client_missing_cap = missing_max if (missing_max is not None and missing_max > MAX_MATCH_MISSING_MAX) else None
+        server_missing_max = missing_max if (missing_max is not None and 0 <= missing_max <= MAX_MATCH_MISSING_MAX) else None
+        needs_extra = item_filter is not None or client_missing_cap is not None
+
+        offsets = [0] * len(profs)
+        done = [False] * len(profs)
+        prof_totals = [0] * len(profs)
+        counts_parts: list[dict[str, Any]] = []
+        missing_parts: list[list[dict[str, Any]]] = []
+        cities_agg: dict[str, int] = {}
+
+        seen_keys: set[str] = set()
+        kept: list[dict[str, Any]] = []
+        raw_fetched = 0
+        client_matched_count = 0
+
+        for page_idx in range(max(1, max_pages)):
+            active = [i for i in range(len(profs)) if not done[i]]
+            if not active:
+                break
+            page_size = MAX_VACANCIES_PAGE if needs_extra else min(MAX_VACANCIES_PAGE, max(target - len(kept), 1))
+            if len(profs) > 1 and page_idx == 0:
+                page_size = min(MAX_VACANCIES_PAGE, max(page_size, target))
+
+            responses = await asyncio.gather(
+                *(
+                    self.market_vacancies_match(
+                        skills=skills,
+                        profession=profs[idx],
+                        place=place,
+                        level=level,
+                        city=city,
+                        work_format=work_format,
+                        eligibility=eligibility,
+                        fresh_days=fresh_days,
+                        published_after=published_after,
+                        q=q,
+                        exclude=exclude,
+                        has_salary=has_salary,
+                        min_salary=min_salary,
+                        source=source,
+                        sort=sort,
+                        bucket=bucket,
+                        missing_max=server_missing_max,
+                        new_since=new_since,
+                        country=country,
+                        offset=offsets[idx],
+                        limit=page_size,
+                        fresh=fresh,
+                    )
+                    for idx in active
+                )
+            )
+
+            for idx, data in zip(active, responses, strict=True):
+                if page_idx == 0:
+                    prof_totals[idx] = int(data.get('total') or 0)
+                    if isinstance(data.get('counts'), dict):
+                        counts_parts.append(data['counts'])
+                    if isinstance(data.get('top_missing'), list):
+                        missing_parts.append(data['top_missing'])
+                    for c_row in data.get('cities') or []:
+                        if isinstance(c_row, dict) and c_row.get('city'):
+                            cname = str(c_row['city']).strip().lower()
+                            cities_agg[cname] = cities_agg.get(cname, 0) + int(c_row.get('count') or 0)
+
+                page_items = list(data.get('items') or [])
+                offsets[idx] += len(page_items)
+                if len(page_items) < page_size or offsets[idx] >= prof_totals[idx]:
+                    done[idx] = True
+
+                for item in page_items:
+                    src = str(item.get('source') or '').strip().lower()
+                    sid = str(item.get('source_id') or '').strip()
+                    key = f'{src}:{sid}' if (src and sid) else str(item.get('url') or item.get('title') or '').strip()
+                    if key and key in seen_keys:
+                        continue
+                    if key:
+                        seen_keys.add(key)
+                    raw_fetched += 1
+                    if client_missing_cap is not None:
+                        miss = item.get('missing_skills')
+                        matched = item.get('matched_skills')
+                        if (
+                            isinstance(miss, list)
+                            and isinstance(matched, list)
+                            and ((len(miss) + len(matched)) == 0 or len(miss) > client_missing_cap)
+                        ):
+                            continue
+                    client_matched_count += 1
+                    if item_filter is not None and not item_filter(item):
+                        continue
+                    kept.append(item)
+
+            if len(kept) >= target:
+                break
+
+        if len(profs) > 1:
+            if sort == 'newest':
+                kept.sort(key=lambda item: str(item.get('published_at') or ''), reverse=True)
+            elif sort != 'salary':
+                kept.sort(key=_match_item_fit_key, reverse=True)
+
+        merged_counts = merge_match_counts(counts_parts)
+        merged_missing = merge_top_missing(missing_parts)
+        merged_cities = [
+            {'city': cname, 'count': cnt}
+            for cname, cnt in sorted(cities_agg.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        total_matched = client_matched_count if client_missing_cap is not None else sum(prof_totals)
+        return {
+            'total': total_matched,
+            'exhausted': all(done),
+            'counts': merged_counts,
+            'top_missing': merged_missing,
+            'cities': merged_cities,
+            'fetched': raw_fetched,
+            'items': kept[:target],
+        }
+
     async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]
         response = await self._request('POST', '/recommend', json={'skills': clean, 'lang': lang})
@@ -703,10 +1053,12 @@ class CareerFlowClient:
     async def account(self) -> dict[str, Any]:
         return await self._get('/account', fresh=True)
 
-    # --- Applications tracker ---
+    # --- Applications tracker (never cached) ---
 
-    async def list_applications(self, *, fresh: bool = False) -> dict[str, Any]:
-        return await self._get('/applications', fresh=fresh)
+    async def list_applications(self, *, fresh: bool = True) -> dict[str, Any]:
+        del fresh  # Applications are always fetched live so tracker state never goes stale.
+        response = await self._request('GET', '/applications')
+        return self._parse_json(response, '/applications')
 
     async def import_application(self, url: str) -> dict[str, Any]:
         response = await self._request('POST', '/applications/import', json={'url': url})
@@ -714,19 +1066,19 @@ class CareerFlowClient:
 
     async def add_application(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         response = await self._request('POST', '/applications', json=payload)
-        self.clear_cache()
+        self.clear_private_cache()
         return self._parse_json(response, '/applications'), response.status_code == 201
 
     async def update_application(self, application_id: str, changes: dict[str, Any]) -> dict[str, Any]:
         path = f'/applications/{application_id}'
         response = await self._request('PATCH', path, json=changes)
-        self.clear_cache()
+        self.clear_private_cache()
         return self._parse_json(response, path)
 
     async def delete_application(self, application_id: str) -> dict[str, Any]:
         path = f'/applications/{application_id}'
         response = await self._request('DELETE', path)
-        self.clear_cache()
+        self.clear_private_cache()
         return self._parse_json(response, path)
 
     # --- Recommendation history & roadmap progress ---

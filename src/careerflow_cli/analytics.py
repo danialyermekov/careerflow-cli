@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -793,28 +794,35 @@ async def run_digest(
 
     all_searches = load_searches()
     default_skills = await resolve_user_skills(None, client, cfg)
-    search_reports: list[dict[str, Any]] = []
-    for s_name, spec in all_searches.items():
+    sem = asyncio.Semaphore(4)
+
+    async def _evaluate_search(s_name: str, spec: dict[str, Any]) -> dict[str, Any]:
         spec_country = normalize_country(spec.get('country') or 'kz')
         pub_after = None
         if spec.get('since'):
             with contextlib.suppress(ValueError):
                 pub_after = since_to_published_after(str(spec['since']), now=ref_now)
-        data = await client.market_vacancies_all(
-            profession=spec.get('profession'),
-            place=spec.get('place'),
-            level=spec.get('level'),
-            city=spec.get('city'),
-            work_format=spec.get('work_format'),
-            eligibility=spec.get('eligibility'),
-            published_after=pub_after,
-            q=spec.get('query'),
-            has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
-            source=spec.get('source'),
-            country=spec_country,
-            limit=int(spec.get('limit') or 50),
-            fresh=False,
-        )
+        async with sem:
+            data = await client.market_vacancies_all(
+                profession=spec.get('profession'),
+                place=spec.get('place'),
+                level=spec.get('level'),
+                city=spec.get('city'),
+                work_format=spec.get('work_format'),
+                eligibility=spec.get('eligibility'),
+                published_after=pub_after,
+                q=spec.get('query'),
+                has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
+                source=spec.get('source'),
+                country=spec_country,
+                limit=int(spec.get('limit') or 50),
+                fresh=False,
+            )
+            spec_skills = (
+                await resolve_user_skills(spec.get('skills'), client, cfg)
+                if spec.get('skills')
+                else default_skills
+            )
         items = filter_by_eligibility(list(data.get('items') or []), spec.get('eligibility'))
         if spec.get('since'):
             with contextlib.suppress(ValueError):
@@ -824,11 +832,6 @@ async def run_digest(
                 items = filter_min_salary(items, parse_min_salary(str(spec['min_salary']), default_country=spec_country))
         if spec.get('exclude'):
             items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
-        spec_skills = (
-            await resolve_user_skills(spec.get('skills'), client, cfg)
-            if spec.get('skills')
-            else default_skills
-        )
         fits = None
         if spec_skills:
             paired = apply_fit_and_filter(
@@ -853,11 +856,15 @@ async def run_digest(
                     ready_new += 1
         if mark_seen:
             update_seen(s_name, fetched_ids)
-        search_reports.append({
+        return {
             'name': s_name,
             'new_count': new_count,
             'ready_new': ready_new if fits is not None else None,
-        })
+        }
+
+    search_reports = list(
+        await asyncio.gather(*(_evaluate_search(s_name, spec) for s_name, spec in all_searches.items()))
+    )
 
     apps_summary: dict[str, Any] | None = None
     stale_apps: list[dict[str, Any]] = []
@@ -910,6 +917,40 @@ async def run_digest(
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
+    if getattr(args, 'short', False):
+        short_lines: list[str] = []
+        c_lbl = country_short(eff_country, lang)
+        mkt_short = f"{c_lbl}: {fmt_count(payload['market']['open'])} open"
+        if latest_pt is not None:
+            new_s = cli['digest_market_new'].format(
+                count=fmt_count(int(latest_pt.get('new', 0))),
+                day=fmt_short_day(str(latest_pt.get('day') or ''), lang),
+            )
+            mkt_short += f' ({new_s})'
+        short_lines.append(mkt_short)
+        if search_reports:
+            parts: list[str] = []
+            for rep in search_reports:
+                if rep['new_count'] > 0:
+                    entry = f"{rep['name']} +{rep['new_count']}"
+                    if rep['ready_new']:
+                        entry += f" ({rep['ready_new']} ready)"
+                else:
+                    entry = f"{rep['name']} 0"
+                parts.append(entry)
+            short_lines.append(f"{cli['digest_searches_head']}: " + ', '.join(parts))
+        if apps_summary is not None:
+            reached = apps_summary.get('reached') or {}
+            apps_line = (
+                f"{cli['digest_apps_head']}: {int(apps_summary.get('total', 0))} total, "
+                f"{int(reached.get('interview', 0))} interview, {int(reached.get('offer', 0))} offer"
+            )
+            if stale_apps:
+                apps_line += f', {len(stale_apps)} stale >={stale_days}d'
+            short_lines.append(apps_line)
+        console.print('\n'.join(short_lines))
+        return 0
+
     lines: list[str] = []
     mkt_line = cli['digest_market_line'].format(
         open=fmt_count(payload['market']['open']),
@@ -959,7 +1000,8 @@ async def run_digest(
             lines.append(f"  [{AMBER}]{cli['digest_apps_stale_head'].format(days=stale_days)}[/]")
             for st in stale_apps[:6]:
                 lines.append(
-                    f"    [{TEXT_MUTED}]{st['id']}[/] {st['title']} · {st['company']} "
+                    f"    [{TEXT_MUTED}]{markup_escape(str(st['id']))}[/] "
+                    f"{markup_escape(str(st['title']))} · {markup_escape(str(st['company']))} "
                     f"[{AMBER}]({st['days']}d)[/]"
                 )
         else:

@@ -1,11 +1,12 @@
 """`careerflow doctor`: self-diagnostics for CLI version, API reachability, auth, config, and optional extras."""
+from __future__ import annotations
+
 import importlib.util
 import json
 import platform
 import time
 from typing import Any
 
-import httpx
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
@@ -36,6 +37,8 @@ async def run_doctor(
     mcp_available: bool | None = None,
 ) -> int:
     """Inspect local setup and live API health without exposing secrets or email."""
+    import httpx
+
     cli = tr_cli(lang)
     eff_country = normalize_country(country or cfg.country)
     resolved_method = method or detect_install_method()
