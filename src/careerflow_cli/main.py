@@ -107,6 +107,7 @@ from careerflow_cli.i18n import (
     format_api_error,
     tr_cli,
 )
+from careerflow_cli.mcp_install import MCP_CLIENTS, MCP_MODES, run_mcp_install_cli
 from careerflow_cli.mcp_server import run_mcp_stdio
 from careerflow_cli.me import DEFAULT_ME_DAYS, DEFAULT_ME_LIMIT, DEFAULT_ME_MISSING_MAX, run_me
 from careerflow_cli.notify import send_notification
@@ -157,6 +158,7 @@ from careerflow_cli.seen_store import (
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+from careerflow_cli.setup_wizard import run_init_wizard
 from careerflow_cli.update_check import (
     STARTUP_CHECK_TIMEOUT,
     check_for_update,
@@ -507,7 +509,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument('-y', '--yes', action='store_true', dest='assume_yes', help='install without confirmation prompt')
     p_upd.add_argument('--json', action='store_true', dest='as_json')
 
-    sub.add_parser('mcp', help='run read-only stdio MCP server for Claude Desktop, Cursor, and other MCP clients')
+    p_mcp = sub.add_parser('mcp', help='run stdio MCP server or install config for Claude Desktop, Cursor, or Claude Code')
+    mcp_sub = p_mcp.add_subparsers(dest='mcp_action')
+    p_mcp_inst = mcp_sub.add_parser('install', help='add CareerFlow MCP server to Claude Desktop, Cursor, or Claude Code config')
+    p_mcp_inst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code')
+    p_mcp_inst.add_argument('--mode', choices=MCP_MODES, default='auto', help='launch mode: auto | uvx | local (default auto)')
+    p_mcp_inst.add_argument('--project', action='store_true', help='write project-scoped config (.cursor/mcp.json or .mcp.json)')
+    p_mcp_inst.add_argument('--path', default=None, metavar='FILE', help='explicit target JSON config path')
+    p_mcp_inst.add_argument('--dry-run', action='store_true', help='preview target path and JSON entry without modifying files')
+    p_mcp_inst.add_argument('--json', action='store_true', dest='as_json')
+    p_mcp_uninst = mcp_sub.add_parser('uninstall', help='remove CareerFlow MCP server entry from client config')
+    p_mcp_uninst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code')
+    p_mcp_uninst.add_argument('--project', action='store_true', help='target project-scoped config')
+    p_mcp_uninst.add_argument('--path', default=None, metavar='FILE', help='explicit target JSON config path')
+    p_mcp_uninst.add_argument('--dry-run', action='store_true', help='preview removal without modifying files')
+    p_mcp_uninst.add_argument('--json', action='store_true', dest='as_json')
+
+    p_init = sub.add_parser('init', help='interactive quick setup for market, language, skills, and a starter saved search')
+    p_init.add_argument('--country', type=_country_arg, default=None, dest='init_country', metavar='kz|ru', help='default market: kz | ru')
+    p_init.add_argument('--lang', choices=LANGS, default=None, dest='init_lang', help='default language: en | ru | kk')
+    p_init.add_argument('--place', default=None, dest='init_place', help='default place: all | country | remote')
+    p_init.add_argument('--skills', default=None, dest='init_skills', help='comma-separated core skills')
+    p_init.add_argument('--search-name', default=None, dest='init_search_name', help='optional starter saved search name')
+    p_init.add_argument('--profession', nargs='+', action='extend', default=None, dest='init_profession', metavar='ROLE', help='profession(s) for starter saved search')
+    p_init.add_argument('--city', default=None, dest='init_city', help='city for starter saved search')
+    p_init.add_argument('--yes', action='store_true', dest='non_interactive', help='save defaults without prompting')
+    p_init.add_argument('--json', action='store_true', dest='as_json')
 
     p_doc = sub.add_parser('doctor', help='check CLI version, API reachability, auth status, config, and MCP extra')
     _add_country_arg(p_doc)
@@ -1789,7 +1816,7 @@ async def _run_subcommand(
     return 0
 
 
-_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'open', 'last', 'learn', 'search', 'completion'})
+_NO_SPINNER_COMMANDS = frozenset({'login', 'config', 'init', 'open', 'last', 'learn', 'search', 'completion'})
 
 
 class _SpinnerTracker:
@@ -1915,7 +1942,35 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         return _run_seen_command(args, Console(no_color=no_color))
 
     if args.command == 'mcp':
+        mcp_action = getattr(args, 'mcp_action', None)
+        if mcp_action in {'install', 'uninstall'}:
+            return run_mcp_install_cli(
+                action=mcp_action,
+                client=args.client,
+                path=args.path,
+                project=bool(args.project),
+                mode=getattr(args, 'mode', 'auto'),
+                api_url=api_url,
+                dry_run=bool(args.dry_run),
+                as_json=bool(args.as_json),
+                console=Console(no_color=no_color),
+            )
         return run_mcp_stdio(api_url=api_url)
+
+    if args.command == 'init':
+        return run_init_wizard(
+            console=Console(no_color=no_color),
+            cfg=cfg,
+            country=getattr(args, 'init_country', None),
+            lang=getattr(args, 'init_lang', None),
+            place=getattr(args, 'init_place', None),
+            skills=getattr(args, 'init_skills', None),
+            search_name=getattr(args, 'init_search_name', None),
+            profession=getattr(args, 'init_profession', None),
+            city=getattr(args, 'init_city', None),
+            non_interactive=bool(getattr(args, 'non_interactive', False)),
+            as_json=bool(getattr(args, 'as_json', False)),
+        )
 
     if args.command in {'update', 'upgrade'}:
         console = Console(no_color=no_color)

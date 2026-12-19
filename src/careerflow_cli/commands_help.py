@@ -45,6 +45,7 @@ _COMMAND_GROUPS: dict[str, str] = {
     'ask': 'personal',
     'learn': 'personal',
     'config': 'tools',
+    'init': 'tools',
     'completion': 'tools',
     'update': 'tools',
     'doctor': 'tools',
