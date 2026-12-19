@@ -1,4 +1,6 @@
-# Benchmark: Standard Web Search vs CareerFlow MCP + Agent Skill
+# Benchmark (v1, KZ-only): Standard Web Search vs CareerFlow MCP + Agent Skill
+
+> **Newer benchmark available:** see **[`benchmarks/mcp-vs-web-v2/README.md`](../mcp-vs-web-v2/README.md)** for the 30-run **KZ + RU 3-arm benchmark** (`WebSearch + WebFetch` vs `MCP 0.5.0` vs `New MCP`) with objective server ground-truth verification, auth/keyring isolation, and pre/post drift checks. This folder preserves the original v1 KZ-only 12-run benchmark untouched.
 
 Controlled A/B benchmark measuring **latency, agent turns, token consumption, API-equivalent cost, market coverage, and repeatability** when answering realistic Kazakhstan IT job-search and market-analytics prompts in Claude Code.
 

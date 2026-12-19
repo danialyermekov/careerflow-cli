@@ -1,0 +1,166 @@
+{
+  "p1_kz_da_fit": {
+    "fetched_at_utc": "2026-12-19T12:50:58.021870+00:00",
+    "country": "KZ",
+    "missing_max": 2,
+    "expected_matched_count": 31,
+    "expected_ready_count": 23,
+    "counts": {
+      "all": 71,
+      "exact": 7,
+      "one": 16,
+      "almost": 12,
+      "matched": 35
+    },
+    "top_missing": [
+      {
+        "skill": "tableau",
+        "count": 5,
+        "only_missing": 4
+      },
+      {
+        "skill": "machine learning",
+        "count": 4,
+        "only_missing": 2
+      },
+      {
+        "skill": "etl",
+        "count": 4,
+        "only_missing": 1
+      },
+      {
+        "skill": "a/b testing",
+        "count": 3,
+        "only_missing": 2
+      },
+      {
+        "skill": "product analytics",
+        "count": 3,
+        "only_missing": 2
+      },
+      {
+        "skill": "requirements",
+        "count": 3,
+        "only_missing": 2
+      },
+      {
+        "skill": "numpy",
+        "count": 3,
+        "only_missing": 0
+      },
+      {
+        "skill": "pandas",
+        "count": 3,
+        "only_missing": 0
+      },
+      {
+        "skill": "llm",
+        "count": 2,
+        "only_missing": 0
+      },
+      {
+        "skill": "statistics",
+        "count": 2,
+        "only_missing": 0
+      }
+    ],
+    "top3_cutoff_count": 4,
+    "top3_eligible": [
+      "tableau",
+      "machine learning",
+      "etl"
+    ],
+    "top5_cutoff_count": 3,
+    "top5_eligible": [
+      "tableau",
+      "machine learning",
+      "etl",
+      "a/b testing",
+      "product analytics",
+      "requirements",
+      "numpy",
+      "pandas"
+    ]
+  },
+  "p4_moscow_ml_fit_ru": {
+    "fetched_at_utc": "2026-12-19T12:50:58.276336+00:00",
+    "country": "RU",
+    "missing_max": 1,
+    "expected_matched_count": 27,
+    "expected_ready_count": 27,
+    "counts": {
+      "all": 575,
+      "exact": 1,
+      "one": 26,
+      "almost": 129,
+      "matched": 156
+    },
+    "top_missing": [
+      {
+        "skill": "machine learning",
+        "count": 97,
+        "only_missing": 15
+      },
+      {
+        "skill": "llm",
+        "count": 67,
+        "only_missing": 4
+      },
+      {
+        "skill": "prototyping",
+        "count": 18,
+        "only_missing": 0
+      },
+      {
+        "skill": "c++",
+        "count": 13,
+        "only_missing": 1
+      },
+      {
+        "skill": "computer vision",
+        "count": 12,
+        "only_missing": 0
+      },
+      {
+        "skill": "nlp",
+        "count": 12,
+        "only_missing": 0
+      },
+      {
+        "skill": "rag",
+        "count": 10,
+        "only_missing": 0
+      },
+      {
+        "skill": "spark",
+        "count": 10,
+        "only_missing": 0
+      },
+      {
+        "skill": "deep learning",
+        "count": 9,
+        "only_missing": 1
+      },
+      {
+        "skill": "kubernetes",
+        "count": 8,
+        "only_missing": 0
+      }
+    ],
+    "top3_cutoff_count": 18,
+    "top3_eligible": [
+      "machine learning",
+      "llm",
+      "prototyping"
+    ],
+    "top5_cutoff_count": 12,
+    "top5_eligible": [
+      "machine learning",
+      "llm",
+      "prototyping",
+      "c++",
+      "computer vision",
+      "nlp"
+    ]
+  }
+}
