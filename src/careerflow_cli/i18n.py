@@ -297,7 +297,7 @@ TEXT: dict[str, dict[str, object]] = {
             'doctor_config': 'Config',
             # careerflow roi
             'roi_title': 'Skill ROI · next skill impact',
-            'roi_baseline': 'Ready now (<=1 missing): {ready} · Exact 100% match: {exact} (of {scanned} postings with skills)',
+            'roi_baseline': 'Ready now (<=1 missing): {ready} · Exact 100% match: {exact} (of {scanned} postings)',
             'roi_col_ready': '+Ready',
             'roi_col_exact': '+Exact',
             'roi_col_demand': 'Missing in',
@@ -715,7 +715,7 @@ TEXT: dict[str, dict[str, object]] = {
             'doctor_config': 'Конфиг',
             # careerflow roi
             'roi_title': 'ROI навыков · эффект следующего навыка',
-            'roi_baseline': 'Подходят сейчас (<=1 пробел): {ready} · Точное совпадение 100%: {exact} (из {scanned} вакансий с навыками)',
+            'roi_baseline': 'Подходят сейчас (<=1 пробел): {ready} · Точное совпадение 100%: {exact} (из {scanned} вакансий)',
             'roi_col_ready': '+Готовых',
             'roi_col_exact': '+100%',
             'roi_col_demand': 'Не хватает в',

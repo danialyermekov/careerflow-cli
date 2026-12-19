@@ -108,7 +108,8 @@ def compute_skill_roi(
         ready_now = exact_now + int(counts.get('one') or 0)
         with_skills = denom
 
-    all_norms = set(demand_items.keys()) | set(server_demand.keys())
+    # With whole-market counts, a skill seen only in the sample would be ranked on a different base: leave it out.
+    all_norms = set(server_demand) if has_server_one_of_two else set(demand_items) | set(server_demand)
     rows: list[dict[str, Any]] = []
     for norm in all_norms:
         matched_postings = demand_items.get(norm) or []
@@ -331,7 +332,7 @@ async def run_roi(
         cli['roi_baseline'].format(
             ready=fmt_count(result['ready_now']),
             exact=fmt_count(result['exact_now']),
-            scanned=fmt_count(result['with_skills']),
+            scanned=fmt_count(result['market_total']),
         ),
         style=TEXT_MUTED,
     )

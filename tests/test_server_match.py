@@ -376,6 +376,8 @@ def test_roi_one_of_two_and_sample_labeling_in_roi_and_me(
     assert res_market['salary_sample_size'] == 2
     docker_m = next(r for r in res_market['skills'] if r['skill'] == 'Docker')
     assert docker_m['unlocks_ready'] == 38
+    # k8s is only in the two sampled postings, so it is not ranked next to whole-market counts.
+    assert [r['skill'] for r in res_market['skills']] == ['Docker']
 
     # 4. Terminal & Markdown output for `roi` and `me` explicitly label sample sizes
     monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
@@ -400,6 +402,7 @@ def test_roi_one_of_two_and_sample_labeling_in_roi_and_me(
     assert main_mod.main(['--no-color', 'roi'], client=client) == 0
     roi_text = capsys.readouterr().out
     assert 'sample 2' in roi_text.lower()
+    assert '(of 1 837 postings)' in roi_text.replace('\xa0', ' ')
 
     assert main_mod.main(['--no-color', 'me'], client=client) == 0
     me_text = capsys.readouterr().out
