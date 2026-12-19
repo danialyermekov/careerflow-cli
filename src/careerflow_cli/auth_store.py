@@ -113,8 +113,16 @@ def save_token(token: str, api_url: str | None = None, *, fallback_path: Path | 
         return 'file'
 
 
+def auth_disabled() -> bool:
+    """Return True when auth lookup is explicitly disabled via CAREERFLOW_NO_AUTH=1."""
+    val = (os.environ.get('CAREERFLOW_NO_AUTH') or '').strip().lower()
+    return val in {'1', 'true', 'yes', 'on'}
+
+
 def get_token(api_url: str | None = None, *, fallback_path: Path | None = None) -> str | None:
-    """Load the stored CLI token for `api_url`, or None when signed out."""
+    """Load the stored CLI token for `api_url`, or None when signed out or CAREERFLOW_NO_AUTH=1."""
+    if auth_disabled():
+        return None
     key = _account_key(api_url)
     with contextlib.suppress(*_keyring_errors()):
         import keyring

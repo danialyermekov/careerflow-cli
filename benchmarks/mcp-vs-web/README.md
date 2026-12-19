@@ -101,7 +101,12 @@ Each prompt appends the same formatting instruction:
 
 ## Reproduce it yourself (v2: 3 arms, KZ + RU, ground-truth quality check)
 
-`run_benchmark.py` now supports 3 counterbalanced arms in one run on the same day's data — `web`, `mcp_0_5_0` (`uvx --from "careerflow-cli[mcp]==0.5.0"`), and `mcp_new` (local repo) — plus 2 Russia prompts (`p4_moscow_ml_fit_ru`, `p5_compare_be_ml_da_ru`), `stdin=/dev/null` + isolated config dir per run, live `POST /market/vacancies/match` ground-truth verification (`ground_truth.json`), and an explicit improvements/regressions table comparing `mcp_new` vs `mcp_0_5_0`. New runs write to a fresh timestamped folder under `results/` without touching earlier results.
+`run_benchmark.py` runs 3 counterbalanced arms in one run on the same day's data: `web`, `mcp_0_5_0` (pre-installed into a reusable venv so `uvx` overhead does not skew startup), and `mcp_new` (local repo). Key fairness and isolation controls:
+
+- **Non-zero KZ + RU prompts:** Kazakhstan Data Analyst fit (`p1_kz_da_fit`), KZ compare (`p2`), KZ remote backend (`p3`), Moscow ML/DS fit (`p4_moscow_ml_fit_ru`), and RU compare (`p5_compare_be_ml_da_ru`).
+- **Zero credential/state leakage:** `stdin=/dev/null`, isolated config dir per run, `CAREERFLOW_NO_AUTH=1`, `CAREERFLOW_NO_CACHE=1`, and `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` so OS keychains (Windows Credential Manager, macOS Keychain, Linux SecretService) and `agent_seen.json` are never read.
+- **Fair quality scoring:** MCP arms are verified against `POST /market/vacancies/match` using a required `MATCHED=<N>; MISSING=<s1,s2,s3>` trailer, whole-token skill comparison, and tie-aware top-3 recall; `web` is evaluated on latency, turns, tokens, cost, and verified live URLs/job boards (never penalized against CareerFlow's internal DB counts).
+- **Reliability & drift guard:** 600s default timeout, explicit ok/error/timeout counts in reports, git commit + package versions in `run_meta.json`, and pre/post server snapshot checks to flag mid-run data drift. New runs write to a fresh timestamped folder under `results/`.
 
 Requires [Claude Code](https://docs.anthropic.com/en/docs/claude-code) signed in via OAuth (the script strips `ANTHROPIC_API_KEY` from child processes so your API key is never billed) and `uv`:
 
