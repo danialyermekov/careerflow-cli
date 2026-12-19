@@ -914,3 +914,94 @@ def _export_md(
         with path.open('a', encoding='utf8') as fh:
             fh.write(prefix + '\n'.join(new_row_lines) + '\n')
     return len(new_row_lines), skipped, len(existing_data_rows) + len(new_row_lines)
+
+
+_LEGAL_PREFIX_RE = re.compile(
+    r'\b(?:тоо|ооо|ао|зао|пао|ип|жшс|ақ|llc|inc|ltd|corp|gmbh|limited|company|co)\b\.?',
+    re.IGNORECASE,
+)
+_NON_ALNUM_RE = re.compile(r'[^\w\s]+', re.UNICODE)
+
+
+def _normalize_dedupe_text(raw: str | None, *, strip_legal: bool = False) -> str:
+    text = str(raw or '').strip().lower().replace('ё', 'е')
+    if not text:
+        return ''
+    if strip_legal:
+        text = _LEGAL_PREFIX_RE.sub(' ', text)
+    text = _NON_ALNUM_RE.sub(' ', text)
+    return ' '.join(text.split())
+
+
+def _vacancy_richness_score(item: dict[str, Any]) -> tuple[int, int, int, str]:
+    """Prefer items with salary, non-hh metadata, more skills, and newer published_at."""
+    has_salary = 1 if (item.get('salary_min') is not None or item.get('salary_max') is not None) else 0
+    non_hh = 1 if str(item.get('source') or '').strip().lower() != 'hh' else 0
+    skill_count = len(item.get('skills') or [])
+    published = str(item.get('published_at') or '')
+    return (has_salary, non_hh, skill_count, published)
+
+
+def dedupe_vacancies(
+    items: list[dict[str, Any]],
+    *,
+    country: str = 'kz',
+) -> tuple[list[dict[str, Any]], int]:
+    """Soft-deduplicate cross-posted vacancies by normalized (company, title).
+
+    Preserves the first-seen position in the list, keeps the richest card as primary,
+    and attaches `also_on` (other board display names) on merged copies without mutating inputs.
+    """
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    order: list[tuple[str, str] | tuple[str, int]] = []
+    singles: dict[int, dict[str, Any]] = {}
+
+    for idx, item in enumerate(items):
+        comp = _normalize_dedupe_text(item.get('company'), strip_legal=True)
+        title = _normalize_dedupe_text(item.get('title'))
+        if not comp or not title:
+            order.append(('__single__', idx))
+            singles[idx] = item
+            continue
+        key = (comp, title)
+        if key not in groups:
+            groups[key] = [item]
+            order.append(key)
+        else:
+            groups[key].append(item)
+
+    result: list[dict[str, Any]] = []
+    merged_count = 0
+    for marker in order:
+        if marker[0] == '__single__':
+            result.append(singles[int(marker[1])])
+            continue
+        group = groups[(str(marker[0]), str(marker[1]))]
+        if len(group) == 1:
+            result.append(group[0])
+            continue
+        merged_count += len(group) - 1
+        primary = max(group, key=_vacancy_richness_score)
+        primary_src = source_name(
+            primary.get('source'),
+            url=primary.get('url'),
+            country=primary.get('location_country') or country,
+        )
+        also_on: list[str] = []
+        for other in group:
+            if other is primary:
+                continue
+            other_src = source_name(
+                other.get('source'),
+                url=other.get('url'),
+                country=other.get('location_country') or country,
+            )
+            if other_src and other_src != primary_src and other_src not in also_on:
+                also_on.append(other_src)
+        if also_on:
+            copy = dict(primary)
+            copy['also_on'] = also_on
+            result.append(copy)
+        else:
+            result.append(primary)
+    return result, merged_count
