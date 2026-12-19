@@ -16,7 +16,12 @@ from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.fit import normalize_skill
 from careerflow_cli.i18n import country_market_label, country_short, tr_cli
-from careerflow_cli.me import compute_salary_medians
+from careerflow_cli.me import (
+    MIN_SALARY_SAMPLE,
+    compute_salary_medians,
+    is_hourly_salary,
+    is_monthly_or_annual_salary,
+)
 from careerflow_cli.professions import format_professions, profession_value, resolve_professions
 
 DEFAULT_CITIES_LIMIT = 200
@@ -99,6 +104,7 @@ def compute_city_breakdown(
         skill_counts: Counter[str] = Counter()
         skill_display: dict[str, str] = {}
         with_salary = 0
+        hourly = 0
 
         for item in group:
             raw_fmt = str(item.get('work_format') or '').strip().lower()
@@ -109,8 +115,10 @@ def compute_city_breakdown(
             elif raw_fmt == 'remote' or item.get('is_remote'):
                 remote += 1
 
-            if item.get('salary_min') or item.get('salary_max'):
+            if is_monthly_or_annual_salary(item):
                 with_salary += 1
+            elif is_hourly_salary(item):
+                hourly += 1
 
             seen_in_item: set[str] = set()
             for raw_skill in item.get('skills') or []:
@@ -135,7 +143,14 @@ def compute_city_breakdown(
             'hybrid': hybrid,
             'remote': remote,
             'with_salary': with_salary,
-            'medians': compute_salary_medians(group),
+            'hourly': hourly,
+            'medians': compute_salary_medians(
+                group,
+                min_sample=MIN_SALARY_SAMPLE,
+                include_hourly=False,
+                require_currency=True,
+                require_period=True,
+            ),
             'top_skills': top_skills,
         })
 

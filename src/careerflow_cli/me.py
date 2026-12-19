@@ -61,35 +61,98 @@ DEFAULT_ME_LIMIT = 200
 TOP_NEW_COUNT = 5
 
 
-def _monthly_salary_midpoint(item: dict[str, Any]) -> tuple[str, float] | None:
+MIN_SALARY_SAMPLE = 5
+_MONTHLY_PERIODS = frozenset({'month', 'monthly'})
+_ANNUAL_PERIODS = frozenset({'annual', 'year', 'yearly'})
+_HOURLY_PERIODS = frozenset({'hour', 'hourly'})
+
+
+def _positive_salary_bounds(item: dict[str, Any]) -> tuple[float | None, float | None]:
     lo_raw = item.get('salary_min')
     hi_raw = item.get('salary_max')
-    lo = float(lo_raw) if isinstance(lo_raw, (int, float)) and lo_raw > 0 else None
-    hi = float(hi_raw) if isinstance(hi_raw, (int, float)) and hi_raw > 0 else None
+    lo = float(lo_raw) if isinstance(lo_raw, (int, float)) and not isinstance(lo_raw, bool) and lo_raw > 0 else None
+    hi = float(hi_raw) if isinstance(hi_raw, (int, float)) and not isinstance(hi_raw, bool) and hi_raw > 0 else None
+    return lo, hi
+
+
+def is_monthly_or_annual_salary(item: dict[str, Any]) -> bool:
+    """Match server `/market/salaries` eligibility: month/annual period, non-empty currency, and positive amount."""
+    lo, hi = _positive_salary_bounds(item)
     if lo is None and hi is None:
+        return False
+    currency = str(item.get('salary_currency') or '').strip()
+    if not currency:
+        return False
+    period = str(item.get('salary_period') or '').strip().lower()
+    return period in _MONTHLY_PERIODS or period in _ANNUAL_PERIODS
+
+
+def is_hourly_salary(item: dict[str, Any]) -> bool:
+    """True when posting states a positive hourly salary with a currency."""
+    lo, hi = _positive_salary_bounds(item)
+    if lo is None and hi is None:
+        return False
+    currency = str(item.get('salary_currency') or '').strip()
+    if not currency:
+        return False
+    period = str(item.get('salary_period') or '').strip().lower()
+    return period in _HOURLY_PERIODS
+
+
+def _monthly_salary_midpoint(
+    item: dict[str, Any],
+    *,
+    include_hourly: bool = True,
+    require_currency: bool = False,
+    require_period: bool = False,
+) -> tuple[str, float] | None:
+    lo, hi = _positive_salary_bounds(item)
+    if lo is None and hi is None:
+        return None
+    raw_currency = str(item.get('salary_currency') or '').strip().upper()
+    if require_currency and not raw_currency:
+        return None
+    period = str(item.get('salary_period') or '').strip().lower()
+    if period in _HOURLY_PERIODS:
+        if not include_hourly:
+            return None
+    elif require_period and period not in _MONTHLY_PERIODS and period not in _ANNUAL_PERIODS:
         return None
     mid = (lo + hi) / 2.0 if (lo is not None and hi is not None) else (lo if lo is not None else hi)
     assert mid is not None
-    period = str(item.get('salary_period') or '').strip().lower()
-    if period in {'annual', 'year', 'yearly'}:
+    if period in _ANNUAL_PERIODS:
         mid /= 12.0
-    elif period in {'hour', 'hourly'}:
+    elif period in _HOURLY_PERIODS:
         mid *= 160.0
-    currency = str(item.get('salary_currency') or '').strip().upper() or 'KZT'
+    currency = raw_currency or 'KZT'
     return currency, mid
 
 
-def compute_salary_medians(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def compute_salary_medians(
+    items: list[dict[str, Any]],
+    *,
+    min_sample: int = 1,
+    include_hourly: bool = True,
+    require_currency: bool = False,
+    require_period: bool = False,
+) -> list[dict[str, Any]]:
     """Compute monthly median salary separately per currency across `items`."""
     buckets: dict[str, list[float]] = {}
     for item in items:
-        parsed = _monthly_salary_midpoint(item)
+        parsed = _monthly_salary_midpoint(
+            item,
+            include_hourly=include_hourly,
+            require_currency=require_currency,
+            require_period=require_period,
+        )
         if parsed is None:
             continue
         cur, val = parsed
         buckets.setdefault(cur, []).append(val)
     result: list[dict[str, Any]] = []
     for cur, vals in sorted(buckets.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        if len(vals) < min_sample:
+            continue
         result.append({
             'currency': cur,
             'median': round(statistics.median(vals)),

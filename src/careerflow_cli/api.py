@@ -654,6 +654,9 @@ class CareerFlowClient:
         target = max(1, min(limit, MAX_VACANCIES_LIMIT))
         items: list[dict[str, Any]] = []
         cities: list[dict[str, Any]] = []
+        updated: str | None = None
+        sources: dict[str, int] | None = None
+        with_salary: int | None = None
         offset = 0
         total = 0
         while len(items) < target:
@@ -675,16 +678,32 @@ class CareerFlowClient:
                 fresh=fresh,
             )
             total = int(data.get('total', total))
+            if updated is None and data.get('updated'):
+                updated = str(data['updated'])
             if not cities and isinstance(data.get('cities'), list):
                 cities = list(data['cities'])
+            if sources is None and isinstance(data.get('sources'), dict):
+                sources = {
+                    str(k): int(v)
+                    for k, v in data['sources'].items()
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)
+                }
+            if with_salary is None and isinstance(data.get('with_salary'), int) and not isinstance(data.get('with_salary'), bool):
+                with_salary = int(data['with_salary'])
             page_items = list(data.get('items') or [])
             items.extend(page_items)
             if len(page_items) < page_size or len(items) >= total:
                 break
             offset += len(page_items)
         out: dict[str, Any] = {'total': total, 'offset': 0, 'items': items[:target]}
+        if updated is not None:
+            out['updated'] = updated
         if cities:
             out['cities'] = cities
+        if sources is not None:
+            out['sources'] = sources
+        if with_salary is not None:
+            out['with_salary'] = with_salary
         return out
 
     async def market_vacancies_all(
@@ -754,8 +773,30 @@ class CareerFlowClient:
         merged: list[dict[str, Any]] = []
         dups = 0
         total_sum = 0
+        updated: str | None = None
+        cities_agg: dict[str, int] = {}
+        sources_agg: dict[str, int] = {}
+        all_have_sources = bool(results)
+        with_salary_sum = 0
+        all_have_with_salary = bool(results)
         for res in results:
             total_sum += int(res.get('total', 0))
+            if updated is None and res.get('updated'):
+                updated = str(res['updated'])
+            for c_row in res.get('cities') or []:
+                if isinstance(c_row, dict) and c_row.get('city'):
+                    cname = str(c_row['city']).strip().lower()
+                    cities_agg[cname] = cities_agg.get(cname, 0) + int(c_row.get('count') or 0)
+            if isinstance(res.get('sources'), dict):
+                for sk, sv in res['sources'].items():
+                    if isinstance(sv, (int, float)) and not isinstance(sv, bool):
+                        sources_agg[str(sk)] = sources_agg.get(str(sk), 0) + int(sv)
+            else:
+                all_have_sources = False
+            if isinstance(res.get('with_salary'), int) and not isinstance(res.get('with_salary'), bool):
+                with_salary_sum += int(res['with_salary'])
+            else:
+                all_have_with_salary = False
             for item in res.get('items') or []:
                 src = str(item.get('source') or '').strip().lower()
                 sid = str(item.get('source_id') or '').strip()
@@ -768,7 +809,19 @@ class CareerFlowClient:
                 merged.append(item)
         merged.sort(key=lambda item: str(item.get('published_at') or ''), reverse=True)
         total = max(len(merged), total_sum - dups)
-        return {'total': total, 'offset': 0, 'items': merged[:target]}
+        out: dict[str, Any] = {'total': total, 'offset': 0, 'items': merged[:target]}
+        if updated is not None:
+            out['updated'] = updated
+        if cities_agg:
+            out['cities'] = [
+                {'city': cname, 'count': cnt}
+                for cname, cnt in sorted(cities_agg.items(), key=lambda kv: (-kv[1], kv[0]))
+            ]
+        if all_have_sources:
+            out['sources'] = sources_agg
+        if all_have_with_salary:
+            out['with_salary'] = with_salary_sum
+        return out
 
     async def market_vacancies_match(
         self,
@@ -903,6 +956,11 @@ class CareerFlowClient:
         counts_parts: list[dict[str, Any]] = []
         missing_parts: list[list[dict[str, Any]]] = []
         cities_agg: dict[str, int] = {}
+        updated: str | None = None
+        sources_agg: dict[str, int] = {}
+        sources_seen_profs = 0
+        with_salary_sum = 0
+        with_salary_seen_profs = 0
 
         seen_keys: set[str] = set()
         kept: list[dict[str, Any]] = []
@@ -950,6 +1008,8 @@ class CareerFlowClient:
             for idx, data in zip(active, responses, strict=True):
                 if page_idx == 0:
                     prof_totals[idx] = int(data.get('total') or 0)
+                    if updated is None and data.get('updated'):
+                        updated = str(data['updated'])
                     if isinstance(data.get('counts'), dict):
                         counts_parts.append(data['counts'])
                     if isinstance(data.get('top_missing'), list):
@@ -958,6 +1018,14 @@ class CareerFlowClient:
                         if isinstance(c_row, dict) and c_row.get('city'):
                             cname = str(c_row['city']).strip().lower()
                             cities_agg[cname] = cities_agg.get(cname, 0) + int(c_row.get('count') or 0)
+                    if isinstance(data.get('sources'), dict):
+                        sources_seen_profs += 1
+                        for sk, sv in data['sources'].items():
+                            if isinstance(sv, (int, float)) and not isinstance(sv, bool):
+                                sources_agg[str(sk)] = sources_agg.get(str(sk), 0) + int(sv)
+                    if isinstance(data.get('with_salary'), int) and not isinstance(data.get('with_salary'), bool):
+                        with_salary_seen_profs += 1
+                        with_salary_sum += int(data['with_salary'])
 
                 page_items = list(data.get('items') or [])
                 offsets[idx] += len(page_items)
@@ -1003,7 +1071,7 @@ class CareerFlowClient:
             for cname, cnt in sorted(cities_agg.items(), key=lambda kv: (-kv[1], kv[0]))
         ]
         total_matched = client_matched_count if client_missing_cap is not None else sum(prof_totals)
-        return {
+        out: dict[str, Any] = {
             'total': total_matched,
             'exhausted': all(done),
             'counts': merged_counts,
@@ -1012,6 +1080,15 @@ class CareerFlowClient:
             'fetched': raw_fetched,
             'items': kept[:target],
         }
+        if updated is not None:
+            out['updated'] = updated
+        # Above the server's missing_max the client narrows the list itself, so these would not add up to `total`.
+        server_selection = client_missing_cap is None
+        if server_selection and sources_seen_profs == len(profs):
+            out['sources'] = sources_agg
+        if server_selection and with_salary_seen_profs == len(profs):
+            out['with_salary'] = with_salary_sum
+        return out
 
     async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]

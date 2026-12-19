@@ -39,12 +39,12 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 
 - `market_overview` — open counts (`open`, `in_country`, `remote`), 7-day new count, sources, top professions, and top skills
 - `role_brief` (0.5.1+) — single-turn dossier for one profession: open counts, 7d new, salaries with `n`, top 10 skills, sources, and top cities
-- `search_vacancies` — search by profession (single or comma-separated aliases), city, work format, eligibility, level, text query, salary, source, plus toggleable `exclude_seen` / `seen_bucket` and `hide_applied`
-- `match_skills_to_vacancies` — server-side full-market matching (`POST /market/vacancies/match`): readiness counts, top missing skills, and best matching vacancies (with `exclude_seen` / `seen_bucket` / `hide_applied`)
+- `search_vacancies` — search by profession (single or comma-separated aliases), city, work format, eligibility, level, text query, salary, source, plus toggleable `exclude_seen` / `seen_bucket` and `hide_applied`. Returns `updated`, full-selection `aggregates` (`sources` mapped via `source_name`, `with_salary` including hourly postings), page-scoped `page_aggregates`, and `filters` (`seen_skipped`, `applied_skipped`, `marked_seen`, `seen_bucket`)
+- `match_skills_to_vacancies` — server-side full-market matching (`POST /market/vacancies/match`): `updated`, `counts` (`all`, `missing_0`, `missing_1`, `missing_2_3`), `ready_count` (`missing_0 + missing_1`), `matched_count` (passing `missing_max`) alongside applied `missing_max`, full-selection `aggregates` (`top_missing_skills`, plus server `sources` mapped via `source_name` and `with_salary` including hourly postings; both omitted when `missing_max` is above 3), `page_aggregates`, and `filters`
 - `compare_professions` — side-by-side comparison of 2–6 professions (`open`, `in_country`, `remote`, 7d new, juniors, salaries, sources, top 5 skills)
 - `top_skills` — most demanded skills across the market or one profession
-- `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), filterable by place and level
-- `get_cities_breakdown` (0.5.1+) — server open counts per city plus sampled work-format split, salaries, and top skills
+- `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), filterable by place and level (includes `updated`, `min_sample_per_currency: 5`; `with_salary` counts month/annual postings only and excludes hourly)
+- `get_cities_breakdown` (0.5.1+) — `updated`, server open counts per city plus sampled work-format split, month/annual `sample_with_salary` (with separate `sample_hourly`), `sample_salaries` (only when `n >= 5` per currency, `min_sample_per_currency: 5`), and top skills
 - `get_my_profile` (0.5.1+) — read saved local defaults (country, language, place, saved skills, saved search names; no secrets)
 - `saved_searches` (0.5.1+) — list saved CLI searches or check unseen new vacancies across them
 - `manage_seen` — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`)

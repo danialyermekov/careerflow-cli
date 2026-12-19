@@ -1762,6 +1762,7 @@ async def _run_subcommand(
         dedupe_flag = bool(getattr(args, 'dedupe', False))
         match_counts: dict[str, int] | None = None
         match_top_missing: list[dict[str, Any]] | None = None
+        vac_updated: str | None = None
 
         used_server_match = False
         if needs_fit and user_skills:
@@ -1821,6 +1822,7 @@ async def _run_subcommand(
                     fresh=False,
                 )
                 used_server_match = True
+                vac_updated = match_data.get('updated')
                 items = list(match_data.get('items') or [])
                 if dedupe_flag:
                     items, _ = dedupe_vacancies(items, country=country)
@@ -1859,6 +1861,7 @@ async def _run_subcommand(
                 fresh=False,
             )
             raw_items = list(data.get('items') or [])
+            vac_updated = data.get('updated')
             total = int(data.get('total', 0))
             if exclude_seen:
                 raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
@@ -1902,7 +1905,7 @@ async def _run_subcommand(
             return 0
 
         if args.as_json:
-            payload: dict[str, Any] = {'country': country.upper(), 'total': total, 'items': items}
+            payload: dict[str, Any] = {'updated': vac_updated, 'country': country.upper(), 'total': total, 'items': items}
             if match_counts is not None:
                 payload['counts'] = match_counts
             if exclude_seen:
