@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow save <N...|URL>` and `careerflow saved [list|rm|clear]`: local offline vacancy shortlist without requiring login, with notes, range selection, and `.md`/`.csv`/`.json` export.
+
 ## [0.5.2] - 2026-12-19
 
 **MCP field names changed.** Scripts that read MCP responses need an update; AI clients pick up the new names themselves.

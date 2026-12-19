@@ -389,6 +389,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_show.add_argument('--skills', default=None, help='comma-separated skills to highlight matched vs missing skills')
     p_show.add_argument('--json', action='store_true', dest='as_json')
 
+    p_save = sub.add_parser('save', help='save vacancies from the last listing (or URLs) to your local shortlist without login')
+    p_save.add_argument('targets', nargs='+', metavar='N_OR_URL', help='vacancy numbers/ranges (e.g. 1 3, 1-4) or URL(s)')
+    p_save.add_argument('--note', default=None, help='optional short note attached to saved item(s)')
+    p_save.add_argument('--json', action='store_true', dest='as_json')
+
+    p_saved = sub.add_parser('saved', help='view, export, or manage your local vacancy shortlist (offline, no login required)')
+    p_saved.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
+    p_saved.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_saved.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_saved.add_argument('--json', action='store_true', dest='as_json')
+    p_saved.add_argument('-o', '--output', default=None, metavar='PATH', help='export shortlist to file (.csv, .json, .jsonl, .md)')
+    p_saved.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
+    saved_sub = p_saved.add_subparsers(dest='saved_action')
+    p_saved_list = saved_sub.add_parser('list', help='list saved vacancies')
+    p_saved_list.add_argument('--urls', action='store_true')
+    p_saved_list.add_argument('--csv', action='store_true', dest='as_csv')
+    p_saved_list.add_argument('--md', action='store_true', dest='as_md')
+    p_saved_list.add_argument('--json', action='store_true', dest='as_json')
+    p_saved_list.add_argument('-o', '--output', default=None, metavar='PATH')
+    p_saved_list.add_argument('--append', action='store_true')
+    p_saved_rm = saved_sub.add_parser('rm', help='remove item(s) from shortlist by number or range (e.g. 1 3, 1-2)')
+    p_saved_rm.add_argument('targets', nargs='+', metavar='N_OR_RANGE', help='1-based shortlist numbers or ranges to remove')
+    p_saved_rm.add_argument('--json', action='store_true', dest='as_json')
+    p_saved_clear = saved_sub.add_parser('clear', help='remove all vacancies from the local shortlist')
+    p_saved_clear.add_argument('--json', action='store_true', dest='as_json')
+
     p_search = sub.add_parser('search', help='manage saved vacancy searches (save, list, run, rm)')
     search_sub = p_search.add_subparsers(dest='search_action')
     p_search_save = search_sub.add_parser('save', help='save a named vacancy search')
@@ -2142,6 +2168,16 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
 
     if args.command == 'seen':
         return _run_seen_command(args, Console(no_color=no_color))
+
+    if args.command == 'save':
+        from careerflow_cli.shortlist import run_save
+
+        return run_save(args, Console(no_color=no_color), lang)
+
+    if args.command == 'saved':
+        from careerflow_cli.shortlist import run_saved
+
+        return run_saved(args, Console(no_color=no_color), lang)
 
     if args.command == 'mcp':
         mcp_action = getattr(args, 'mcp_action', None)
