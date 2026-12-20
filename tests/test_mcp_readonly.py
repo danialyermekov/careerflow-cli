@@ -10,7 +10,19 @@ from careerflow_cli.api import CareerFlowClient
 
 
 async def test_create_readonly_mcp_server_registers_only_public_market_tools() -> None:
+    from typing import Any
+
     from careerflow_cli.mcp_readonly import READONLY_MARKET_TOOL_NAMES, create_readonly_mcp_server
+
+    class _FakeFastMCP:
+        def __init__(self, name: str, instructions: str = '') -> None:
+            self.tools: dict[str, Any] = {}
+
+        def tool(self, *, name: str, description: str) -> Any:
+            def dec(fn: Any) -> Any:
+                self.tools[name] = fn
+                return fn
+            return dec
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/history':
@@ -27,10 +39,10 @@ async def test_create_readonly_mcp_server_registers_only_public_market_tools() -
 
     srv = create_readonly_mcp_server(
         client_factory=lambda: CareerFlowClient(transport=httpx.MockTransport(handler), retries=0),
+        fastmcp_cls=_FakeFastMCP,
         warmup=False,
     )
-    tools = await srv.list_tools()
-    names = {t.name for t in tools}
+    names = set(srv.tools.keys())
 
     assert names == set(READONLY_MARKET_TOOL_NAMES)
     # Zero stateful/auth/local-filesystem tools exposed on the public remote surface:
@@ -38,9 +50,9 @@ async def test_create_readonly_mcp_server_registers_only_public_market_tools() -
         assert forbidden not in names
 
     # Invoking through the shared read-only server executes the exact shared tool function.
-    res = await srv.call_tool('market_overview', {'country': 'KZ'})
-    assert res is not None
-    await srv._careerflow_close()  # type: ignore[attr-defined]
+    res = await srv.tools['market_overview'](country='KZ')
+    assert res['open'] == 100
+    await srv._careerflow_close()
 
 
 def test_mcp_registry_server_json_declares_both_remote_http_and_stdio() -> None:
