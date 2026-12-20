@@ -413,6 +413,35 @@ careerflow salaries ml --md
 | `--md` | Output Markdown table to stdout |
 | `--json` | Output structured JSON |
 
+### `careerflow salary-trend [profession]`
+
+Track daily monthly-salary quantiles (`p25`, `median`, `p75`, `min_sample=5`) and salary-transparency share (`with_salary_pct`) over 7–365 days. Supports `--level`, `--currency` (`KZT`, `USD`, `RUB`, `EUR`), `--days`, `--country`, `--md`, and `--json`.
+
+```bash
+careerflow salary-trend ds --days 90
+careerflow salary-trend --level junior --currency KZT --md
+```
+
+### `careerflow breakdown <dimension> [profession]`
+
+Track daily market composition and share deltas across `level`, `experience`, `work_format`, `eligibility`, `city`, or `source` over 7–365 days. Supports `--days`, `--country`, `--md`, and `--json`.
+
+```bash
+careerflow breakdown work_format --days 60
+careerflow breakdown level ds --md
+```
+
+### `careerflow velocity [profession]`
+
+Inspect daily hiring velocity: open, new, closed vacancies, net inflow/outflow, median vacancy lifespan (`median_days_open`, `min_sample=5`), and unique hiring companies over 7–365 days. Supports `--days`, `--country`, `--md`, and `--json`.
+
+```bash
+careerflow velocity ds --days 30
+careerflow velocity --country ru --json
+```
+
+For weekly top-hiring-company history with week-over-week changes, pass `--weekly [--weeks 8]` to `careerflow companies`.
+
 ### `careerflow market [profession]`
 
 Print open-vacancy snapshot, 30-day Braille trend chart, top skills, and profession breakdown. Supports `--place kz|remote`, `--level junior|junior-1-3|middle|senior|lead`, `--days N` (default `30`), and `--json`.

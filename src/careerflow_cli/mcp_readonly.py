@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any
 
 from careerflow_cli.api import (
+    BREAKDOWN_DIMENSIONS,
     ELIGIBILITY_VALUES,
     VACANCY_LEVELS,
     VACANCY_SOURCES,
@@ -22,19 +23,24 @@ from careerflow_cli.professions import PLACE_VALUES
 from careerflow_cli.seen_store import DEFAULT_SEEN_BUCKET
 
 MCP_COUNTRIES: tuple[str, ...] = tuple(c.upper() for c in COUNTRIES)
-_CountryParam = Literal['KZ', 'RU']
-_PlaceParam = Literal['country', 'remote']
-_WorkFormatParam = Literal['office', 'hybrid', 'remote']
-_EligibilityParam = Literal['kz', 'kz_listed', 'ru', 'ru_listed', 'worldwide']
-_LevelParam = Literal['junior', 'junior-1-3', 'middle', 'senior', 'lead']
-_SourceParam = Literal['hh', 'freehire', 'himalayas', 'remoteok']
 
-assert set(_CountryParam.__args__) == set(MCP_COUNTRIES)
-assert set(_PlaceParam.__args__) == set(PLACE_VALUES)
-assert set(_WorkFormatParam.__args__) == set(WORK_FORMATS)
-assert set(_EligibilityParam.__args__) == set(ELIGIBILITY_VALUES)
-assert set(_LevelParam.__args__) == set(VACANCY_LEVELS)
-assert set(_SourceParam.__args__) == set(VACANCY_SOURCES)
+
+def _str_enum_hint(values: tuple[str, ...]) -> Any:
+    """Attach JSON Schema `enum` hints to a `str` parameter without breaking case/synonym normalization."""
+    try:
+        from pydantic import WithJsonSchema
+    except ImportError:
+        return str
+    return Annotated[str, WithJsonSchema({'type': 'string', 'enum': list(values)})]
+
+
+_CountryParam = _str_enum_hint(MCP_COUNTRIES)
+_PlaceParam = _str_enum_hint(PLACE_VALUES)
+_WorkFormatParam = _str_enum_hint(WORK_FORMATS)
+_EligibilityParam = _str_enum_hint(ELIGIBILITY_VALUES)
+_LevelParam = _str_enum_hint(VACANCY_LEVELS)
+_SourceParam = _str_enum_hint(VACANCY_SOURCES)
+_BreakdownDimensionParam = _str_enum_hint(BREAKDOWN_DIMENSIONS)
 
 READONLY_MARKET_TOOL_NAMES: tuple[str, ...] = (
     'market_overview',
@@ -49,6 +55,10 @@ READONLY_MARKET_TOOL_NAMES: tuple[str, ...] = (
     'skill_trend',
     'rising_skills',
     'what_if_skills',
+    'salary_trend',
+    'market_breakdown_trend',
+    'hiring_velocity',
+    'top_companies_weekly',
 )
 
 
@@ -62,6 +72,12 @@ def register_readonly_market_tools(
     allow_local_state: bool = True,
 ) -> None:
     """Register all read-only KZ/RU market tools on `server` (shared by stdio and remote HTTP)."""
+    from careerflow_cli.analytics_history import (
+        tool_hiring_velocity,
+        tool_market_breakdown_trend,
+        tool_salary_trend,
+        tool_top_companies_weekly,
+    )
     from careerflow_cli.mcp_extras import tool_get_cities_breakdown, tool_role_brief
     from careerflow_cli.mcp_server import (
         _compact_vacancy,
@@ -77,10 +93,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='market_overview',
-        description=(
-            'Daily-updated IT market snapshot: open counts, in-country vs remote, 7d new, '
-            'sources, top professions/skills. Filters: country, profession/alias, place, level.'
-        ),
+        description='Daily IT market snapshot: open, in-country/remote, 7d new, sources, top roles/skills.',
         **tool_opts,
     )
     async def market_overview(
@@ -96,16 +109,14 @@ def register_readonly_market_tools(
     @server.tool(
         name='search_vacancies',
         description=(
-            'Search IT vacancies (updated daily). Filters: profession (single or comma-separated aliases), '
-            'city, work_format, eligibility, level, query, salary_only, min_salary (e.g. 500k, 200k₽, $3k), '
-            'exclude (comma-separated), since (24h|3d|7d|2w), dedupe, place, source, limit (1-50). '
-            'aggregates.with_salary includes hourly (salary_stats excludes hourly). '
-            'exclude_seen=True skips seen_bucket; hide_applied=True needs login. No descriptions.'
+            'Search daily-updated IT vacancies (no descriptions). Filters: profession (or CSV aliases), city, '
+            'work_format, eligibility, level, query, salary_only, min_salary, exclude, since, dedupe, place, '
+            'source, limit (1-50). with_salary includes hourly; exclude_seen skips seen_bucket; hide_applied needs login.'
             if allow_local_state
             else (
-                'Search IT vacancies (updated daily, read-only). Filters: profession (single or comma-separated aliases), '
-                'city, work_format, eligibility, level, query, salary_only, min_salary (e.g. 500k, 200k₽, $3k), '
-                'exclude, since (24h|3d|7d|2w), dedupe, place, source, limit (1-50). No descriptions.'
+                'Search daily-updated IT vacancies (read-only, no descriptions). Filters: profession (or CSV aliases), '
+                'city, work_format, eligibility, level, query, salary_only, min_salary, exclude, since, dedupe, place, '
+                'source, limit (1-50).'
             )
         ),
         **tool_opts,
@@ -157,10 +168,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='top_skills',
-        description=(
-            'Top IT skills by vacancy share (%) and open count (updated daily). '
-            'Filters: country, optional profession/alias, place, level, limit (1-30).'
-        ),
+        description='Top IT skills by share (%) and open count (updated daily). Optional role, place, level, limit.',
         **tool_opts,
     )
     async def top_skills(
@@ -176,11 +184,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='salary_stats',
-        description=(
-            'Monthly salary percentiles (p25, median, p75, n) by currency (KZT/RUB/USD/EUR), updated daily. '
-            'with_salary counts month/annual postings only (excludes hourly). '
-            'Pass profession/alias plus optional country, place, level.'
-        ),
+        description='Monthly salary p25/median/p75/n by currency (excludes hourly; min_sample=5). Pass role + optional filters.',
         **tool_opts,
     )
     async def salary_stats(
@@ -195,10 +199,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='compare_professions',
-        description=(
-            'Compare 2-6 IT professions side by side (updated daily): open, in-country/remote, 7d new, '
-            'junior share, salary percentiles, sources, top 5 skills. Pass professions list, country, place, level.'
-        ),
+        description='Compare 2-6 IT roles: open, in-country/remote, 7d new, juniors, salaries, sources, top 5 skills.',
         **tool_opts,
     )
     async def compare_professions(
@@ -214,17 +215,14 @@ def register_readonly_market_tools(
     @server.tool(
         name='match_skills_to_vacancies',
         description=(
-            'Match candidate skills against daily-updated vacancies. Returns counts (all, missing_0, '
-            'missing_1, missing_2_3), ready_count (missing_0+missing_1), matched_count (passing missing_max), '
-            'top_missing_skills, and top matches (with_salary includes hourly; salary_stats excludes hourly). '
-            'Filters: profession (single or comma-separated), place, city, work_format, eligibility, level, '
-            'since (24h|3d|7d|2w), min_salary, exclude, dedupe, missing_max (default 1; null=all), limit (1-25), '
-            'exclude_seen (default True), mark_seen, seen_bucket, hide_applied.'
+            'Match skills to daily-updated vacancies: counts (all, missing_0, missing_1, missing_2_3), '
+            'ready_count (0+1), matched_count (<=missing_max), top_missing_skills, top matches (with_salary includes '
+            'hourly). Filters: profession, place, city, work_format, eligibility, level, since, min_salary, exclude, '
+            'dedupe, missing_max (default 1), limit (1-25), exclude_seen, mark_seen, hide_applied.'
             if allow_local_state
             else (
-                'Match candidate skills against daily-updated vacancies (read-only). Pass skills list plus optional '
-                'profession, place, city, work_format, eligibility, level, since, min_salary, exclude, dedupe, '
-                'missing_max (default 1), limit (1-25).'
+                'Match skills to daily-updated vacancies (read-only): counts, ready_count, matched_count, '
+                'top_missing_skills, top matches. Pass skills + optional filters, missing_max (default 1), limit (1-25).'
             )
         ),
         **tool_opts,
@@ -274,10 +272,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='role_brief',
-        description=(
-            'Single-turn dossier for one IT role (updated daily): open, 7d new, salaries (with n), '
-            'top 10 skills, sources, top cities (juniors omitted when place/level filtered).'
-        ),
+        description='Single-turn role dossier: open, 7d new, salaries (with n), top 10 skills, sources, top cities.',
         **tool_opts,
     )
     async def role_brief(
@@ -292,10 +287,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='get_cities_breakdown',
-        description=(
-            'City & remote breakdown (updated daily): server open counts per city plus sampled '
-            'office/hybrid/remote split, salaries, and top skills. Optional profession, level, source, top (1-30).'
-        ),
+        description='City & remote split: server city counts plus sampled formats, salaries, top skills.',
         **tool_opts,
     )
     async def get_cities_breakdown(
@@ -387,6 +379,65 @@ def register_readonly_market_tools(
             missing_max=missing_max,
             limit=limit,
             compact_fn=_compact_vacancy,
+        )
+
+    @server.tool(
+        name='salary_trend',
+        description='Daily monthly salary quantiles (p25/median/p75, min_sample=5) & salary share over 7-365d.',
+        **tool_opts,
+    )
+    async def salary_trend(
+        profession: str | None = None,
+        level: _LevelParam | None = None,
+        currency: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_salary_trend)(
+            get_client(), profession=profession, level=level, currency=currency, days=days, country=country,
+        )
+
+    @server.tool(
+        name='market_breakdown_trend',
+        description='Daily market share trend by level, experience, work_format, eligibility, city, or source.',
+        **tool_opts,
+    )
+    async def market_breakdown_trend(
+        dimension: _BreakdownDimensionParam,
+        profession: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_market_breakdown_trend)(
+            get_client(), dimension=dimension, profession=profession, days=days, country=country,
+        )
+
+    @server.tool(
+        name='hiring_velocity',
+        description='Daily open, new, closed vacancies, net flow, median days open & unique companies (7-365d).',
+        **tool_opts,
+    )
+    async def hiring_velocity(
+        profession: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_hiring_velocity)(
+            get_client(), profession=profession, days=days, country=country,
+        )
+
+    @server.tool(
+        name='top_companies_weekly',
+        description='Weekly top hiring companies (1-52w): open count, WoW change, salary count, top roles.',
+        **tool_opts,
+    )
+    async def top_companies_weekly(
+        weeks: int = 8,
+        limit: int = 15,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_top_companies_weekly)(
+            get_client(), weeks=weeks, limit=limit, country=country,
         )
 
 

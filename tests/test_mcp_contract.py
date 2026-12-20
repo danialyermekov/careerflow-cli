@@ -11,6 +11,12 @@ from typing import Any
 import httpx
 import pytest
 
+from careerflow_cli.analytics_history import (
+    tool_hiring_velocity,
+    tool_market_breakdown_trend,
+    tool_salary_trend,
+    tool_top_companies_weekly,
+)
 from careerflow_cli.api import CareerFlowClient
 from careerflow_cli.config import UserConfig
 from careerflow_cli.mcp_extras import (
@@ -235,6 +241,129 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                     'note': 'test',
                 },
             )
+        if path == '/market/salaries/history':
+            return httpx.Response(
+                200,
+                json={
+                    'country': 'KZ',
+                    'profession': 'Data Analyst',
+                    'level': None,
+                    'currency': None,
+                    'days': 30,
+                    'updated': '2026-12-19',
+                    'counted_since': '2026-12-18',
+                    'compared_from': '2026-12-18',
+                    'days_counted': 2,
+                    'comparable_days': 2,
+                    'insufficient_history': False,
+                    'min_sample': 5,
+                    'period': 'month',
+                    'transparency': [
+                        {'day': '2026-12-19', 'open': 85, 'with_salary': 20, 'monthly_sample': 18, 'hourly': 2, 'with_salary_pct': 23.5, 'reconstructed': False},
+                    ],
+                    'currencies': [
+                        {
+                            'currency': 'KZT',
+                            'latest_sample': 12,
+                            'latest_p25': 500000,
+                            'latest_median': 750000,
+                            'latest_p75': 1000000,
+                            'base_median': 700000,
+                            'change': 50000,
+                            'change_pct': 7.1,
+                            'series': [{'day': '2026-12-19', 'sample': 12, 'p25': 500000, 'median': 750000, 'p75': 1000000, 'reconstructed': False}],
+                        },
+                    ],
+                },
+            )
+        if path == '/market/breakdown/history':
+            return httpx.Response(
+                200,
+                json={
+                    'country': 'KZ',
+                    'dimension': 'work_format',
+                    'profession': 'Data Analyst',
+                    'days': 30,
+                    'updated': '2026-12-19',
+                    'counted_since': '2026-12-18',
+                    'compared_from': '2026-12-18',
+                    'days_counted': 2,
+                    'comparable_days': 2,
+                    'insufficient_history': False,
+                    'min_sample': 5,
+                    'dates': ['2026-12-18', '2026-12-19'],
+                    'totals': [80, 85],
+                    'reconstructed': [False, False],
+                    'segments': [
+                        {
+                            'value': 'remote',
+                            'latest_open': 50,
+                            'latest_share': 0.5882,
+                            'latest_new': 5,
+                            'base_open': 46,
+                            'base_share': 0.575,
+                            'change_open': 4,
+                            'change_share': 0.0132,
+                            'series': [46, 50],
+                            'shares': [0.575, 0.5882],
+                        },
+                    ],
+                },
+            )
+        if path == '/market/metrics/history':
+            return httpx.Response(
+                200,
+                json={
+                    'country': 'KZ',
+                    'profession': 'Data Analyst',
+                    'days': 30,
+                    'updated': '2026-12-19',
+                    'counted_since': '2026-12-18',
+                    'compared_from': '2026-12-18',
+                    'days_counted': 2,
+                    'comparable_days': 2,
+                    'insufficient_history': False,
+                    'min_sample': 5,
+                    'summary': {
+                        'latest_open': 85,
+                        'latest_unique_companies': 40,
+                        'total_new': 12,
+                        'total_closed': 7,
+                        'net_flow': 5,
+                        'latest_median_days_open': 10.5,
+                        'change_open': 5,
+                        'change_companies': 2,
+                    },
+                    'series': [
+                        {'day': '2026-12-19', 'open': 85, 'new': 6, 'closed': 3, 'net': 3, 'median_days_open': 10.5, 'unique_companies': 40, 'reconstructed': False},
+                    ],
+                },
+            )
+        if path == '/market/companies/weekly':
+            return httpx.Response(
+                200,
+                json={
+                    'country': 'KZ',
+                    'weeks': 8,
+                    'updated_week': '2026-12-14',
+                    'weeks_counted': 2,
+                    'insufficient_history': False,
+                    'min_sample': 5,
+                    'week_starts': ['2026-12-07', '2026-12-14'],
+                    'reconstructed': [False, False],
+                    'companies': [
+                        {
+                            'company': 'Kaspi.kz',
+                            'latest_open': 25,
+                            'latest_with_salary': 6,
+                            'top_professions': ['Backend Developer'],
+                            'previous_open': 20,
+                            'change': 5,
+                            'series': [20, 25],
+                        },
+                    ],
+                },
+            )
         return httpx.Response(404)
 
     return CareerFlowClient(
@@ -262,6 +391,10 @@ EXPECTED_REGISTERED_TOOLS = {
     'skill_trend',
     'rising_skills',
     'what_if_skills',
+    'salary_trend',
+    'market_breakdown_trend',
+    'hiring_velocity',
+    'top_companies_weekly',
 }
 
 EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -540,6 +673,104 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'unlocked_vacancies': [],
         'updated': 'scalar',
     },
+    'salary_trend': {
+        'comparable_days': 'scalar',
+        'compared_from': 'scalar',
+        'counted_since': 'scalar',
+        'country': 'scalar',
+        'currencies': [{
+            'base_median': 'scalar',
+            'change': 'scalar',
+            'change_pct': 'scalar',
+            'currency': 'scalar',
+            'latest_median': 'scalar',
+            'latest_p25': 'scalar',
+            'latest_p75': 'scalar',
+            'latest_sample': 'scalar',
+            'series': [{'day': 'scalar', 'median': 'scalar', 'p25': 'scalar', 'p75': 'scalar', 'reconstructed': 'scalar', 'sample': 'scalar'}],
+        }],
+        'currency': 'scalar',
+        'days': 'scalar',
+        'days_counted': 'scalar',
+        'insufficient_history': 'scalar',
+        'latest_transparency': {'hourly': 'scalar', 'monthly_sample': 'scalar', 'open': 'scalar', 'with_salary': 'scalar', 'with_salary_pct': 'scalar'},
+        'level': 'scalar',
+        'min_sample': 'scalar',
+        'period': 'scalar',
+        'profession': 'scalar',
+        'transparency': [{'day': 'scalar', 'hourly': 'scalar', 'monthly_sample': 'scalar', 'open': 'scalar', 'reconstructed': 'scalar', 'with_salary': 'scalar', 'with_salary_pct': 'scalar'}],
+        'updated': 'scalar',
+    },
+    'market_breakdown_trend': {
+        'comparable_days': 'scalar',
+        'compared_from': 'scalar',
+        'counted_since': 'scalar',
+        'country': 'scalar',
+        'dates': ['scalar'],
+        'days': 'scalar',
+        'days_counted': 'scalar',
+        'dimension': 'scalar',
+        'insufficient_history': 'scalar',
+        'min_sample': 'scalar',
+        'profession': 'scalar',
+        'reconstructed': ['scalar'],
+        'segments': [{
+            'base_open': 'scalar',
+            'base_share': 'scalar',
+            'change_open': 'scalar',
+            'change_share': 'scalar',
+            'latest_new': 'scalar',
+            'latest_open': 'scalar',
+            'latest_share': 'scalar',
+            'series': ['scalar'],
+            'shares': ['scalar'],
+            'value': 'scalar',
+        }],
+        'totals': ['scalar'],
+        'updated': 'scalar',
+    },
+    'hiring_velocity': {
+        'comparable_days': 'scalar',
+        'compared_from': 'scalar',
+        'counted_since': 'scalar',
+        'country': 'scalar',
+        'days': 'scalar',
+        'days_counted': 'scalar',
+        'insufficient_history': 'scalar',
+        'min_sample': 'scalar',
+        'profession': 'scalar',
+        'series': [{'closed': 'scalar', 'day': 'scalar', 'median_days_open': 'scalar', 'net': 'scalar', 'new': 'scalar', 'open': 'scalar', 'reconstructed': 'scalar', 'unique_companies': 'scalar'}],
+        'summary': {
+            'change_companies': 'scalar',
+            'change_open': 'scalar',
+            'latest_median_days_open': 'scalar',
+            'latest_open': 'scalar',
+            'latest_unique_companies': 'scalar',
+            'net_flow': 'scalar',
+            'total_closed': 'scalar',
+            'total_new': 'scalar',
+        },
+        'updated': 'scalar',
+    },
+    'top_companies_weekly': {
+        'companies': [{
+            'change': 'scalar',
+            'company': 'scalar',
+            'latest_open': 'scalar',
+            'latest_with_salary': 'scalar',
+            'previous_open': 'scalar',
+            'series': ['scalar'],
+            'top_professions': ['scalar'],
+        }],
+        'country': 'scalar',
+        'insufficient_history': 'scalar',
+        'min_sample': 'scalar',
+        'reconstructed': ['scalar'],
+        'updated_week': 'scalar',
+        'week_starts': ['scalar'],
+        'weeks': 'scalar',
+        'weeks_counted': 'scalar',
+    },
 }
 
 
@@ -595,6 +826,12 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
             'what_if_skills': await tool_what_if_skills(
                 client, skills=['python', 'sql'], add_skills=['pytorch'], profession='da', country='KZ', compact_fn=_compact_vacancy
             ),
+            'salary_trend': await tool_salary_trend(client, profession='da', days=30, country='KZ'),
+            'market_breakdown_trend': await tool_market_breakdown_trend(
+                client, dimension='work_format', profession='da', days=30, country='KZ'
+            ),
+            'hiring_velocity': await tool_hiring_velocity(client, profession='da', days=30, country='KZ'),
+            'top_companies_weekly': await tool_top_companies_weekly(client, weeks=8, limit=15, country='KZ'),
         }
 
     for name, expected_shape in EXPECTED_SCHEMAS.items():

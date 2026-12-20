@@ -60,6 +60,10 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 - `skill_trend` — daily vacancy share and percentage-point (`change_pp`) trend for specified skills (`days=7..90`, optional profession, `min_sample=5`)
 - `rising_skills` — top rising (`>= +1.0 pp`) and falling (`<= -1.0 pp`) skills matching the website & Telegram digest rule (`days=7..90`, `min_sample=5`, `insufficient_history` guard)
 - `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), filterable by place and level (includes `updated`, `min_sample_per_currency: 5`; `with_salary` counts month/annual postings only and excludes hourly)
+- `salary_trend` — daily monthly-salary quantiles (`p25`/`median`/`p75`, `min_sample=5`) and salary-transparency share over `days=7..365` (optional profession, level, currency)
+- `market_breakdown_trend` — daily open counts and share deltas across `level`, `experience`, `work_format`, `eligibility`, `city`, or `source` (`days=7..365`, optional profession)
+- `hiring_velocity` — daily open, new, closed vacancies, net flow, median vacancy lifespan (`median_days_open`, `min_sample=5`), and unique hiring companies (`days=7..365`)
+- `top_companies_weekly` — weekly top hiring companies over `weeks=1..52` with open count, week-over-week change, salary transparency count, and top professions
 - `get_cities_breakdown` (0.5.1+) — `updated`, server open counts per city plus sampled work-format split, month/annual `sample_with_salary` (with separate `sample_hourly`), `sample_salaries` (only when `n >= 5` per currency, `min_sample_per_currency: 5`), top skills, and `top_cities_note`
 - `get_my_profile` (0.5.1+) — read saved local defaults (country, language, place, saved skills, saved search names; no secrets)
 - `saved_searches` (0.5.1+) — list saved CLI searches or check unseen new vacancies across them
