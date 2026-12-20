@@ -358,6 +358,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
     p_me.add_argument('--json', action='store_true', dest='as_json')
 
+    p_whatif = sub.add_parser(
+        'whatif',
+        help='simulate adding 1+ skills to your stack and see exact newly unlocked vacancies across the market',
+    )
+    p_whatif.add_argument('add_skills', nargs='+', metavar='SKILL', help='skill(s) to add, e.g. +pytorch +airflow or "pytorch, airflow"')
+    _add_country_arg(p_whatif)
+    p_whatif.add_argument('--skills', default=None, help='override baseline skills (comma-separated)')
+    p_whatif.add_argument(
+        '--profession',
+        nargs='+',
+        action='extend',
+        default=None,
+        metavar='ROLE',
+        help='optional profession name(s) or alias(es), e.g. ds ml',
+    )
+    p_whatif.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_whatif.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, moscow)')
+    p_whatif.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_whatif.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
+    p_whatif.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_whatif.add_argument('--missing-max', type=int, default=1, metavar='N', help='max missing skills to count as unlocked (default 1)')
+    p_whatif.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_whatif.add_argument('--json', action='store_true', dest='as_json')
+
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
     p_vac.add_argument('--exclude-seen', action='store_true', help='skip vacancies already marked seen in --seen-bucket')
@@ -1379,6 +1403,11 @@ async def _run_subcommand(
 
     if args.command == 'roi':
         return await run_roi(args, console, client, cfg, lang, country=country)
+
+    if args.command == 'whatif':
+        from careerflow_cli.whatif import run_whatif
+
+        return await run_whatif(args, console, client, cfg, lang, country=country)
 
     if args.command == 'cities':
         return await run_cities(args, console, client, cfg, lang, country=country)

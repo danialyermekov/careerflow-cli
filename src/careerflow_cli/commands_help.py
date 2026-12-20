@@ -35,6 +35,7 @@ _COMMAND_GROUPS: dict[str, str] = {
     'professions': 'analytics',
     'profession': 'analytics',
     'roi': 'analytics',
+    'whatif': 'analytics',
     'match': 'personal',
     'roadmap': 'personal',
     'courses': 'personal',

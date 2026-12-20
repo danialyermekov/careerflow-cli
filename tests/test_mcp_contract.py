@@ -33,6 +33,7 @@ from careerflow_cli.mcp_server import (
     tool_track_application,
 )
 from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
+from careerflow_cli.whatif import tool_what_if_skills
 
 
 def _key_shape(obj: Any) -> Any:
@@ -260,6 +261,7 @@ EXPECTED_REGISTERED_TOOLS = {
     'profession_trend',
     'skill_trend',
     'rising_skills',
+    'what_if_skills',
 }
 
 EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -524,6 +526,20 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'threshold_pp': 'scalar',
         'updated': 'scalar',
     },
+    'what_if_skills': {
+        'added_skills': ['scalar'],
+        'after': {'all': 'scalar', 'exact': 'scalar', 'matched': 'scalar', 'missing_1': 'scalar', 'missing_2_3': 'scalar', 'ready': 'scalar'},
+        'already_have': [],
+        'base_skills': ['scalar'],
+        'before': {'all': 'scalar', 'exact': 'scalar', 'matched': 'scalar', 'missing_1': 'scalar', 'missing_2_3': 'scalar', 'ready': 'scalar'},
+        'country': 'scalar',
+        'delta': {'exact': 'scalar', 'matched': 'scalar', 'ready': 'scalar'},
+        'missing_max': 'scalar',
+        'professions': ['scalar'],
+        'unlocked_count_shown': 'scalar',
+        'unlocked_vacancies': [],
+        'updated': 'scalar',
+    },
 }
 
 
@@ -576,6 +592,9 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
             'profession_trend': await tool_profession_trend(client, profession='da', days=30, country='KZ'),
             'skill_trend': await tool_skill_trend(client, skills=['sql', 'excel'], profession='da', days=30, country='KZ'),
             'rising_skills': await tool_rising_skills(client, profession='da', days=30, country='KZ'),
+            'what_if_skills': await tool_what_if_skills(
+                client, skills=['python', 'sql'], add_skills=['pytorch'], profession='da', country='KZ', compact_fn=_compact_vacancy
+            ),
         }
 
     for name, expected_shape in EXPECTED_SCHEMAS.items():

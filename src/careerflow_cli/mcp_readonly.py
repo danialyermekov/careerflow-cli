@@ -48,6 +48,7 @@ READONLY_MARKET_TOOL_NAMES: tuple[str, ...] = (
     'profession_trend',
     'skill_trend',
     'rising_skills',
+    'what_if_skills',
 )
 
 
@@ -63,6 +64,7 @@ def register_readonly_market_tools(
     """Register all read-only KZ/RU market tools on `server` (shared by stdio and remote HTTP)."""
     from careerflow_cli.mcp_extras import tool_get_cities_breakdown, tool_role_brief
     from careerflow_cli.mcp_server import (
+        _compact_vacancy,
         tool_compare_professions,
         tool_market_overview,
         tool_match_skills_to_vacancies,
@@ -71,6 +73,7 @@ def register_readonly_market_tools(
         tool_top_skills,
     )
     from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
+    from careerflow_cli.whatif import tool_what_if_skills
 
     @server.tool(
         name='market_overview',
@@ -350,6 +353,40 @@ def register_readonly_market_tools(
     ) -> dict[str, Any]:
         return await safe_wrap(tool_rising_skills)(
             get_client(), profession=profession, days=days, country=country, limit=limit,
+        )
+
+    @server.tool(
+        name='what_if_skills',
+        description='Simulate adding add_skills to skills: before/after ready counts & unlocked jobs.',
+        **tool_opts,
+    )
+    async def what_if_skills(
+        add_skills: list[str] | str,
+        skills: list[str] | str | None = None,
+        profession: str | None = None,
+        place: _PlaceParam | None = None,
+        city: str | None = None,
+        work_format: _WorkFormatParam | None = None,
+        eligibility: _EligibilityParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
+        missing_max: int = 1,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_what_if_skills)(
+            get_client(),
+            add_skills=add_skills,
+            skills=skills,
+            profession=profession,
+            place=place,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            level=level,
+            country=country,
+            missing_max=missing_max,
+            limit=limit,
+            compact_fn=_compact_vacancy,
         )
 
 
