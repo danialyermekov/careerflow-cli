@@ -18,6 +18,8 @@ SUBCOMMANDS = (
     'profession',
     'compare',
     'skills',
+    'trend',
+    'rising',
     'salaries',
     'companies',
     'cities',
@@ -70,6 +72,8 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'profession': ('--json',),
     'compare': ('--place', '--level', '--csv', '--md', '--json'),
     'skills': ('--place', '--level', '--trend', '--days', '--skills', '--limit', '--csv', '--md', '--json'),
+    'trend': ('--country', '--place', '--level', '--days', '--md', '--json'),
+    'rising': ('--country', '--days', '--limit', '--md', '--json'),
     'salaries': ('--place', '--level', '--csv', '--md', '--json'),
     'companies': ('--place', '--city', '--format', '--eligibility', '--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
     'cities': ('--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
@@ -218,7 +222,7 @@ Register-ArgumentCompleter -Native -CommandName careerflow -ScriptBlock {{
         $candidates = $savedNames
     }} elseif ($cmd -eq 'new' -and -not ($wordToComplete -like '-*')) {{
         $candidates = $savedNames + $subFlags['new']
-    }} elseif ($cmd -in @('market', 'profession', 'compare', 'skills', 'salaries', 'companies') -and -not ($wordToComplete -like '-*')) {{
+    }} elseif ($cmd -in @('market', 'profession', 'compare', 'skills', 'trend', 'rising', 'salaries', 'companies') -and -not ($wordToComplete -like '-*')) {{
         $candidates = $profAliases + $subFlags[$cmd]
     }} else {{
         $candidates = $subFlags[$cmd]

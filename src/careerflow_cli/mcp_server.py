@@ -80,6 +80,7 @@ from careerflow_cli.seen_store import (
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
 
 MCP_COUNTRIES: tuple[str, ...] = tuple(c.upper() for c in COUNTRIES)
 APPLICATION_STATUSES: tuple[str, ...] = ('applied', 'interview', 'offer', 'rejected', 'no_response')
@@ -1384,6 +1385,52 @@ def create_mcp_server(
             mark_seen=mark_seen,
             limit=limit,
             compact_fn=_compact_vacancy,
+        )
+
+    @server.tool(
+        name='profession_trend',
+        description='Daily open-vacancy trend, % change & 7d new for one role (days=7..90, KZ|RU). Reports days_counted & insufficient_history.',
+        **_tool_opts,
+    )
+    async def profession_trend(
+        profession: str,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
+    ) -> dict[str, Any]:
+        return await _safe_tool(tool_profession_trend)(
+            _get_client(), profession=profession, days=days, country=country, place=place, level=level,
+        )
+
+    @server.tool(
+        name='skill_trend',
+        description='Daily demand share & pp change for skills (list/CSV, optional role, days=7..90, KZ|RU). Reports days_counted & insufficient_history.',
+        **_tool_opts,
+    )
+    async def skill_trend(
+        skills: list[str] | str,
+        profession: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await _safe_tool(tool_skill_trend)(
+            _get_client(), skills=skills, profession=profession, days=days, country=country,
+        )
+
+    @server.tool(
+        name='rising_skills',
+        description='Top rising (>=+1 pp) & falling (<=-1 pp) skills (optional role, days=7..90, KZ|RU, min_sample=5, insufficient_history guard).',
+        **_tool_opts,
+    )
+    async def rising_skills(
+        profession: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        return await _safe_tool(tool_rising_skills)(
+            _get_client(), profession=profession, days=days, country=country, limit=limit,
         )
 
     return server

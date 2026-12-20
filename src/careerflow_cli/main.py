@@ -286,6 +286,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_skills.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_skills.add_argument('--json', action='store_true', dest='as_json')
 
+    p_trend = sub.add_parser('trend', help='daily open-vacancy trend, percent change, and 7d new count for one profession')
+    p_trend.add_argument('profession', help='profession name or alias (e.g. de, ds, "Data Engineer")')
+    _add_country_arg(p_trend)
+    p_trend.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_trend.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_trend.add_argument('--days', type=int, default=30, help='history window in days (7-90, default 30)')
+    p_trend.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_trend.add_argument('--json', action='store_true', dest='as_json')
+
+    p_rising = sub.add_parser('rising', help='top rising (>= +1 pp) and falling (<= -1 pp) skills with sample threshold')
+    p_rising.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    _add_country_arg(p_rising)
+    p_rising.add_argument('--days', type=int, default=30, help='history window in days (7-90, default 30)')
+    p_rising.add_argument('--limit', type=int, default=5, help='max rising/falling skills each (1-15, default 5)')
+    p_rising.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_rising.add_argument('--json', action='store_true', dest='as_json')
+
     p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
     p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
     _add_country_arg(p_salaries)
@@ -1335,6 +1352,16 @@ async def _run_subcommand(
     if args.command == 'skills':
         return await run_skills(args, console, client, cfg, lang, country=country)
 
+    if args.command == 'trend':
+        from careerflow_cli.trends import run_trend
+
+        return await run_trend(args, console, client, cfg, lang, country=country)
+
+    if args.command == 'rising':
+        from careerflow_cli.trends import run_rising
+
+        return await run_rising(args, console, client, cfg, lang, country=country)
+
     if args.command == 'salaries':
         return await run_salaries(args, console, client, lang, cfg=cfg, country=country)
 
@@ -2190,7 +2217,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare',
-        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
+        'skills', 'trend', 'rising', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open',
     })
     token = (
         get_token(api_url)

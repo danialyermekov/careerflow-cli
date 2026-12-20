@@ -15,6 +15,9 @@ Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.li
 | Search vacancies (city, format, eligibility, level, `since`, `min_salary`, `exclude`, `dedupe`) | `search_vacancies` |
 | City & remote breakdown (server city counts + sampled formats/salaries/skills) | `get_cities_breakdown` |
 | Overall market snapshot & trend | `market_overview` |
+| Daily vacancy trend & % change for one role (30/90d) | `profession_trend` |
+| Daily demand share & pp change for specific skills (30/90d) | `skill_trend` |
+| Top rising (>= +1 pp) and falling (<= -1 pp) skills | `rising_skills` |
 | Top skills list only | `top_skills` |
 | Salary percentiles only (`p25`/`median`/`p75`/`n`) | `salary_stats` |
 | User's saved skills, default market & saved search names | `get_my_profile` |
@@ -29,6 +32,6 @@ CLI fallback: `careerflow <cmd> --json` (or `me`, `roi`, `companies`, `digest`, 
 - **Country**: default `country="KZ"`. On Russian cities (`Moscow`, `Москва`, `SPb`, `СПб`, `Kazan`, `Novosibirsk`, `Yekaterinburg`, `Innopolis`, etc.) or RUB, pass `country="RU"` on the first call.
 - **Aliases**: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `proj`, `ux`, `mobile`, `fe`, `fs`, `be`, `1c`, `cloud`/`devops`, `sec`, `sysadmin`, `support`, `architect`, `se`.
 - **Filters**: KZ `kz|worldwide|kz_listed`, RU `ru|worldwide|ru_listed` (never mix). Formats: `office|hybrid|remote`. Levels: `junior|junior-1-3|middle|senior|lead`. Place: `country|remote` (field `in_country`). Ready: `missing_max=1`.
-- **Accuracy**: cite `updated` when present, salary `n`, URLs, and shown vs total/ready counts (in `match_skills_to_vacancies`: `matched_count` passes `missing_max`, `counts.missing_0/1/2_3` are buckets; `page_aggregates` is page-only). Keep currencies separate; search `with_salary` includes hourly, `salary_stats` is month/annual only; medians require `min_sample_per_currency` (5) — never invent when empty.
+- **Accuracy & trends**: cite `updated`, `days_counted` / `comparable_days`, salary `n`, URLs, and shown vs total/ready counts (`matched_count` passes `missing_max`; `counts.missing_0/1/2_3` are buckets; `page_aggregates` is page-only). Keep currencies separate; search `with_salary` includes hourly, `salary_stats` is month/annual only; medians and trends require `min_sample=5` — if `insufficient_history=True` or `comparable_days < 7`, state that explicitly and never extrapolate noise on small samples.
 - **Row fields**: every source, `hh` included, returns place, format, level, salary, date, skills and `fit` when known. An absent field means CareerFlow has no value, not that the posting lacks it. No descriptions: link to the posting; never scrape `hh`.
 - **Seen & rate limit**: `exclude_seen=True` skips shown URLs (pass `False` for full market analysis). Mark only URLs included in your final answer with `manage_seen(action="mark")`. CLI `vacancies --exclude-seen/--mark-seen`, `seen` and MCP `manage_seen` share `agent_seen.json`; saved searches keep their own list. Limit: 240 GET/min per IP.
