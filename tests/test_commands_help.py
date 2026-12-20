@@ -57,3 +57,19 @@ def test_cli_commands_overview_detail_json_and_unknown(
     assert main(['commands', 'vacancie']) == 2
     err_out = capsys.readouterr().out
     assert 'vacancies' in err_out
+
+
+def test_docs_commands_md_documents_every_primary_cli_command() -> None:
+    from pathlib import Path
+
+    doc = (Path(__file__).resolve().parent.parent / 'docs' / 'COMMANDS.md').read_text(encoding='utf-8')
+    catalog = collect_command_catalog(build_parser())
+    missing = [
+        cmd['name']
+        for cmd in catalog['commands']
+        if f"`careerflow {cmd['name']}" not in doc
+    ]
+    assert not missing, f'Primary commands missing from docs/COMMANDS.md: {missing}'
+    assert '--country' in doc
+    assert 'moscow' in doc
+    assert 'careerflow mcp install' in doc
