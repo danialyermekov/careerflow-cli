@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / 'skills' / 'careerflow'
 SKILL_MD = SKILL_DIR / 'SKILL.md'
 MCP_SERVER_PY = ROOT / 'src' / 'careerflow_cli' / 'mcp_server.py'
+MCP_READONLY_PY = ROOT / 'src' / 'careerflow_cli' / 'mcp_readonly.py'
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -46,8 +47,10 @@ def test_skill_relative_links_resolve() -> None:
 
 
 def test_skill_documents_every_mcp_tool() -> None:
-    mcp_source = MCP_SERVER_PY.read_text(encoding='utf-8')
-    tool_names = re.findall(r"@server\.tool\(\s*name='([a-z0-9_]+)'", mcp_source)
+    sources = MCP_SERVER_PY.read_text(encoding='utf-8')
+    if MCP_READONLY_PY.is_file():
+        sources += '\n' + MCP_READONLY_PY.read_text(encoding='utf-8')
+    tool_names = re.findall(r"@server\.tool\(\s*name='([a-z0-9_]+)'", sources)
     assert len(tool_names) >= 6
     skill_text = SKILL_MD.read_text(encoding='utf-8')
     for tool_name in tool_names:

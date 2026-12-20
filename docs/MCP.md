@@ -4,6 +4,18 @@
 
 ## Connect a client
 
+### Remote HTTP (no Python required, read-only market tools)
+
+Endpoint: `https://careerflow.live/mcp` (Streamable HTTP, no authentication).
+
+- **claude.ai / ChatGPT**: add custom MCP connector `https://careerflow.live/mcp`.
+- **Claude Code**: `claude mcp add --transport http --scope user careerflow https://careerflow.live/mcp`
+- **Cursor** (`~/.cursor/mcp.json`): `{"mcpServers": {"careerflow": {"url": "https://careerflow.live/mcp"}}}`
+
+Both the remote HTTP endpoint and local `careerflow mcp` stdio server register the same read-only market functions via `careerflow_cli.mcp_readonly`.
+
+### Local stdio (`uvx`)
+
 **Claude Code**
 
 ```bash

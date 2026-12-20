@@ -1,0 +1,41 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.danialyermekov/careerflow-cli",
+  "title": "CareerFlow KZ/RU IT Job Market",
+  "description": "Daily-updated IT job-market data for Kazakhstan and Russia: vacancies, salary percentiles, skill demand, city splits, and market trends.",
+  "repository": {
+    "url": "https://github.com/danialyermekov/careerflow-cli",
+    "source": "github"
+  },
+  "version": "0.5.2",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://careerflow.live/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "careerflow-cli",
+      "version": "0.5.2",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--from",
+          "value": "careerflow-cli[mcp]"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
