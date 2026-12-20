@@ -7,6 +7,7 @@
 - **Minor releases (`0.5.0`, `0.6.0`, …)** — new features accumulate on `main` and ship together roughly every **1–2 weeks**.
 - **Patch releases (`0.4.1`, `0.4.2`, …)** — bug fixes or regressions that block everyday use ship immediately.
 - **`1.0.0`** — cut once the subcommand surface, flags, and structured output schemas (`--json`, `--csv`, `--md`) stabilize.
+- **MCP response contract** — response keys of every MCP tool are snapshot-tested in `tests/test_mcp_contract.py`. Renaming or removing any response field is allowed **only** in a minor release (`0.X.0`) with an explicit entry in `CHANGELOG.md`.
 - **Manual trigger only** — release tags (`v*`) are pushed **only** when explicitly requested by the maintainer. Day-to-day feature PRs merge into `main` and accumulate under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Release checklist
