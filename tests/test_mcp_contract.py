@@ -447,9 +447,18 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
 
 
 async def test_registered_tools_match_contract_list() -> None:
-    mcp = create_mcp_server()
-    tools = await mcp.list_tools()
-    names = {t.name for t in tools}
+    class _FakeFastMCP:
+        def __init__(self, name: str, instructions: str = '') -> None:
+            self.tools: dict[str, Any] = {}
+
+        def tool(self, *, name: str, description: str) -> Any:
+            def dec(fn: Any) -> Any:
+                self.tools[name] = fn
+                return fn
+            return dec
+
+    mcp = create_mcp_server(fastmcp_cls=_FakeFastMCP, warmup=False)
+    names = set(mcp.tools.keys())
     assert names == EXPECTED_REGISTERED_TOOLS
     assert set(EXPECTED_SCHEMAS) == EXPECTED_REGISTERED_TOOLS
 
