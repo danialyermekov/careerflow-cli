@@ -4,6 +4,18 @@
 
 ## Connect a client
 
+### Remote HTTP (no Python required, read-only market tools)
+
+Endpoint: `https://careerflow.live/mcp` (Streamable HTTP, no authentication).
+
+- **claude.ai / ChatGPT**: add custom MCP connector `https://careerflow.live/mcp`.
+- **Claude Code**: `claude mcp add --transport http --scope user careerflow https://careerflow.live/mcp`
+- **Cursor** (`~/.cursor/mcp.json`): `{"mcpServers": {"careerflow": {"url": "https://careerflow.live/mcp"}}}`
+
+Both the remote HTTP endpoint and local `careerflow mcp` stdio server register the same read-only market functions via `careerflow_cli.mcp_readonly`.
+
+### Local stdio (`uvx`)
+
 **Claude Code**
 
 ```bash
@@ -44,13 +56,20 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 - `what_if_skills` — simulate adding 1+ skills (`add_skills`) to your current stack (`skills`, optional -> saved profile) via two server `/market/vacancies/match` calls; returns exact before/after `exact`/`ready`/`matched` counts, deltas, and compact newly unlocked vacancies (no descriptions)
 - `compare_professions` — side-by-side comparison of 2–6 professions (`open`, `in_country`, `remote`, 7d new, juniors, salaries, sources, top 5 skills)
 - `top_skills` — most demanded skills across the market or one profession
+- `profession_trend` — daily open-vacancy trend, `%` change, and 7-day new count for one profession (`days=7..90`, returns `days_counted`, `comparable_days`, and `insufficient_history` when comparable days `< 2` or open `< 5`)
+- `skill_trend` — daily vacancy share and percentage-point (`change_pp`) trend for specified skills (`days=7..90`, optional profession, `min_sample=5`)
+- `rising_skills` — top rising (`>= +1.0 pp`) and falling (`<= -1.0 pp`) skills matching the website & Telegram digest rule (`days=7..90`, `min_sample=5`, `insufficient_history` guard)
 - `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), filterable by place and level (includes `updated`, `min_sample_per_currency: 5`; `with_salary` counts month/annual postings only and excludes hourly)
 - `get_cities_breakdown` (0.5.1+) — `updated`, server open counts per city plus sampled work-format split, month/annual `sample_with_salary` (with separate `sample_hourly`), `sample_salaries` (only when `n >= 5` per currency, `min_sample_per_currency: 5`), top skills, and `top_cities_note`
 - `get_my_profile` (0.5.1+) — read saved local defaults (country, language, place, saved skills, saved search names; no secrets)
 - `saved_searches` (0.5.1+) — list saved CLI searches or check unseen new vacancies across them
-- `manage_seen` — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`)
-- `track_application` — add or update an application (`applied`, `interview`, `offer`, `rejected`, `no_response`) when signed in via `careerflow login`
-- `list_applications` — inspect tracked applications and funnel summary when signed in via `careerflow login`
+- `manage_seen` *(maintenance)* — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`). Works as before; no new features planned.
+- `track_application` *(maintenance)* — add or update an application (`applied`, `interview`, `offer`, `rejected`, `no_response`) when signed in via `careerflow login`. Works as before; no new features planned.
+- `list_applications` *(maintenance)* — inspect tracked applications and funnel summary when signed in via `careerflow login`. Works as before; no new features planned.
+
+## Response contract
+
+Every MCP tool's response key structure is locked by snapshot tests in `tests/test_mcp_contract.py`. Field renames or removals happen **only** in a minor release (`0.X.0`) and must be documented in `CHANGELOG.md`; patch releases (`0.X.Y`) only fix bugs or add optional keys.
 
 ## Data limits
 

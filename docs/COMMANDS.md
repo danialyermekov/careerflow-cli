@@ -345,6 +345,26 @@ careerflow whatif "airflow, dbt" --skills "python, sql" --md
 careerflow whatif +docker --json
 ```
 
+### `careerflow trend <profession>`
+
+Daily open-vacancy trend, percentage change over comparable history, and 7-day new postings for one profession (`--days 7..90`, `--country kz|ru`, `--place`, `--level`, `--md`, `--json`). Reports `days_counted` and `insufficient_history` when comparable days `< 2` or open `< 5`.
+
+```bash
+careerflow trend de --days 90 --country kz
+careerflow trend ml --country ru --md
+careerflow trend ds --json
+```
+
+### `careerflow rising [profession]`
+
+Top rising (`>= +1.0 pp`) and falling (`<= -1.0 pp`) skills over `--days 7..90` with `min_sample=5`, matching the website and Telegram digest logic (`--country kz|ru`, `--limit`, `--md`, `--json`).
+
+```bash
+careerflow rising de --days 90 --country kz
+careerflow rising --country ru --md
+careerflow rising ds --json
+```
+
 ### `careerflow skills [profession]`
 
 Show top skills in demand as horizontal bar charts (`charts.py` style) with vacancy share and open counts, or pass `--trend` to inspect daily demand sparklines and change in percentage points from `/market/skills/history`. Omit `profession` for the entire Kazakhstan IT market.
