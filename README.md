@@ -30,7 +30,29 @@ Open vacancies from hh.kz, hh.ru, freehire.me, Himalayas and Remote OK, collecte
   <img src="https://raw.githubusercontent.com/danialyermekov/careerflow-cli/main/assets/demo-mcp.gif" width="960" alt="Claude Code with the CareerFlow MCP server: a question about ML vacancies in Moscow, two tool calls, then five vacancies with links and the three skills missing most">
 </p>
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Nothing else to install or sign up for.
+### Remote MCP (no Python required)
+
+Read-only market data endpoint: `https://careerflow.live/mcp` (Streamable HTTP, no API key or sign-in).
+
+- **claude.ai** / **ChatGPT**: Settings -> Connectors / MCP -> add custom server URL `https://careerflow.live/mcp` (no authentication).
+- **Claude Code**:
+  ```bash
+  claude mcp add --transport http --scope user careerflow https://careerflow.live/mcp
+  ```
+- **Cursor** (`~/.cursor/mcp.json`):
+  ```json
+  {
+    "mcpServers": {
+      "careerflow": {
+        "url": "https://careerflow.live/mcp"
+      }
+    }
+  }
+  ```
+
+### Local stdio MCP (`uvx`)
+
+Use local stdio when you also want saved CLI searches, local seen buckets, or signed-in application tracking. Requires [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 **Claude Code**
 
@@ -50,6 +72,14 @@ claude mcp add --scope user careerflow -- uvx --from "careerflow-cli[mcp]" caree
   }
 }
 ```
+
+### Pairing with `career-ops`
+
+CareerFlow focuses on being the **KZ/RU market-data layer** for AI agents rather than duplicating application workflow tools. Pair it with [`career-ops`](https://github.com/santifer/career-ops): `career-ops` scores a specific posting and manages your resume/application pipeline, while CareerFlow supplies live market context (salary percentiles, skill frequency, city split, and demand trends).
+
+Example prompt when both are connected:
+
+> *Evaluate this Almaty Data Scientist role in `career-ops`, and check CareerFlow for the KZ median salary, how common Airflow and PyTorch are in KZ DS postings, and whether demand is rising.*
 
 Then ask, for example:
 
