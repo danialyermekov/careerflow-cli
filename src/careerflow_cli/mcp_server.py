@@ -80,6 +80,7 @@ from careerflow_cli.seen_store import (
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+from careerflow_cli.whatif import tool_what_if_skills
 
 MCP_COUNTRIES: tuple[str, ...] = tuple(c.upper() for c in COUNTRIES)
 APPLICATION_STATUSES: tuple[str, ...] = ('applied', 'interview', 'offer', 'rejected', 'no_response')
@@ -1382,6 +1383,43 @@ def create_mcp_server(
             action=action,
             name=name,
             mark_seen=mark_seen,
+            limit=limit,
+            compact_fn=_compact_vacancy,
+        )
+
+    @server.tool(
+        name='what_if_skills',
+        description=(
+            'Simulate adding add_skills to current skills (optional -> saved profile) via /market/vacancies/match. '
+            'Returns exact before/after ready counts & newly unlocked postings.'
+        ),
+        **_tool_opts,
+    )
+    async def what_if_skills(
+        add_skills: list[str] | str,
+        skills: list[str] | str | None = None,
+        profession: str | None = None,
+        place: _PlaceParam | None = None,
+        city: str | None = None,
+        work_format: _WorkFormatParam | None = None,
+        eligibility: _EligibilityParam | None = None,
+        level: _LevelParam | None = None,
+        country: _CountryParam = 'KZ',
+        missing_max: int = 1,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        return await _safe_tool(tool_what_if_skills)(
+            _get_client(),
+            add_skills=add_skills,
+            skills=skills,
+            profession=profession,
+            place=place,
+            city=city,
+            work_format=work_format,
+            eligibility=eligibility,
+            level=level,
+            country=country,
+            missing_max=missing_max,
             limit=limit,
             compact_fn=_compact_vacancy,
         )

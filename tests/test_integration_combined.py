@@ -118,10 +118,10 @@ async def test_mcp_combined_session_client_compact_schemas_and_skill_routing() -
 
     server = create_mcp_server(client_factory=factory, warmup=True)
 
-    # All 13 tools present, compact descriptions, ZERO empty outputSchema stubs
+    # All 14 tools present, compact descriptions, ZERO empty outputSchema stubs
     tools = await server.list_tools()
     serialized = [t.model_dump(exclude_none=True) for t in tools]
-    assert len(serialized) == 13
+    assert len(serialized) == 14
     assert all('outputSchema' not in t for t in serialized)
     assert sum(len(t.get('description') or '') for t in serialized) < 3200
 
@@ -165,9 +165,9 @@ async def test_mcp_combined_session_client_compact_schemas_and_skill_routing() -
     assert warm_clients == 1
     assert 7 in warm_days
 
-    # Unified compact SKILL.md keeps the routing table and all 13 tools
+    # Unified compact SKILL.md keeps the routing table and all 14 tools
     skill_text = (Path(__file__).resolve().parent.parent / 'skills' / 'careerflow' / 'SKILL.md').read_text(encoding='utf-8')
-    assert len(skill_text) < 3500
+    assert len(skill_text) < 3700
     assert 'Question -> tool routing' in skill_text
     for t in serialized:
         assert f"`{t['name']}`" in skill_text

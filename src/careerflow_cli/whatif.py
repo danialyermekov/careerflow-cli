@@ -5,7 +5,7 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from rich.console import Console
@@ -14,13 +14,16 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import (
+    ELIGIBILITY_VALUES,
+    VACANCY_LEVELS,
+    WORK_FORMATS,
     CareerFlowClient,
     normalize_city,
     source_name,
     validate_eligibility_for_country,
 )
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, skill_label
-from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.config import UserConfig, load_config, normalize_country
 from careerflow_cli.export import (
     format_vacancy_age,
     format_vacancy_level,
@@ -35,6 +38,8 @@ from careerflow_cli.fit import (
 )
 from careerflow_cli.i18n import country_market_label, tr_cli
 from careerflow_cli.professions import (
+    PROFESSIONS,
+    ProfessionNotFoundError,
     format_professions,
     normalize_place,
     profession_value,
@@ -78,6 +83,155 @@ def _extract_counts(match_data: dict[str, Any]) -> dict[str, int]:
         'missing_2_3': almost,
         'ready': exact + one,
         'matched': matched,
+    }
+
+
+def _norm_choice(raw: str | None, allowed: tuple[str, ...], field: str) -> str | None:
+    if raw is None or not str(raw).strip():
+        return None
+    val = str(raw).strip().lower()
+    if val in allowed:
+        return val
+    raise ValueError(f'Invalid {field} "{raw}". Allowed: {", ".join(allowed)}.')
+
+
+async def tool_what_if_skills(
+    client: CareerFlowClient,
+    *,
+    add_skills: list[str] | str,
+    skills: list[str] | str | None = None,
+    profession: str | None = None,
+    place: str | None = None,
+    city: str | None = None,
+    work_format: str | None = None,
+    eligibility: str | None = None,
+    level: str | None = None,
+    country: str = 'KZ',
+    missing_max: int = 1,
+    limit: int = 10,
+    compact_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """MCP tool: simulate adding skills to your stack via two server `/market/vacancies/match` calls."""
+    resolved_country = normalize_country(country)
+    raw_base = [skills] if isinstance(skills, str) else (list(skills) if skills is not None else None)
+    if raw_base is not None:
+        base_skills = parse_added_skills(raw_base)
+    else:
+        cfg = load_config()
+        base_skills = await resolve_user_skills(None, client, cfg)
+    if not base_skills:
+        raise ValueError('No baseline skills provided or saved. Pass `skills` (e.g. ["python", "sql"]).')
+
+    raw_add = [add_skills] if isinstance(add_skills, str) else list(add_skills or [])
+    requested = parse_added_skills(raw_add)
+    if not requested:
+        raise ValueError('Provide at least one skill in `add_skills` (e.g. ["pytorch", "airflow"]).')
+
+    base_norms = {normalize_skill(canonicalize_skill(s)) for s in base_skills}
+    added_skills: list[str] = []
+    already_have: list[str] = []
+    for sk in requested:
+        if normalize_skill(canonicalize_skill(sk)) in base_norms:
+            already_have.append(sk)
+        else:
+            added_skills.append(sk)
+    if not added_skills:
+        raise ValueError(f'All requested add_skills are already in the baseline stack ({", ".join(already_have)}).')
+
+    clamped_missing = max(0, min(3, int(missing_max)))
+    clamped_limit = max(1, min(25, int(limit)))
+
+    professions: list[str] = []
+    if profession and str(profession).strip():
+        try:
+            professions = resolve_professions([str(profession).strip()])
+        except ProfessionNotFoundError as err:
+            raise ValueError(f'Unknown profession "{profession}". Valid professions: {", ".join(PROFESSIONS)}.') from err
+    prof_param = profession_value(professions)
+    resolved_place = normalize_place(place) if place else None
+    resolved_city = normalize_city(city)
+    resolved_fmt = _norm_choice(work_format, WORK_FORMATS, 'work_format')
+    resolved_elig = _norm_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
+    validate_eligibility_for_country(resolved_elig, resolved_country)
+    resolved_level = _norm_choice(level, VACANCY_LEVELS, 'level')
+
+    combined = [*base_skills, *added_skills]
+    before_data, after_data = await asyncio.gather(
+        client.market_vacancies_match_all(
+            skills=base_skills,
+            profession=prof_param,
+            place=resolved_place,
+            level=resolved_level,
+            city=resolved_city,
+            work_format=resolved_fmt,
+            eligibility=resolved_elig,
+            country=resolved_country,
+            missing_max=clamped_missing,
+            sort='fit',
+            limit=50,
+            max_pages=2,
+            fresh=False,
+        ),
+        client.market_vacancies_match_all(
+            skills=combined,
+            profession=prof_param,
+            place=resolved_place,
+            level=resolved_level,
+            city=resolved_city,
+            work_format=resolved_fmt,
+            eligibility=resolved_elig,
+            country=resolved_country,
+            missing_max=clamped_missing,
+            sort='fit',
+            limit=50,
+            max_pages=2,
+            fresh=False,
+        ),
+    )
+
+    before_counts = _extract_counts(before_data)
+    after_counts = _extract_counts(after_data)
+    delta = {
+        'exact': after_counts['exact'] - before_counts['exact'],
+        'ready': after_counts['ready'] - before_counts['ready'],
+        'matched': after_counts['matched'] - before_counts['matched'],
+    }
+    before_ids = {vacancy_id(item) for item in (before_data.get('items') or []) if vacancy_id(item)}
+    unlocked_raw = [
+        item for item in (after_data.get('items') or [])
+        if vacancy_id(item) not in before_ids
+    ][:clamped_limit]
+
+    unlocked: list[dict[str, Any]] = []
+    for item in unlocked_raw:
+        fit = fit_from_match_item(item, combined)
+        if compact_fn is not None:
+            row = compact_fn(item)
+            row['fit'] = {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)}
+        else:
+            row = {
+                'title': str(item.get('title') or ''),
+                'url': str(item.get('url') or ''),
+                'source': source_name(item.get('source'), url=item.get('url'), country=resolved_country),
+                'fit': {'matched': fit.matched, 'total': fit.total, 'missing': list(fit.missing)},
+            }
+            if item.get('company'):
+                row['company'] = str(item['company'])
+        unlocked.append(row)
+
+    return {
+        'country': resolved_country.upper(),
+        'updated': after_data.get('updated') or before_data.get('updated'),
+        'professions': professions,
+        'missing_max': clamped_missing,
+        'base_skills': [skill_label(canonicalize_skill(s)) for s in base_skills],
+        'added_skills': added_skills,
+        'already_have': already_have,
+        'before': before_counts,
+        'after': after_counts,
+        'delta': delta,
+        'unlocked_count_shown': len(unlocked),
+        'unlocked_vacancies': unlocked,
     }
 
 

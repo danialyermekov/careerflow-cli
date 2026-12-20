@@ -335,6 +335,16 @@ careerflow roi ml --csv
 careerflow roi ml --json
 ```
 
+### `careerflow whatif <skills...>`
+
+Simulate adding one or more skills (`+pytorch +airflow`) to your baseline stack (`--skills`, account profile, or `config.toml`) via two server `/market/vacancies/match` calls and inspect exact before/after counts and newly unlocked vacancies (`--md`, `--json`).
+
+```bash
+careerflow whatif +pytorch +llm --profession ds ml --country kz
+careerflow whatif "airflow, dbt" --skills "python, sql" --md
+careerflow whatif +docker --json
+```
+
 ### `careerflow skills [profession]`
 
 Show top skills in demand as horizontal bar charts (`charts.py` style) with vacancy share and open counts, or pass `--trend` to inspect daily demand sparklines and change in percentage points from `/market/skills/history`. Omit `profession` for the entire Kazakhstan IT market.

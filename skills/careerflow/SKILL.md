@@ -12,6 +12,7 @@ Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.li
 | Full analytics for one role (open, 7d new, salaries, skills, cities, sources) | `role_brief` |
 | Compare 2-6 roles side by side | `compare_professions` |
 | Skill match, readiness counts & top missing skills (`skills` optional -> uses saved profile) | `match_skills_to_vacancies` |
+| What-if skill simulation ("if I learn X and Y, how many jobs unlock?") | `what_if_skills` |
 | Search vacancies (city, format, eligibility, level, `since`, `min_salary`, `exclude`, `dedupe`) | `search_vacancies` |
 | City & remote breakdown (server city counts + sampled formats/salaries/skills) | `get_cities_breakdown` |
 | Overall market snapshot & trend | `market_overview` |

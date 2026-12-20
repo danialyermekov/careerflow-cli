@@ -156,3 +156,27 @@ def test_whatif_errors_when_no_baseline_or_all_already_owned(
     c2 = CareerFlowClient(transport=httpx.MockTransport(_whatif_handler), retries=0)
     assert main_mod.main(['whatif', '+pytorch'], client=c2) == 2
     assert 'already' in capsys.readouterr().out.lower()
+
+
+async def test_mcp_what_if_skills_returns_exact_deltas_and_compact_unlocked() -> None:
+    from careerflow_cli.mcp_server import _compact_vacancy
+    from careerflow_cli.whatif import tool_what_if_skills
+
+    client = CareerFlowClient(transport=httpx.MockTransport(_whatif_handler), retries=0)
+    async with client:
+        res = await tool_what_if_skills(
+            client,
+            skills=['python', 'sql'],
+            add_skills=['pytorch'],
+            profession='ds',
+            country='KZ',
+            compact_fn=_compact_vacancy,
+        )
+    assert res['added_skills'] == ['PyTorch']
+    assert res['before']['ready'] == 10
+    assert res['after']['ready'] == 18
+    assert res['delta']['ready'] == 8
+    assert res['delta']['exact'] == 4
+    assert res['unlocked_count_shown'] == 1
+    assert res['unlocked_vacancies'][0]['title'] == 'ML Engineer [CV]'
+    assert 'description' not in res['unlocked_vacancies'][0]
