@@ -43,6 +43,7 @@ VACANCY_SOURCES = ('hh', 'freehire', 'himalayas', 'remoteok')
 VACANCY_LEVELS = ('junior', 'junior-1-3', 'middle', 'senior', 'lead')
 WORK_FORMATS = ('office', 'hybrid', 'remote')
 ELIGIBILITY_VALUES = ('kz', 'worldwide', 'kz_listed', 'ru', 'ru_listed')
+BREAKDOWN_DIMENSIONS = ('level', 'experience', 'work_format', 'eligibility', 'city', 'source')
 KZ_CITIES = (
     'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
     'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
@@ -585,6 +586,84 @@ class CareerFlowClient:
                 'profession': profession,
                 'days': days,
                 'skills': skills,
+                'limit': limit,
+                'country': api_country_param(country),
+            },
+            fresh=fresh,
+        )
+
+    async def market_salaries_history(
+        self,
+        *,
+        profession: str | None = None,
+        level: str | None = None,
+        currency: str | None = None,
+        days: int = 30,
+        country: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/salaries/history',
+            {
+                'profession': profession,
+                'level': level,
+                'currency': currency.upper() if currency else None,
+                'days': days,
+                'country': api_country_param(country),
+            },
+            fresh=fresh,
+        )
+
+    async def market_breakdown_history(
+        self,
+        *,
+        dimension: str,
+        profession: str | None = None,
+        days: int = 30,
+        country: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/breakdown/history',
+            {
+                'dimension': dimension,
+                'profession': profession,
+                'days': days,
+                'country': api_country_param(country),
+            },
+            fresh=fresh,
+        )
+
+    async def market_metrics_history(
+        self,
+        *,
+        profession: str | None = None,
+        days: int = 30,
+        country: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/metrics/history',
+            {
+                'profession': profession,
+                'days': days,
+                'country': api_country_param(country),
+            },
+            fresh=fresh,
+        )
+
+    async def market_companies_weekly(
+        self,
+        *,
+        weeks: int = 8,
+        limit: int = 20,
+        country: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        return await self._get(
+            '/market/companies/weekly',
+            {
+                'weeks': weeks,
                 'limit': limit,
                 'country': api_country_param(country),
             },
