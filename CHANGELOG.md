@@ -4,7 +4,10 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
-- `careerflow whatif <skills...>`: simulate adding skills to your stack (e.g. `careerflow whatif +pytorch +airflow --profession ds`) and see exact before/after vacancy counts and newly unlocked postings (`--md`, `--json`).
+- CLI (`mcp install|uninstall codex`): add Codex support via `codex mcp add|remove` (with manual command and `~/.codex/config.toml` fallback snippet when `codex` is not on PATH), matching `docs/MCP.md`.
+- CLI (`completion`): sync PowerShell, Bash, and Zsh completions with `init`, `show`, `vacancies --dedupe`, `digest --short`, and `mcp install|uninstall` (`claude-desktop`, `cursor`, `claude-code`, `codex`, `--mode`).
+- MCP (`search_vacancies`, `match_skills_to_vacancies`): add `since` (`24h`/`3d`/`7d`/`2w`), `min_salary` (`500k`, `200k₽`, `$3k`), `exclude` (negative keywords), and `dedupe` (cross-board deduplication reporting `filters.deduped_skipped`), bringing MCP vacancy filters to parity with the CLI while omitting server-root `sources`/`with_salary` from `aggregates` whenever client-side filtering narrows the pool.
+- MCP & CLI (`what_if_skills` / `careerflow whatif <skills...>`): simulate adding skills to your stack via `/market/vacancies/match` and see exact before/after full-market counts and newly unlocked postings.
 
 ## [0.5.2] - 2026-12-19
 
