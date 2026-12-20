@@ -87,6 +87,55 @@ def test_claude_code_uses_claude_cli_and_prints_manual_cmd_when_missing(
     assert not (tmp_path / '.claude.json').exists()
 
 
+def test_codex_uses_codex_cli_and_prints_manual_cmd_and_toml_when_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
+
+    ran_cmds: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        ran_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout='Added careerflow', stderr='')
+
+    res = install_mcp_client(
+        'codex',
+        mode='uvx',
+        which_fn=lambda name: '/usr/bin/codex' if name == 'codex' else None,
+        run_fn=fake_run,
+    )
+    assert res['ok'] is True
+    assert ran_cmds[0][:4] == ['/usr/bin/codex', 'mcp', 'add', 'careerflow']
+    assert '--' in ran_cmds[0]
+    assert 'careerflow-cli[mcp]' in ran_cmds[0]
+
+    rem = uninstall_mcp_client(
+        'codex',
+        which_fn=lambda name: '/usr/bin/codex' if name == 'codex' else None,
+        run_fn=fake_run,
+    )
+    assert rem['ok'] is True
+    assert ran_cmds[1] == ['/usr/bin/codex', 'mcp', 'remove', 'careerflow']
+
+    # Dry-run JSON includes command and TOML snippet
+    assert main(['mcp', 'install', 'codex', '--mode', 'uvx', '--dry-run', '--json']) == 0
+    dry_payload = json.loads(capsys.readouterr().out)
+    assert dry_payload['client'] == 'codex'
+    assert dry_payload['dry_run'] is True
+    assert '[mcp_servers.careerflow]' in dry_payload['toml_snippet']
+
+    # When `codex` is missing from PATH: exit 1, print both CLI command and config.toml snippet
+    monkeypatch.setattr('careerflow_cli.mcp_install.shutil.which', lambda _name: None)
+    assert main(['--no-color', 'mcp', 'install', 'codex', '--mode', 'uvx']) == 1
+    out_missing = capsys.readouterr().out
+    assert 'codex mcp add' in out_missing
+    assert '[mcp_servers.careerflow]' in out_missing
+
+
 def test_mcp_install_atomic_write_noop_unchanged_and_dated_backups(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

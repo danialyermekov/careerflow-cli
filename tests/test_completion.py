@@ -33,6 +33,26 @@ def test_completion_rejects_unknown_shell() -> None:
     assert SHELLS == ('powershell', 'bash', 'zsh')
 
 
+def test_completion_stays_in_sync_with_cli_parser_subcommands_and_key_flags() -> None:
+    import argparse
+
+    from careerflow_cli.completion import SUBCOMMAND_FLAGS, SUBCOMMANDS
+    from careerflow_cli.main import build_parser
+
+    parser = build_parser()
+    sub_action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    parser_cmds = set(sub_action.choices.keys())
+
+    assert set(SUBCOMMANDS) == parser_cmds
+    assert set(SUBCOMMAND_FLAGS.keys()) == set(SUBCOMMANDS)
+    assert '--dedupe' in SUBCOMMAND_FLAGS['vacancies']
+    assert '--short' in SUBCOMMAND_FLAGS['digest']
+    assert 'install' in SUBCOMMAND_FLAGS['mcp']
+    assert 'uninstall' in SUBCOMMAND_FLAGS['mcp']
+    assert 'codex' in SUBCOMMAND_FLAGS['mcp']
+    assert '--json' in SUBCOMMAND_FLAGS['show']
+
+
 def test_completion_syntax_check_with_host_shell() -> None:
     if sys.platform == 'win32':
         pwsh = shutil.which('powershell.exe') or shutil.which('pwsh')
