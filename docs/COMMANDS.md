@@ -4,12 +4,12 @@ Complete reference of all commands, flags, TUI shortcuts, profession aliases, en
 
 - [Global flags & environment variables](#global-flags--environment-variables)
 - [Interactive TUI (`careerflow`)](#interactive-tui-careerflow)
-- [Vacancies, export & profile fit (`vacancies`, `open`)](#vacancies-export--profile-fit)
-- [Saved searches & alerts (`search`, `new`, `digest`)](#saved-searches--alerts)
-- [Market analytics (`market`, `compare`, `companies`, `skills`, `salaries`, `juniors`, `professions`, `profession`)](#market-analytics)
+- [Vacancies, export & profile fit (`vacancies`, `last`, `show`, `open`, `seen`)](#vacancies-export--profile-fit)
+- [Saved searches & alerts (`search`, `new`, `me`, `digest`)](#saved-searches--alerts)
+- [Market analytics (`market`, `compare`, `companies`, `cities`, `skills`, `salaries`, `roi`, `juniors`, `professions`, `profession`)](#market-analytics)
 - [Skill match, learning plan & courses (`match`, `roadmap`, `courses`, `history`, `learn`)](#skill-match-learning-plan--courses)
 - [Account, applications & Telegram (`login`, `logout`, `whoami`, `applications`, `apply`, `telegram`, `ask`)](#account-applications--telegram)
-- [Configuration, shell completions & local files (`config`, `completion`)](#configuration-shell-completions--local-files)
+- [MCP server, setup, diagnostics & completions (`mcp`, `init`, `doctor`, `commands`, `config`, `update`, `completion`)](#configuration-shell-completions--local-files)
 - [Professions & aliases](#professions--aliases)
 - [Supported cities, formats & levels](#supported-cities-formats--levels)
 - [Exit codes](#exit-codes)
@@ -23,6 +23,7 @@ Global flags go **before** the subcommand (`careerflow --lang ru roadmap`):
 | Flag | Description |
 |---|---|
 | `--version` | Show installed `careerflow` version and exit |
+| `--country kz\|ru` | Target IT market: Kazakhstan (`kz`, default) or Russia (`ru`; falls back to `config.toml`) |
 | `--lang en\|ru\|kk` | Override UI/output language (falls back to `config.toml`, default `en`) |
 | `--api-url URL` | Override API base URL (default `https://careerflow.live`) |
 | `--no-splash` | Skip the pixel `CF` splash screen when launching the TUI |
@@ -34,6 +35,8 @@ Environment variables:
 |---|---|
 | `CAREERFLOW_API_URL` | Default API base URL if `--api-url` and `config.toml` are unset |
 | `CAREERFLOW_NO_UPDATE_CHECK=1` | Disable the daily PyPI release check (also auto-disabled when stdout/stderr is not a TTY) |
+| `CAREERFLOW_NO_CACHE=1` | Disable the 5-minute disk cache for public market GET requests |
+| `CAREERFLOW_NO_AUTH=1` | Ignore stored login tokens / OS keyring (useful for isolated scripts or benchmarks) |
 | `NO_COLOR=1` | Disable ANSI colors |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Gemini API key for `careerflow ask` (read from env only, never stored on disk) |
 | `ANTHROPIC_API_KEY` | Anthropic API key for `careerflow ask` (read from env only, never stored on disk) |
@@ -85,6 +88,7 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 | `o` | Global | Open selected posting, profession page, or next step's free course in browser |
 | `u` | Global | Sign in via device-code modal (or open Applications if signed in) |
 | `U` | Global | Install available CLI update and restart (active when update banner is shown) |
+| `g` | Global | Switch market country (`KZ` ↔ `RU`) on the fly |
 | `l` | Global | Cycle interface language (`en` → `ru` → `kk`) and save to `config.toml` |
 | `r` | Global | Clear in-memory cache and refresh live data |
 | `?` | Global | Show keyboard shortcuts modal |
@@ -109,13 +113,16 @@ careerflow vacancies [flags]
 | Flag | Description |
 |---|---|
 | `-q, --query TEXT` | Server-side full-text search (up to 100 characters) |
-| `--profession NAME` | Profession name, slug, or alias (`da`, `ml`, `qa`, `1c`, etc.) |
-| `--place kz\|remote` | `kz` (`country`, `kazakhstan`) or `remote` |
-| `--city CITY` | Filter by Kazakhstan city (`astana`, `almaty`, `shymkent`, `karaganda`, etc., EN/RU/KK — see [Supported cities](#supported-cities-formats--levels)) |
+| `--profession NAME [...]` | One or more profession names, slugs, or aliases (`da`, `ds ml`, `qa, 1c`, etc.) |
+| `--place country\|kz\|ru\|remote` | In-country (`country` / `kz` / `ru`) or `remote` |
+| `--city CITY` | Filter by Kazakhstan or Russian city (`astana`, `almaty`, `moscow`, `spb`, `kazan`, etc., EN/RU/KK — see [Supported cities](#supported-cities-formats--levels)) |
 | `--format office\|hybrid\|remote` | Filter by work format (`office`, `hybrid`, or `remote`) |
+| `--eligibility VALUE` | Filter by eligibility: `kz`, `worldwide`, `kz_listed` (KZ) or `ru`, `worldwide`, `ru_listed` (RU) |
 | `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
 | `--source hh\|freehire\|himalayas\|remoteok` | Filter by posting source |
 | `--salary-only` | Server-side filter (`has_salary=true`) keeping only postings with a stated salary |
+| `--min-salary AMOUNT` | Keep postings meeting monthly salary threshold (e.g. `500k`, `200k₽`, `180k руб`, `$3k`, `2500eur`) |
+| `-x, --exclude TERMS` | Comma-separated keywords to exclude from title, company, and skills (e.g. `1c, php, senior`) |
 | `--skills "a, b"` | Explicit comma-separated skills for Fit (priority: `--skills` → signed-in profile → `config.toml`) |
 | `--fit` | Sort results by skill match ratio (shorthand for `--sort fit`) |
 | `--sort date\|salary\|fit` | Sort order: `date` (server default), `salary` (monthly KZT-equivalent), or `fit` |
@@ -147,13 +154,20 @@ careerflow vacancies --profession ds --place kz -o shortlist.csv --append
 careerflow vacancies --level junior --md
 ```
 
-### `careerflow open <N>`
+### `careerflow last`, `careerflow show <N>`, `careerflow open <N ...>`, `careerflow seen`
 
-Open the N-th vacancy from the last `vacancies` or `new` output in your default browser.
+Work with the numbered cache from your last `vacancies`, `new`, `search run`, or `me` listing and manage bucketed seen URLs (`agent_seen.json`, shared with MCP `manage_seen`):
 
 ```bash
-careerflow open 1
-careerflow open 3 --print-url           # print URL to stdout instead of opening a browser
+careerflow last [--urls] [--csv|--md|--json]     # replay last listing offline without API calls
+careerflow show 2 [--json]                       # inspect full cached details for posting #2
+careerflow open 1                                # open posting #1 in your default browser
+careerflow open 1 3-5                            # open multiple postings or a range
+careerflow open 3 --print-url                    # print URL(s) to stdout instead of opening a browser
+careerflow seen list [--bucket ml] [--json]      # list seen buckets in agent_seen.json
+careerflow seen mark 1 2 --bucket ml             # mark listing numbers or URLs as seen
+careerflow seen unmark <url> --bucket ml         # remove URL from bucket (alias: rm)
+careerflow seen clear [--bucket ml]              # clear one bucket or all buckets
 ```
 
 ---
@@ -166,9 +180,11 @@ Save reusable vacancy queries (accepts all `vacancies` filter flags) under a sho
 
 ```bash
 careerflow search save <name> [-q ...] [--profession ...] [--place ...] [--city ...] \
-  [--format ...] [--level ...] [--source ...] [--salary-only] [--skills ...] \
-  [--fit] [--sort ...] [--since ...] [--missing-max N] [--hide-applied] [--limit N]
+  [--format ...] [--eligibility ...] [--level ...] [--source ...] [--salary-only] \
+  [--min-salary ...] [-x ...] [--skills ...] [--fit] [--sort ...] [--since ...] \
+  [--missing-max N] [--hide-applied] [--limit N]
 careerflow search list [--json]
+careerflow search run <name> [--urls] [--csv|--md|--json] [-o PATH [--append]]
 careerflow search rm <name>
 ```
 
@@ -232,6 +248,7 @@ One-screen morning summary combining live market counts (+ non-reconstructed dai
 
 ```bash
 careerflow digest
+careerflow digest --short               # compact 1-line morning status
 careerflow digest --stale-days 10
 careerflow digest --mark-seen           # also mark saved-search results as seen
 careerflow digest --json
@@ -239,6 +256,7 @@ careerflow digest --json
 
 | Flag | Description |
 |---|---|
+| `--short` | Compact one-line summary for shell prompts or morning scripts |
 | `--stale-days N` | Flag `applied` items waiting at least `N` days without reply (default `7`) |
 | `--mark-seen` | Mark current saved-search vacancies as seen instead of read-only peek |
 | `--json` | Output structured JSON |
@@ -292,6 +310,30 @@ careerflow companies da --json
 | `--csv` | Output RFC 4180 CSV to stdout |
 | `--md` | Output Markdown table to stdout |
 | `--json` | Output structured JSON |
+
+### `careerflow cities [profession ...]`
+
+Compare cities and remote eligibility buckets (`Worldwide`, `KZ listed` / `Russia listed`) by open postings, work-format split (`O / H / R`), monthly/annual salary medians (`n >= 5` per currency; hourly counts reported separately), and top 3 skills per location.
+
+```bash
+careerflow cities
+careerflow cities ds ml --level middle --top 15
+careerflow cities --country ru --profession ml --md
+careerflow cities da --csv
+careerflow cities da --json
+```
+
+### `careerflow roi [profession ...]`
+
+Rank missing skills by marginal career impact: how many additional vacancies become ready (`<= 1` missing skill) or exact matches (`0` missing) if you learn each skill, plus demand and sampled salary medians.
+
+```bash
+careerflow roi ds ml
+careerflow roi --skills "python, sql, docker" --city almaty --top 10
+careerflow roi da --country ru --city moscow --md
+careerflow roi ml --csv
+careerflow roi ml --json
+```
 
 ### `careerflow skills [profession]`
 
@@ -428,9 +470,9 @@ careerflow learn
 
 ## Account, applications & Telegram
 
-### `careerflow login`, `logout`, `whoami`
+### `careerflow login`, `careerflow logout`, `careerflow whoami`
 
-Device-code sign-in via browser — passwords are never entered in the terminal, and tokens are kept in the OS keyring (with owner-only `credentials.json` fallback).
+Device-code sign-in via browser — passwords are never entered in the terminal, and tokens are kept in the OS keyring (with owner-only `credentials.json` fallback). `careerflow whoami` also shows your active skills and their source (account profile vs `config.toml`).
 
 ```bash
 careerflow login [--no-browser] [--device-name "Work Laptop"]
@@ -438,14 +480,17 @@ careerflow whoami [--json]
 careerflow logout
 ```
 
-### `careerflow apply <url-or-N>` & `careerflow applications` (alias `apps`)
+### `careerflow apply <url-or-N ...>` & `careerflow applications` (alias `apps`)
 
-Add a vacancy to your applications tracker either by its 1-based number from the last `vacancies`/`new` listing (`careerflow apply 2`) or by full `https://` URL, then list, update, or delete tracked entries by ID or unique prefix (`en`/`ru`/`kk`).
+Add one or more vacancies to your applications tracker by 1-based number, range (`1-3`), or full `https://` URL, then list, inspect conversion stats, export, update, or delete tracked entries (`en`/`ru`/`kk`).
 
 ```bash
 careerflow apply 2 --note "Sent tailored CV"
+careerflow apply 1 3-5 --note "Batch apply" [--json]
 careerflow apply "https://hh.kz/vacancy/123456" [--status applied] [--note "Referred"] [--json]
 careerflow applications [--status applied|interview|offer|rejected|no_response] [--json]
+careerflow apps stats [--json]
+careerflow apps export -o applications.csv        # also .json, .md
 careerflow applications update <id-prefix> [--status STATUS] [--reason skills|experience|english|other|unknown] [--note TEXT] [--json]
 careerflow applications delete <id-prefix>
 ```
@@ -473,13 +518,29 @@ careerflow ask "..." --provider gemini|anthropic --session <id> --deep --json
 
 ## Configuration, shell completions & local files
 
+### `careerflow init`, `careerflow doctor`, `careerflow commands` (aliases `cmds`, `help`), `careerflow mcp`
+
+```bash
+careerflow init [--country kz|ru] [--lang en|ru|kk] [--place all|country|remote]
+careerflow doctor [--json]                        # check CLI version, MCP extra, API latency, auth, and skills source
+careerflow commands [command] [--all] [--json]    # live offline catalog of every command and flag
+careerflow mcp                                    # run stdio MCP server (requires careerflow-cli[mcp])
+careerflow mcp install claude-code|claude-desktop|cursor|codex [--mode auto|uvx|local] [--project] [--dry-run] [--json]
+careerflow mcp uninstall claude-code|claude-desktop|cursor|codex [--project] [--dry-run] [--json]
+```
+
+See [docs/MCP.md](MCP.md) for all 13 MCP tools and client configuration snippets.
+
 ### `careerflow config`
 
 View or update local defaults stored in `~/.config/careerflow/config.toml` (`%APPDATA%\careerflow\config.toml` on Windows):
 
 ```bash
 careerflow config
-careerflow config --lang ru --place kz --skills "python, sql, docker"
+careerflow config --country kz --lang ru --place country --skills "python, sql, docker"
+careerflow config --add-skills "pytorch, airflow"
+careerflow config --rm-skills "excel"
+careerflow config --sync-skills                   # copy skills from signed-in account profile to config.toml
 careerflow config --api-url http://127.0.0.1:8000
 careerflow config --reset
 ```
@@ -566,8 +627,10 @@ All 20 tracked professions resolve case-insensitively by English name, slug, Rus
 
 ## Supported cities, formats & levels
 
-- **Cities (`--city`)** — accepted in English, Russian, or Kazakh (case-insensitive) and normalized to: `astana` (`астана`), `almaty` (`алматы`), `shymkent` (`шымкент`), `karaganda` (`караганда`, `қарағанды`), `atyrau`, `aktau`, `aktobe`, `kostanay`, `pavlodar`, `oskemen` (`усть-каменогорск`, `өскемен`), `oral` (`уральск`), `semey`, `taraz`, `petropavl` (`петропавловск`), `kokshetau`, `kyzylorda`, `taldykorgan`, `turkestan`, `zhezkazgan`.
+- **Kazakhstan cities (`--city`, default `--country kz`)** — accepted in English, Russian, or Kazakh (case-insensitive): `astana` (`астана`), `almaty` (`алматы`), `shymkent` (`шымкент`), `karaganda` (`караганда`, `қарағанды`), `atyrau`, `aktau`, `aktobe`, `kostanay`, `pavlodar`, `oskemen` (`усть-каменогорск`, `өскемен`), `oral` (`уральск`), `semey`, `taraz`, `petropavl` (`петропавловск`), `kokshetau`, `kyzylorda`, `taldykorgan`, `turkestan`, `zhezkazgan`.
+- **Russia cities (`--city`, with `--country ru`)** — accepted in English, Russian, or Kazakh (case-insensitive): `moscow` (`москва`, `мск`), `saint-petersburg` (`spb`, `спб`, `питер`), `novosibirsk` (`нск`), `yekaterinburg` (`екб`), `kazan`, `nizhny-novgorod` (`нн`), `chelyabinsk`, `samara`, `omsk`, `rostov-on-don`, `ufa`, `krasnoyarsk`, `voronezh`, `perm`, `volgograd`, `krasnodar`, `saratov`, `tyumen`, `tomsk`, `innopolis`, `kaliningrad`, `izhevsk`, `irkutsk`, `vladivostok`, `khabarovsk`.
 - **Work formats (`--format`)** — `office`, `hybrid`, `remote`.
+- **Eligibility (`--eligibility`)** — `kz`, `worldwide`, `kz_listed` (KZ) or `ru`, `worldwide`, `ru_listed` (RU).
 - **Seniority levels (`--level`)** — `junior`, `junior-1-3`, `middle`, `senior`, `lead`.
 
 ---
