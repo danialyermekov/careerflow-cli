@@ -32,6 +32,7 @@ from careerflow_cli.mcp_server import (
     tool_top_skills,
     tool_track_application,
 )
+from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
 
 
 def _key_shape(obj: Any) -> Any:
@@ -119,6 +120,22 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                     'series': [{'day': '2026-12-19', 'open': 300, 'new': 25, 'reconstructed': False}],
                     'professions': [{'profession': 'Data Analyst', 'open': 85, 'change': 4}],
                     'skills': [{'skill': 'sql', 'share': 0.65, 'count': 195}],
+                },
+            )
+        if path == '/market/skills/history':
+            return httpx.Response(
+                200,
+                json={
+                    'updated': '2026-12-19',
+                    'counted_since': '2026-12-16',
+                    'compared_from': '2026-12-18',
+                    'dates': ['2026-12-18', '2026-12-19'],
+                    'totals': [80, 85],
+                    'reconstructed': [False, False],
+                    'skills': [
+                        {'skill': 'sql', 'open': 61, 'share': 0.72, 'change': 0.03, 'series': [55, 61], 'shares': [0.69, 0.72]},
+                        {'skill': 'excel', 'open': 25, 'share': 0.29, 'change': -0.02, 'series': [25, 25], 'shares': [0.31, 0.29]},
+                    ],
                 },
             )
         if path == '/market/salaries':
@@ -240,6 +257,9 @@ EXPECTED_REGISTERED_TOOLS = {
     'manage_seen',
     'track_application',
     'list_applications',
+    'profession_trend',
+    'skill_trend',
+    'rising_skills',
 }
 
 EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -443,6 +463,67 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'seen_bucket': 'scalar',
         'updated': 'scalar',
     },
+    'profession_trend': {
+        'change_abs': 'scalar',
+        'change_pct': 'scalar',
+        'comparable_days': 'scalar',
+        'compared_from': 'scalar',
+        'counted_since': 'scalar',
+        'country': 'scalar',
+        'days': 'scalar',
+        'days_counted': 'scalar',
+        'insufficient_history': 'scalar',
+        'level': 'scalar',
+        'min_sample': 'scalar',
+        'new_7d': 'scalar',
+        'note': 'scalar',
+        'open_base': 'scalar',
+        'open_now': 'scalar',
+        'place': 'scalar',
+        'profession': 'scalar',
+        'series': [{'day': 'scalar', 'new': 'scalar', 'open': 'scalar', 'reconstructed': 'scalar'}],
+        'updated': 'scalar',
+    },
+    'skill_trend': {
+        'comparable_days': 'scalar',
+        'compared_from': 'scalar',
+        'counted_since': 'scalar',
+        'country': 'scalar',
+        'days': 'scalar',
+        'days_counted': 'scalar',
+        'insufficient_history': 'scalar',
+        'min_sample': 'scalar',
+        'not_found': [],
+        'note': 'scalar',
+        'open_now': 'scalar',
+        'profession': 'scalar',
+        'skills': [{
+            'change_pp': 'scalar',
+            'open_now': 'scalar',
+            'series': [{'day': 'scalar', 'open': 'scalar', 'share_pct': 'scalar'}],
+            'share_pct': 'scalar',
+            'skill': 'scalar',
+            'small_sample': 'scalar',
+        }],
+        'updated': 'scalar',
+    },
+    'rising_skills': {
+        'comparable_days': 'scalar',
+        'compared_from': 'scalar',
+        'counted_since': 'scalar',
+        'country': 'scalar',
+        'days': 'scalar',
+        'days_counted': 'scalar',
+        'falling': [{'change_pp': 'scalar', 'open': 'scalar', 'share_pct': 'scalar', 'skill': 'scalar'}],
+        'insufficient_history': 'scalar',
+        'min_sample': 'scalar',
+        'note': 'scalar',
+        'open_now': 'scalar',
+        'profession': 'scalar',
+        'rising': [{'change_pp': 'scalar', 'open': 'scalar', 'share_pct': 'scalar', 'skill': 'scalar'}],
+        'threshold_pp': 'scalar',
+        'updated': 'scalar',
+    },
 }
 
 
@@ -492,6 +573,9 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
                 client, url='https://hh.kz/vacancy/999', status='applied', note='test', seen_path=seen_path
             ),
             'list_applications': await tool_list_applications(client),
+            'profession_trend': await tool_profession_trend(client, profession='da', days=30, country='KZ'),
+            'skill_trend': await tool_skill_trend(client, skills=['sql', 'excel'], profession='da', days=30, country='KZ'),
+            'rising_skills': await tool_rising_skills(client, profession='da', days=30, country='KZ'),
         }
 
     for name, expected_shape in EXPECTED_SCHEMAS.items():

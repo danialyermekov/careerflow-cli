@@ -45,6 +45,9 @@ READONLY_MARKET_TOOL_NAMES: tuple[str, ...] = (
     'match_skills_to_vacancies',
     'role_brief',
     'get_cities_breakdown',
+    'profession_trend',
+    'skill_trend',
+    'rising_skills',
 )
 
 
@@ -67,6 +70,7 @@ def register_readonly_market_tools(
         tool_search_vacancies,
         tool_top_skills,
     )
+    from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
 
     @server.tool(
         name='market_overview',
@@ -300,6 +304,52 @@ def register_readonly_market_tools(
     ) -> dict[str, Any]:
         return await safe_wrap(tool_get_cities_breakdown)(
             get_client(), profession=profession, country=country, level=level, source=source, top=top,
+        )
+
+    @server.tool(
+        name='profession_trend',
+        description='Daily open-vacancy trend, % change & 7d new for one role (days=7..90, KZ|RU). Reports days_counted & insufficient_history.',
+        **tool_opts,
+    )
+    async def profession_trend(
+        profession: str,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+        place: _PlaceParam | None = None,
+        level: _LevelParam | None = None,
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_profession_trend)(
+            get_client(), profession=profession, days=days, country=country, place=place, level=level,
+        )
+
+    @server.tool(
+        name='skill_trend',
+        description='Daily demand share & pp change for skills (list/CSV, optional role, days=7..90, KZ|RU). Reports days_counted & insufficient_history.',
+        **tool_opts,
+    )
+    async def skill_trend(
+        skills: list[str] | str,
+        profession: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_skill_trend)(
+            get_client(), skills=skills, profession=profession, days=days, country=country,
+        )
+
+    @server.tool(
+        name='rising_skills',
+        description='Top rising (>=+1 pp) & falling (<=-1 pp) skills (optional role, days=7..90, KZ|RU, min_sample=5, insufficient_history guard).',
+        **tool_opts,
+    )
+    async def rising_skills(
+        profession: str | None = None,
+        days: int = 30,
+        country: _CountryParam = 'KZ',
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_rising_skills)(
+            get_client(), profession=profession, days=days, country=country, limit=limit,
         )
 
 
