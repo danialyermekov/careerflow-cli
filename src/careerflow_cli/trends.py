@@ -153,7 +153,7 @@ async def tool_profession_trend(
         open_base = non_rec[0] if non_rec else None
 
     insufficient = (
-        comparable_days < TREND_MIN_COMPARABLE_DAYS
+        comparable_days < clamped_days
         or open_now < TREND_MIN_SAMPLE
         or open_base is None
         or open_base < TREND_MIN_SAMPLE
@@ -164,20 +164,17 @@ async def tool_profession_trend(
     note: str | None = None
     if insufficient:
         reasons: list[str] = []
-        if comparable_days < TREND_MIN_COMPARABLE_DAYS:
-            reasons.append(f'only {comparable_days} comparable day(s) since {compared_from or "start"}')
+        if comparable_days < clamped_days:
+            reasons.append(
+                f'only {comparable_days} of {clamped_days} required comparable days since {compared_from or "start"}'
+            )
         if open_now < TREND_MIN_SAMPLE or (open_base is not None and open_base < TREND_MIN_SAMPLE):
             reasons.append(f'sample below min_sample={TREND_MIN_SAMPLE} (open_now={open_now}, open_base={open_base})')
-        note = 'Insufficient history for reliable % trend: ' + '; '.join(reasons) + '.'
+        note = 'Insufficient history for requested trend window: ' + '; '.join(reasons) + '.'
     else:
         assert open_base is not None
         change_abs = open_now - open_base
         change_pct = round((change_abs / open_base) * 100.0, 1)
-        if comparable_days < 7:
-            note = (
-                f'Short comparable window ({comparable_days} days since {compared_from}); '
-                'interpret percentage changes cautiously.'
-            )
 
     return {
         'country': resolved_country.upper(),
@@ -245,7 +242,7 @@ async def tool_skill_trend(
     compared_from = str(sh.get('compared_from') or '') or None
     days_counted, comparable_days = _count_comparable_days(dates, reconstructed, compared_from)
     open_now = totals[-1] if totals else 0
-    insufficient = comparable_days < TREND_MIN_COMPARABLE_DAYS or open_now < TREND_MIN_SAMPLE
+    insufficient = comparable_days < clamped_days or open_now < TREND_MIN_SAMPLE
 
     returned_rows = list(sh.get('skills') or [])
     returned_norms = {normalize_skill(str(r.get('skill') or '')) for r in returned_rows}
@@ -285,13 +282,8 @@ async def tool_skill_trend(
     note: str | None = None
     if insufficient:
         note = (
-            f'Insufficient history ({comparable_days} comparable day(s), open_now={open_now}, '
-            f'min_sample={TREND_MIN_SAMPLE}); change_pp omitted.'
-        )
-    elif comparable_days < 7:
-        note = (
-            f'Short comparable window ({comparable_days} days since {compared_from}); '
-            'treat percentage-point swings cautiously.'
+            f'Insufficient history ({comparable_days}/{clamped_days} comparable days since '
+            f'{compared_from or "start"}, open_now={open_now}, min_sample={TREND_MIN_SAMPLE}); change_pp omitted.'
         )
 
     return {
@@ -338,7 +330,7 @@ async def tool_rising_skills(
     compared_from = str(sh.get('compared_from') or '') or None
     days_counted, comparable_days = _count_comparable_days(dates, reconstructed, compared_from)
     open_now = totals[-1] if totals else 0
-    insufficient = comparable_days < TREND_MIN_COMPARABLE_DAYS or open_now < TREND_MIN_SAMPLE
+    insufficient = comparable_days < clamped_days or open_now < TREND_MIN_SAMPLE
 
     rising: list[dict[str, Any]] = []
     falling: list[dict[str, Any]] = []
@@ -376,13 +368,9 @@ async def tool_rising_skills(
     note: str | None = None
     if insufficient:
         note = (
-            f'Insufficient history ({comparable_days} comparable day(s), open_now={open_now}, '
-            f'min_sample={TREND_MIN_SAMPLE}); no rising/falling skills computed.'
-        )
-    elif comparable_days < 7:
-        note = (
-            f'Short comparable window ({comparable_days} days since {compared_from}); '
-            'treat percentage-point changes cautiously.'
+            f'Insufficient history ({comparable_days}/{clamped_days} comparable days since '
+            f'{compared_from or "start"}, open_now={open_now}, min_sample={TREND_MIN_SAMPLE}); '
+            'no rising/falling skills computed.'
         )
 
     return {

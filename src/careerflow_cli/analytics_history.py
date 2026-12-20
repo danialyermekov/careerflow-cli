@@ -59,11 +59,21 @@ def _fmt_money(value: int | None, currency: str) -> str:
     sym = {'USD': '$', 'EUR': '€', 'RUB': '₽'}.get(currency)
     if value >= 1_000_000:
         short = f'{value / 1_000_000:.2f}M'
-    elif value >= 1_000:
+    elif value >= 10_000:
         short = f'{round(value / 1_000)}k'
+    elif value >= 1_000:
+        tenths = value / 1_000
+        short = f'{int(tenths)}k' if tenths.is_integer() else f'{tenths:.1f}k'
     else:
         short = str(value)
     return f'{sym}{short}' if sym else f'{short} {currency}'
+
+
+def _scope_with_country(profession: str | None, country: str, lang: str) -> str:
+    market_lbl = country_market_label(country, lang)
+    if profession:
+        return f'{local_profession(profession, lang)} · {market_lbl}'
+    return market_lbl
 
 
 def _fmt_signed_pct(value: float | None) -> str:
@@ -105,6 +115,16 @@ async def tool_salary_trend(
     )
     transparency = list(raw.get('transparency') or [])
     latest_tr = transparency[-1] if transparency else {}
+    comparable_days = int(raw.get('comparable_days') or 0)
+    insufficient = bool(raw.get('insufficient_history', True)) or comparable_days < clamped_days
+    currencies = []
+    for item in raw.get('currencies') or []:
+        row = dict(item)
+        if insufficient:
+            row['base_median'] = None
+            row['change'] = None
+            row['change_pct'] = None
+        currencies.append(row)
     return {
         'country': resolved_country.upper(),
         'profession': canonical,
@@ -115,8 +135,8 @@ async def tool_salary_trend(
         'counted_since': raw.get('counted_since'),
         'compared_from': raw.get('compared_from'),
         'days_counted': int(raw.get('days_counted') or 0),
-        'comparable_days': int(raw.get('comparable_days') or 0),
-        'insufficient_history': bool(raw.get('insufficient_history', True)),
+        'comparable_days': comparable_days,
+        'insufficient_history': insufficient,
         'min_sample': int(raw.get('min_sample') or MIN_SAMPLE),
         'period': str(raw.get('period') or 'month'),
         'latest_transparency': {
@@ -127,7 +147,7 @@ async def tool_salary_trend(
             'with_salary_pct': float(latest_tr.get('with_salary_pct') or 0.0),
         } if latest_tr else None,
         'transparency': transparency,
-        'currencies': list(raw.get('currencies') or []),
+        'currencies': currencies,
     }
 
 
@@ -153,6 +173,17 @@ async def tool_market_breakdown_trend(
         days=clamped_days,
         country=resolved_country,
     )
+    comparable_days = int(raw.get('comparable_days') or 0)
+    insufficient = bool(raw.get('insufficient_history', True)) or comparable_days < clamped_days
+    segments = []
+    for item in raw.get('segments') or []:
+        row = dict(item)
+        if insufficient:
+            row['base_open'] = None
+            row['base_share'] = None
+            row['change_open'] = None
+            row['change_share'] = None
+        segments.append(row)
     return {
         'country': resolved_country.upper(),
         'dimension': resolved_dim,
@@ -162,13 +193,13 @@ async def tool_market_breakdown_trend(
         'counted_since': raw.get('counted_since'),
         'compared_from': raw.get('compared_from'),
         'days_counted': int(raw.get('days_counted') or 0),
-        'comparable_days': int(raw.get('comparable_days') or 0),
-        'insufficient_history': bool(raw.get('insufficient_history', True)),
+        'comparable_days': comparable_days,
+        'insufficient_history': insufficient,
         'min_sample': int(raw.get('min_sample') or MIN_SAMPLE),
         'dates': list(raw.get('dates') or []),
         'totals': list(raw.get('totals') or []),
         'reconstructed': list(raw.get('reconstructed') or []),
-        'segments': list(raw.get('segments') or []),
+        'segments': segments,
     }
 
 
@@ -189,6 +220,12 @@ async def tool_hiring_velocity(
         days=clamped_days,
         country=resolved_country,
     )
+    comparable_days = int(raw.get('comparable_days') or 0)
+    insufficient = bool(raw.get('insufficient_history', True)) or comparable_days < clamped_days
+    summary = dict(raw.get('summary') or {})
+    if insufficient and summary:
+        summary['change_open'] = None
+        summary['change_companies'] = None
     return {
         'country': resolved_country.upper(),
         'profession': canonical,
@@ -197,10 +234,10 @@ async def tool_hiring_velocity(
         'counted_since': raw.get('counted_since'),
         'compared_from': raw.get('compared_from'),
         'days_counted': int(raw.get('days_counted') or 0),
-        'comparable_days': int(raw.get('comparable_days') or 0),
-        'insufficient_history': bool(raw.get('insufficient_history', True)),
+        'comparable_days': comparable_days,
+        'insufficient_history': insufficient,
         'min_sample': int(raw.get('min_sample') or MIN_SAMPLE),
-        'summary': dict(raw.get('summary') or {}),
+        'summary': summary,
         'series': list(raw.get('series') or []),
     }
 
@@ -222,16 +259,25 @@ async def tool_top_companies_weekly(
         limit=clamped_limit,
         country=resolved_country,
     )
+    weeks_counted = int(raw.get('weeks_counted') or 0)
+    required_weeks = max(2, clamped_weeks)
+    insufficient = bool(raw.get('insufficient_history', True)) or weeks_counted < required_weeks
+    companies = []
+    for item in raw.get('companies') or []:
+        row = dict(item)
+        if insufficient:
+            row['change'] = None
+        companies.append(row)
     return {
         'country': resolved_country.upper(),
         'weeks': clamped_weeks,
         'updated_week': raw.get('updated_week'),
-        'weeks_counted': int(raw.get('weeks_counted') or 0),
-        'insufficient_history': bool(raw.get('insufficient_history', True)),
+        'weeks_counted': weeks_counted,
+        'insufficient_history': insufficient,
         'min_sample': int(raw.get('min_sample') or MIN_SAMPLE),
         'week_starts': list(raw.get('week_starts') or []),
         'reconstructed': list(raw.get('reconstructed') or []),
-        'companies': list(raw.get('companies') or []),
+        'companies': companies,
     }
 
 
@@ -261,17 +307,17 @@ async def run_salary_trend(
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
         return 0
 
-    scope = local_profession(data['profession'], lang) if data['profession'] else country_market_label(country, lang)
+    scope = _scope_with_country(data['profession'], country, lang)
     if data['level']:
-        scope = f'{scope} ({data["level"]})'
+        scope = f'{scope} [{data["level"]}]'
 
     if getattr(args, 'as_md', False):
         lines = [
-            f'# Salary trend: {scope} ({data["country"]}, {data["days"]}d)',
+            f'# Salary trend: {scope} ({data["days"]}d)',
             '',
             (
                 f'Updated: `{data["updated"] or "n/a"}` | Counted days: `{data["days_counted"]}` '
-                f'| Comparable: `{data["comparable_days"]}` | Min sample: `{data["min_sample"]}`'
+                f'| Comparable: `{data["comparable_days"]}/{data["days"]}` | Min sample: `{data["min_sample"]}`'
             ),
             '',
             '| Currency | Sample | P25 | Median | P75 | Change |',
@@ -291,15 +337,16 @@ async def run_salary_trend(
 
     tr = data.get('latest_transparency') or {}
     subtitle = (
-        f'Updated {data["updated"] or "n/a"}  ·  {data["days_counted"]} counted days  ·  '
+        f'Updated {data["updated"] or "n/a"}  ·  {data["comparable_days"]}/{data["days"]} comparable days  ·  '
         f'Salary stated: {tr.get("with_salary", 0)}/{tr.get("open", 0)} ({tr.get("with_salary_pct", 0.0):.1f}%)'
     )
     console.print(Panel(Text(subtitle, style=TEXT_MUTED), title=f'Salary trend: {escape(scope)}', border_style='#6B7280'))
 
     if data['insufficient_history']:
         console.print(
-            f'[{TEXT_MUTED}]Insufficient comparable history ({data["comparable_days"]} day(s)); '
-            f'changes appear once at least 2 counted days are recorded (min_sample={data["min_sample"]}).[/]'
+            f'[{TEXT_MUTED}]Insufficient comparable history ({data["comparable_days"]}/{data["days"]} days '
+            f'since {data["compared_from"] or "start"}); need at least {data["days"]} comparable days '
+            f'for a {data["days"]}d trend (min_sample={data["min_sample"]}).[/]'
         )
 
     table = Table(show_header=True, header_style='bold', box=None, pad_edge=False)
@@ -355,16 +402,16 @@ async def run_breakdown(
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
         return 0
 
-    scope = local_profession(data['profession'], lang) if data['profession'] else country_market_label(country, lang)
+    scope = _scope_with_country(data['profession'], country, lang)
     dim = data['dimension']
 
     if getattr(args, 'as_md', False):
         lines = [
-            f'# Market breakdown ({dim}): {scope} ({data["country"]}, {data["days"]}d)',
+            f'# Market breakdown ({dim}): {scope} ({data["days"]}d)',
             '',
             (
                 f'Updated: `{data["updated"] or "n/a"}` | Counted days: `{data["days_counted"]}` '
-                f'| Comparable: `{data["comparable_days"]}`'
+                f'| Comparable: `{data["comparable_days"]}/{data["days"]}`'
             ),
             '',
             '| Segment | Open | Share | New | Delta open | Delta share |',
@@ -380,10 +427,13 @@ async def run_breakdown(
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
 
-    subtitle = f'Updated {data["updated"] or "n/a"}  ·  {data["days_counted"]} counted days  ·  {data["comparable_days"]} comparable'
+    subtitle = f'Updated {data["updated"] or "n/a"}  ·  {data["comparable_days"]}/{data["days"]} comparable days'
     console.print(Panel(Text(subtitle, style=TEXT_MUTED), title=f'Breakdown ({dim}): {escape(scope)}', border_style='#6B7280'))
     if data['insufficient_history']:
-        console.print(f'[{TEXT_MUTED}]Insufficient comparable history ({data["comparable_days"]} day(s)); showing latest snapshot.[/]')
+        console.print(
+            f'[{TEXT_MUTED}]Insufficient comparable history ({data["comparable_days"]}/{data["days"]} days '
+            f'since {data["compared_from"] or "start"}); need {data["days"]} comparable days for a {data["days"]}d trend.[/]'
+        )
 
     table = Table(show_header=True, header_style='bold', box=None, pad_edge=False)
     table.add_column('Segment')
@@ -435,18 +485,18 @@ async def run_velocity(
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
         return 0
 
-    scope = local_profession(data['profession'], lang) if data['profession'] else country_market_label(country, lang)
+    scope = _scope_with_country(data['profession'], country, lang)
     summary = data.get('summary') or {}
 
     if getattr(args, 'as_md', False):
         med = summary.get('latest_median_days_open')
         med_str = f'{med:.1f}d' if med is not None else 'n/a'
         lines = [
-            f'# Hiring velocity: {scope} ({data["country"]}, {data["days"]}d)',
+            f'# Hiring velocity: {scope} ({data["days"]}d)',
             '',
             (
                 f'Updated: `{data["updated"] or "n/a"}` | Counted days: `{data["days_counted"]}` '
-                f'| Comparable: `{data["comparable_days"]}`'
+                f'| Comparable: `{data["comparable_days"]}/{data["days"]}`'
             ),
             '',
             f'- Open now: **{summary.get("latest_open", 0)}** ({_fmt_signed_int(summary.get("change_open"))})',
@@ -475,16 +525,20 @@ async def run_velocity(
         style=TEXT_MUTED,
     )
     body.append(
-        f'Updated {data["updated"] or "n/a"}  ·  {data["days_counted"]} counted days  ·  {data["comparable_days"]} comparable',
+        f'Updated {data["updated"] or "n/a"}  ·  {data["comparable_days"]}/{data["days"]} comparable days',
         style=TEXT_MUTED,
     )
     console.print(Panel(body, title=f'Hiring velocity: {escape(scope)}', border_style='#6B7280'))
 
-    chart_pts = [{'day': pt['day'], 'open': pt['open']} for pt in data['series']]
-    if len(chart_pts) >= 2:
-        console.print(pixel_line_chart(chart_pts, width=52, height=7))
-    elif data['insufficient_history']:
-        console.print(f'[{TEXT_MUTED}]Insufficient comparable history ({data["comparable_days"]} day(s)) for trend chart.[/]')
+    if data['insufficient_history']:
+        console.print(
+            f'[{TEXT_MUTED}]Insufficient comparable history ({data["comparable_days"]}/{data["days"]} days '
+            f'since {data["compared_from"] or "start"}); need {data["days"]} comparable days for a {data["days"]}d trend.[/]'
+        )
+    else:
+        chart_pts = [{'day': pt['day'], 'open': pt['open']} for pt in data['series']]
+        if len(chart_pts) >= 2:
+            console.print(pixel_line_chart(chart_pts, width=52, height=7))
     return 0
 
 
@@ -523,10 +577,13 @@ async def run_companies_weekly(
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
 
-    subtitle = f'Week of {data["updated_week"] or "n/a"}  ·  {data["weeks_counted"]} counted week(s)'
+    subtitle = f'Week of {data["updated_week"] or "n/a"}  ·  {data["weeks_counted"]}/{max(2, data["weeks"])} completed week(s)'
     console.print(Panel(Text(subtitle, style=TEXT_MUTED), title=f'Weekly companies: {escape(market_lbl)}', border_style='#6B7280'))
     if data['insufficient_history']:
-        console.print(f'[{TEXT_MUTED}]Insufficient weekly history ({data["weeks_counted"]} counted week(s)) for week-over-week change.[/]')
+        console.print(
+            f'[{TEXT_MUTED}]Insufficient weekly history ({data["weeks_counted"]}/{max(2, data["weeks"])} completed weeks); '
+            'week-over-week changes require full completed weeks.[/]'
+        )
 
     table = Table(show_header=True, header_style='bold', box=None, pad_edge=False)
     table.add_column('#', justify='right', style=TEXT_MUTED)

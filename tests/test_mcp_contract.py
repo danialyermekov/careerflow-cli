@@ -109,13 +109,16 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == '/market/history':
+            days7 = ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']
             if request.url.params.get('profession'):
                 return httpx.Response(
                     200,
                     json={
                         'updated': '2026-12-19',
+                        'counted_since': '2026-12-13',
+                        'compared_from': '2026-12-13',
                         'snapshot': {'open': 85, 'country': 35, 'remote': 50, 'sources': {'hh': 30, 'freehire': 55}},
-                        'series': [{'day': '2026-12-19', 'open': 85, 'new': 8, 'reconstructed': False}],
+                        'series': [{'day': d, 'open': 80 + i, 'new': 8, 'reconstructed': False} for i, d in enumerate(days7)],
                         'skills': [{'skill': 'sql', 'share': 0.72, 'count': 61}, {'skill': 'python', 'share': 0.50, 'count': 42}],
                     },
                 )
@@ -123,25 +126,28 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                 200,
                 json={
                     'updated': '2026-12-19',
+                    'counted_since': '2026-12-13',
+                    'compared_from': '2026-12-13',
                     'snapshot': {'open': 300, 'country': 120, 'remote': 180, 'sources': {'hh': 110, 'freehire': 190}},
-                    'series': [{'day': '2026-12-19', 'open': 300, 'new': 25, 'reconstructed': False}],
+                    'series': [{'day': d, 'open': 294 + i, 'new': 25, 'reconstructed': False} for i, d in enumerate(days7)],
                     'professions': [{'profession': 'Data Analyst', 'open': 85, 'change': 4}],
                     'skills': [{'skill': 'sql', 'share': 0.65, 'count': 195}],
                 },
             )
         if path == '/market/skills/history':
+            days7 = ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']
             return httpx.Response(
                 200,
                 json={
                     'updated': '2026-12-19',
-                    'counted_since': '2026-12-16',
-                    'compared_from': '2026-12-18',
-                    'dates': ['2026-12-18', '2026-12-19'],
-                    'totals': [80, 85],
-                    'reconstructed': [False, False],
+                    'counted_since': '2026-12-13',
+                    'compared_from': '2026-12-13',
+                    'dates': days7,
+                    'totals': [80, 81, 82, 83, 84, 84, 85],
+                    'reconstructed': [False] * 7,
                     'skills': [
-                        {'skill': 'sql', 'open': 61, 'share': 0.72, 'change': 0.03, 'series': [55, 61], 'shares': [0.69, 0.72]},
-                        {'skill': 'excel', 'open': 25, 'share': 0.29, 'change': -0.02, 'series': [25, 25], 'shares': [0.31, 0.29]},
+                        {'skill': 'sql', 'open': 61, 'share': 0.72, 'change': 0.03, 'series': [55, 56, 57, 58, 59, 60, 61], 'shares': [0.69, 0.69, 0.70, 0.70, 0.70, 0.71, 0.72]},
+                        {'skill': 'excel', 'open': 25, 'share': 0.29, 'change': -0.02, 'series': [25] * 7, 'shares': [0.31, 0.31, 0.30, 0.30, 0.30, 0.30, 0.29]},
                     ],
                 },
             )
@@ -253,8 +259,8 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                     'updated': '2026-12-19',
                     'counted_since': '2026-12-18',
                     'compared_from': '2026-12-18',
-                    'days_counted': 2,
-                    'comparable_days': 2,
+                    'days_counted': 7,
+                    'comparable_days': 7,
                     'insufficient_history': False,
                     'min_sample': 5,
                     'period': 'month',
@@ -287,8 +293,8 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                     'updated': '2026-12-19',
                     'counted_since': '2026-12-18',
                     'compared_from': '2026-12-18',
-                    'days_counted': 2,
-                    'comparable_days': 2,
+                    'days_counted': 7,
+                    'comparable_days': 7,
                     'insufficient_history': False,
                     'min_sample': 5,
                     'dates': ['2026-12-18', '2026-12-19'],
@@ -320,8 +326,8 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                     'updated': '2026-12-19',
                     'counted_since': '2026-12-18',
                     'compared_from': '2026-12-18',
-                    'days_counted': 2,
-                    'comparable_days': 2,
+                    'days_counted': 7,
+                    'comparable_days': 7,
                     'insufficient_history': False,
                     'min_sample': 5,
                     'summary': {
@@ -820,18 +826,18 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
                 client, url='https://hh.kz/vacancy/999', status='applied', note='test', seen_path=seen_path
             ),
             'list_applications': await tool_list_applications(client),
-            'profession_trend': await tool_profession_trend(client, profession='da', days=30, country='KZ'),
-            'skill_trend': await tool_skill_trend(client, skills=['sql', 'excel'], profession='da', days=30, country='KZ'),
-            'rising_skills': await tool_rising_skills(client, profession='da', days=30, country='KZ'),
+            'profession_trend': await tool_profession_trend(client, profession='da', days=7, country='KZ'),
+            'skill_trend': await tool_skill_trend(client, skills=['sql', 'excel'], profession='da', days=7, country='KZ'),
+            'rising_skills': await tool_rising_skills(client, profession='da', days=7, country='KZ'),
             'what_if_skills': await tool_what_if_skills(
                 client, skills=['python', 'sql'], add_skills=['pytorch'], profession='da', country='KZ', compact_fn=_compact_vacancy
             ),
-            'salary_trend': await tool_salary_trend(client, profession='da', days=30, country='KZ'),
+            'salary_trend': await tool_salary_trend(client, profession='da', days=7, country='KZ'),
             'market_breakdown_trend': await tool_market_breakdown_trend(
-                client, dimension='work_format', profession='da', days=30, country='KZ'
+                client, dimension='work_format', profession='da', days=7, country='KZ'
             ),
-            'hiring_velocity': await tool_hiring_velocity(client, profession='da', days=30, country='KZ'),
-            'top_companies_weekly': await tool_top_companies_weekly(client, weeks=8, limit=15, country='KZ'),
+            'hiring_velocity': await tool_hiring_velocity(client, profession='da', days=7, country='KZ'),
+            'top_companies_weekly': await tool_top_companies_weekly(client, weeks=2, limit=15, country='KZ'),
         }
 
     for name, expected_shape in EXPECTED_SCHEMAS.items():

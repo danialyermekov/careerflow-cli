@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -14,23 +15,27 @@ from careerflow_cli.config import UserConfig
 def _trend_handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
     params = dict(request.url.params)
+    req_days = int(params.get('days', 30))
+    end = date(2026, 12, 20)
+    real_dates = [(end - timedelta(days=i)).isoformat() for i in range(req_days - 1, -1, -1)]
+    rec_day = (end - timedelta(days=req_days)).isoformat()
+    all_dates = [rec_day, *real_dates]
+    totals = [123, *[60 if idx == 0 else (67 if idx == len(real_dates) - 1 else 63) for idx in range(len(real_dates))]]
+    reconstructed = [True, *([False] * len(real_dates))]
+
     if path == '/market/history':
-        if int(params.get('days', 30)) > 30:
+        if req_days > 30:
             return httpx.Response(422, json={'detail': 'Invalid request fields.'})
         return httpx.Response(
             200,
             json={
-                'updated': '2026-12-20',
-                'counted_since': '2026-12-16',
-                'compared_from': '2026-12-18',
+                'updated': end.isoformat(),
+                'counted_since': real_dates[0],
+                'compared_from': real_dates[0],
                 'snapshot': {'open': 67, 'country': 40, 'remote': 27, 'sources': {'hh': 40, 'freehire': 27}},
                 'series': [
-                    {'day': '2026-12-15', 'open': 123, 'new': 123, 'reconstructed': True},
-                    {'day': '2026-12-16', 'open': 58, 'new': 5, 'reconstructed': False},
-                    {'day': '2026-12-17', 'open': 60, 'new': 4, 'reconstructed': False},
-                    {'day': '2026-12-18', 'open': 60, 'new': 6, 'reconstructed': False},
-                    {'day': '2026-12-19', 'open': 64, 'new': 7, 'reconstructed': False},
-                    {'day': '2026-12-20', 'open': 67, 'new': 5, 'reconstructed': False},
+                    {'day': d, 'open': t, 'new': 5, 'reconstructed': r}
+                    for d, t, r in zip(all_dates, totals, reconstructed, strict=True)
                 ],
                 'skills': [
                     {'skill': 'sql', 'open': 39, 'share': 0.5821, 'change': -0.025},
@@ -42,36 +47,36 @@ def _trend_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
             json={
-                'updated': '2026-12-20',
-                'counted_since': '2026-12-16',
-                'compared_from': '2026-12-18',
-                'dates': ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20'],
-                'totals': [123, 58, 60, 60, 64, 67],
-                'reconstructed': [True, False, False, False, False, False],
+                'updated': end.isoformat(),
+                'counted_since': real_dates[0],
+                'compared_from': real_dates[0],
+                'dates': all_dates,
+                'totals': totals,
+                'reconstructed': reconstructed,
                 'skills': [
                     {
                         'skill': 'airflow',
                         'open': 28,
                         'share': 0.4179,
                         'change': 0.042,
-                        'series': [40, 22, 23, 22, 25, 28],
-                        'shares': [0.325, 0.379, 0.383, 0.3759, 0.391, 0.4179],
+                        'series': [28] * len(all_dates),
+                        'shares': [0.4179] * len(all_dates),
                     },
                     {
                         'skill': 'sql',
                         'open': 39,
                         'share': 0.5821,
                         'change': -0.025,
-                        'series': [89, 36, 37, 36, 38, 39],
-                        'shares': [0.724, 0.621, 0.617, 0.6071, 0.594, 0.5821],
+                        'series': [39] * len(all_dates),
+                        'shares': [0.5821] * len(all_dates),
                     },
                     {
                         'skill': 'tinytool',
                         'open': 2,
                         'share': 0.0299,
                         'change': 0.0299,
-                        'series': [0, 0, 0, 0, 1, 2],
-                        'shares': [0.0, 0.0, 0.0, 0.0, 0.0156, 0.0299],
+                        'series': [2] * len(all_dates),
+                        'shares': [0.0299] * len(all_dates),
                     },
                 ],
             },
@@ -88,29 +93,30 @@ async def test_mcp_profession_trend_30d_and_90d_without_422() -> None:
         res90 = await tool_profession_trend(client, profession='de', days=90, country='KZ')
 
     assert res30['profession'] == 'Data Engineer'
-    assert res30['days_counted'] == 5
-    assert res30['comparable_days'] == 3
+    assert res30['days_counted'] == 30
+    assert res30['comparable_days'] == 30
     assert res30['insufficient_history'] is False
     assert res30['open_now'] == 67
     assert res30['open_base'] == 60
     assert res30['change_abs'] == 7
     assert res30['change_pct'] == 11.7
-    assert res30['new_7d'] == 27
+    assert res30['new_7d'] == 35
     # 90d falls back to /market/skills/history totals + /market/history 30d without hitting 422!
     assert res90['days'] == 90
+    assert res90['comparable_days'] == 90
     assert res90['open_now'] == 67
     assert res90['insufficient_history'] is False
 
 
-async def test_mcp_skill_trend_and_rising_skills_respect_thresholds_and_insufficient_history() -> None:
-    from careerflow_cli.trends import tool_rising_skills, tool_skill_trend
+async def test_mcp_skill_trend_and_rising_skills_enforce_requested_days_window() -> None:
+    from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
 
     client = CareerFlowClient(transport=httpx.MockTransport(_trend_handler), retries=0)
     async with client:
         st = await tool_skill_trend(client, skills=['airflow', 'sql', 'missing_x'], profession='de', days=90, country='KZ')
         rs = await tool_rising_skills(client, profession='de', days=90, country='KZ', limit=5)
 
-    assert st['days_counted'] == 5
+    assert st['days_counted'] == 90
     assert st['insufficient_history'] is False
     by_name = {s['skill']: s for s in st['skills']}
     assert by_name['Airflow']['change_pp'] == 4.2
@@ -124,17 +130,19 @@ async def test_mcp_skill_trend_and_rising_skills_respect_thresholds_and_insuffic
     assert [f['skill'] for f in rs['falling']] == ['SQL']
     assert rs['falling'][0]['change_pp'] == -2.5
 
-    # Insufficient history when compared_from == updated (only 1 comparable day)
-    def short_handler(request: httpx.Request) -> httpx.Response:
+    # Only 7 comparable days available: days=7 succeeds, while days=30 MUST report insufficient_history=True!
+    def seven_day_handler(request: httpx.Request) -> httpx.Response:
+        end = date(2026, 12, 20)
+        dates7 = [(end - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
         if request.url.path == '/market/history':
             return httpx.Response(
                 200,
                 json={
-                    'updated': '2026-12-20',
-                    'counted_since': '2026-12-20',
-                    'compared_from': '2026-12-20',
-                    'snapshot': {'open': 40, 'country': 40, 'remote': 0, 'sources': {'hh': 40}},
-                    'series': [{'day': '2026-12-20', 'open': 40, 'new': 40, 'reconstructed': False}],
+                    'updated': end.isoformat(),
+                    'counted_since': dates7[0],
+                    'compared_from': dates7[0],
+                    'snapshot': {'open': 50, 'country': 40, 'remote': 10, 'sources': {'hh': 40}},
+                    'series': [{'day': d, 'open': 40 + idx, 'new': 3, 'reconstructed': False} for idx, d in enumerate(dates7)],
                     'skills': [],
                 },
             )
@@ -142,29 +150,33 @@ async def test_mcp_skill_trend_and_rising_skills_respect_thresholds_and_insuffic
             return httpx.Response(
                 200,
                 json={
-                    'updated': '2026-12-20',
-                    'counted_since': '2026-12-20',
-                    'compared_from': '2026-12-20',
-                    'dates': ['2026-12-20'],
-                    'totals': [40],
-                    'reconstructed': [False],
-                    'skills': [{'skill': 'python', 'open': 30, 'share': 0.75, 'change': 0.0, 'series': [30], 'shares': [0.75]}],
+                    'updated': end.isoformat(),
+                    'counted_since': dates7[0],
+                    'compared_from': dates7[0],
+                    'dates': dates7,
+                    'totals': [40 + idx for idx in range(7)],
+                    'reconstructed': [False] * 7,
+                    'skills': [{'skill': 'python', 'open': 30, 'share': 0.75, 'change': 0.05, 'series': [30] * 7, 'shares': [0.75] * 7}],
                 },
             )
         return httpx.Response(404)
 
-    from careerflow_cli.trends import tool_profession_trend
-
-    short_client = CareerFlowClient(transport=httpx.MockTransport(short_handler), retries=0)
+    short_client = CareerFlowClient(transport=httpx.MockTransport(seven_day_handler), retries=0)
     async with short_client:
-        pt_short = await tool_profession_trend(short_client, profession='de', days=30, country='RU')
-        rs_short = await tool_rising_skills(short_client, profession='de', days=30, country='RU')
-    assert pt_short['insufficient_history'] is True
-    assert pt_short['days_counted'] == 1
-    assert pt_short['change_pct'] is None
-    assert rs_short['insufficient_history'] is True
-    assert rs_short['rising'] == []
-    assert rs_short['falling'] == []
+        pt7 = await tool_profession_trend(short_client, profession='de', days=7, country='RU')
+        pt30 = await tool_profession_trend(short_client, profession='de', days=30, country='RU')
+        st30 = await tool_skill_trend(short_client, skills=['python'], profession='de', days=30, country='RU')
+        rs30 = await tool_rising_skills(short_client, profession='de', days=30, country='RU')
+    assert pt7['insufficient_history'] is False
+    assert pt7['comparable_days'] == 7
+    assert pt30['insufficient_history'] is True
+    assert pt30['comparable_days'] == 7
+    assert pt30['change_pct'] is None
+    assert st30['insufficient_history'] is True
+    assert st30['skills'][0]['change_pp'] is None
+    assert rs30['insufficient_history'] is True
+    assert rs30['rising'] == []
+    assert rs30['falling'] == []
 
 
 def test_cli_trend_and_rising_json_and_md(

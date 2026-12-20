@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from careerflow_cli.analytics_history import (
+    _fmt_money,
     tool_hiring_velocity,
     tool_market_breakdown_trend,
     tool_salary_trend,
@@ -17,11 +18,20 @@ from careerflow_cli.api import CareerFlowClient
 from careerflow_cli.main import main
 
 
-def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> CareerFlowClient:
+def _mock_client(
+    calls: list[tuple[str, dict[str, str]]] | None = None,
+    *,
+    comparable_days: int | None = None,
+    weeks_counted: int | None = None,
+) -> CareerFlowClient:
     def handler(request: httpx.Request) -> httpx.Response:
         if calls is not None:
             calls.append((request.url.path, dict(request.url.params)))
         path = request.url.path
+        req_days = int(request.url.params.get('days', 30))
+        comp = req_days if comparable_days is None else comparable_days
+        insufficient = comp < req_days
+
         if path == '/market/salaries/history':
             return httpx.Response(
                 200,
@@ -30,17 +40,16 @@ def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> Caree
                     'profession': request.url.params.get('profession'),
                     'level': request.url.params.get('level'),
                     'currency': request.url.params.get('currency'),
-                    'days': int(request.url.params.get('days', 30)),
+                    'days': req_days,
                     'updated': '2026-12-20',
-                    'counted_since': '2026-12-19',
-                    'compared_from': '2026-12-19',
-                    'days_counted': 2,
-                    'comparable_days': 2,
-                    'insufficient_history': False,
+                    'counted_since': '2026-11-21',
+                    'compared_from': '2026-11-21',
+                    'days_counted': comp,
+                    'comparable_days': comp,
+                    'insufficient_history': insufficient,
                     'min_sample': 5,
                     'period': 'month',
                     'transparency': [
-                        {'day': '2026-12-19', 'open': 40, 'with_salary': 10, 'monthly_sample': 8, 'hourly': 2, 'with_salary_pct': 25.0, 'reconstructed': False},
                         {'day': '2026-12-20', 'open': 44, 'with_salary': 12, 'monthly_sample': 10, 'hourly': 2, 'with_salary_pct': 27.3, 'reconstructed': False},
                     ],
                     'currencies': [
@@ -54,9 +63,19 @@ def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> Caree
                             'change': 50000,
                             'change_pct': 7.7,
                             'series': [
-                                {'day': '2026-12-19', 'sample': 7, 'p25': 480000, 'median': 650000, 'p75': 900000, 'reconstructed': False},
                                 {'day': '2026-12-20', 'sample': 8, 'p25': 500000, 'median': 700000, 'p75': 950000, 'reconstructed': False},
                             ],
+                        },
+                        {
+                            'currency': 'USD',
+                            'latest_sample': 6,
+                            'latest_p25': 3200,
+                            'latest_median': 4500,
+                            'latest_p75': 6000,
+                            'base_median': 4600,
+                            'change': -100,
+                            'change_pct': -2.2,
+                            'series': [],
                         },
                     ],
                 },
@@ -68,13 +87,13 @@ def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> Caree
                     'country': request.url.params.get('country') or 'KZ',
                     'dimension': request.url.params.get('dimension'),
                     'profession': request.url.params.get('profession'),
-                    'days': int(request.url.params.get('days', 30)),
+                    'days': req_days,
                     'updated': '2026-12-20',
-                    'counted_since': '2026-12-19',
-                    'compared_from': '2026-12-19',
-                    'days_counted': 2,
-                    'comparable_days': 2,
-                    'insufficient_history': False,
+                    'counted_since': '2026-11-21',
+                    'compared_from': '2026-11-21',
+                    'days_counted': comp,
+                    'comparable_days': comp,
+                    'insufficient_history': insufficient,
                     'min_sample': 5,
                     'dates': ['2026-12-19', '2026-12-20'],
                     'totals': [100, 110],
@@ -101,13 +120,13 @@ def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> Caree
                 json={
                     'country': request.url.params.get('country') or 'KZ',
                     'profession': request.url.params.get('profession'),
-                    'days': int(request.url.params.get('days', 30)),
+                    'days': req_days,
                     'updated': '2026-12-20',
-                    'counted_since': '2026-12-19',
-                    'compared_from': '2026-12-19',
-                    'days_counted': 2,
-                    'comparable_days': 2,
-                    'insufficient_history': False,
+                    'counted_since': '2026-11-21',
+                    'compared_from': '2026-11-21',
+                    'days_counted': comp,
+                    'comparable_days': comp,
+                    'insufficient_history': insufficient,
                     'min_sample': 5,
                     'summary': {
                         'latest_open': 110,
@@ -126,14 +145,16 @@ def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> Caree
                 },
             )
         if path == '/market/companies/weekly':
+            req_weeks = int(request.url.params.get('weeks', 8))
+            wc = max(2, req_weeks) if weeks_counted is None else weeks_counted
             return httpx.Response(
                 200,
                 json={
                     'country': request.url.params.get('country') or 'KZ',
-                    'weeks': int(request.url.params.get('weeks', 8)),
+                    'weeks': req_weeks,
                     'updated_week': '2026-12-14',
-                    'weeks_counted': 2,
-                    'insufficient_history': False,
+                    'weeks_counted': wc,
+                    'insufficient_history': wc < max(2, req_weeks),
                     'min_sample': 5,
                     'week_starts': ['2026-12-07', '2026-12-14'],
                     'reconstructed': [False, False],
@@ -155,7 +176,15 @@ def _mock_client(calls: list[tuple[str, dict[str, str]]] | None = None) -> Caree
     return CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
 
 
-async def test_analytics_mcp_tools_resolve_aliases_and_validate() -> None:
+def test_fmt_money_preserves_tenths_under_10k() -> None:
+    assert _fmt_money(4500, 'USD') == '$4.5k'
+    assert _fmt_money(3200, 'USD') == '$3.2k'
+    assert _fmt_money(6000, 'USD') == '$6k'
+    assert _fmt_money(700_000, 'KZT') == '700k KZT'
+    assert _fmt_money(1_350_000, 'KZT') == '1.35M KZT'
+
+
+async def test_analytics_mcp_tools_resolve_aliases_validate_and_enforce_days() -> None:
     calls: list[tuple[str, dict[str, str]]] = []
     client = _mock_client(calls)
     async with client:
@@ -164,6 +193,7 @@ async def test_analytics_mcp_tools_resolve_aliases_and_validate() -> None:
         assert sal['country'] == 'RU'
         assert sal['currency'] == 'KZT'
         assert sal['min_sample'] == 5
+        assert sal['insufficient_history'] is False
         assert sal['latest_transparency']['with_salary_pct'] == 27.3
         assert calls[-1] == ('/market/salaries/history', {
             'profession': 'Data Scientist', 'level': 'junior', 'currency': 'KZT', 'days': '60', 'country': 'RU',
@@ -179,7 +209,7 @@ async def test_analytics_mcp_tools_resolve_aliases_and_validate() -> None:
         assert vel['summary']['net_flow'] == 10
 
         comp = await tool_top_companies_weekly(client, weeks=6, limit=10, country='KZ')
-        assert comp['weeks_counted'] == 2
+        assert comp['weeks_counted'] == 6
         assert comp['companies'][0]['change'] == 6
 
         with pytest.raises(ValueError, match='Valid professions'):
@@ -189,31 +219,55 @@ async def test_analytics_mcp_tools_resolve_aliases_and_validate() -> None:
         with pytest.raises(ValueError, match='Invalid dimension'):
             await tool_market_breakdown_trend(client, dimension='bad_dim')
 
+    # Defensive guard: 7 comparable days MUST NOT satisfy a 30-day trend!
+    short_client = _mock_client(comparable_days=7, weeks_counted=1)
+    async with short_client:
+        sal_short = await tool_salary_trend(short_client, profession='ds', days=30, country='KZ')
+        brk_short = await tool_market_breakdown_trend(short_client, dimension='work_format', days=30, country='KZ')
+        vel_short = await tool_hiring_velocity(short_client, profession='ds', days=30, country='KZ')
+        comp_short = await tool_top_companies_weekly(short_client, weeks=4, country='KZ')
+
+    assert sal_short['insufficient_history'] is True
+    assert sal_short['currencies'][0]['change'] is None
+    assert sal_short['currencies'][0]['change_pct'] is None
+    assert brk_short['insufficient_history'] is True
+    assert brk_short['segments'][0]['change_open'] is None
+    assert brk_short['segments'][0]['change_share'] is None
+    assert vel_short['insufficient_history'] is True
+    assert vel_short['summary']['change_open'] is None
+    assert vel_short['summary']['change_companies'] is None
+    assert comp_short['insufficient_history'] is True
+    assert comp_short['companies'][0]['change'] is None
+
 
 @pytest.mark.parametrize(
-    'argv, expected_substr',
+    'argv, expected_substrs',
     [
-        (['salary-trend', 'ds', '--days', '60'], '700k KZT'),
-        (['salary-trend', 'ds', '--md'], '# Salary trend:'),
-        (['breakdown', 'work_format', 'ds'], 'remote'),
-        (['breakdown', 'work_format', '--md'], '# Market breakdown (work_format)'),
-        (['velocity', 'ds'], '11.5d'),
-        (['velocity', '--md'], '# Hiring velocity:'),
-        (['companies', '--weekly', '--weeks', '4'], 'Kaspi.kz [tech]'),
-        (['companies', '--weekly', '--md'], '# Weekly top hiring companies:'),
+        (['salary-trend', 'ds', '--days', '60'], ('700k KZT', '$4.5k', 'Kazakhstan (KZ)')),
+        (['salary-trend', 'ds', '--md'], ('# Salary trend:', 'Kazakhstan (KZ)')),
+        (['breakdown', 'work_format', 'ds'], ('remote', 'Kazakhstan (KZ)')),
+        (['breakdown', 'work_format', '--md'], ('# Market breakdown (work_format)', 'Kazakhstan (KZ)')),
+        (['velocity', 'ds'], ('11.5d', 'Kazakhstan (KZ)')),
+        (['velocity', 'ds', '--country', 'ru'], ('11.5d', 'Russia (RU)')),
+        (['--lang', 'ru', 'velocity', 'ds'], ('Казахстан (KZ)',)),
+        (['--lang', 'ru', 'velocity', 'ds', '--country', 'ru'], ('Россия (RU)',)),
+        (['velocity', '--md', '--country', 'ru'], ('# Hiring velocity:', 'Russia (RU)')),
+        (['companies', '--weekly', '--weeks', '4'], ('Kaspi.kz [tech]',)),
+        (['companies', '--weekly', '--md'], ('# Weekly top hiring companies:',)),
     ],
 )
 def test_analytics_cli_commands_rich_and_markdown(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     argv: list[str],
-    expected_substr: str,
+    expected_substrs: tuple[str, ...],
 ) -> None:
     monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
     rc = main(argv, client=_mock_client())
     assert rc == 0
     out = capsys.readouterr().out
-    assert expected_substr in out
+    for substr in expected_substrs:
+        assert substr in out
 
 
 @pytest.mark.parametrize(
