@@ -4,6 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow compare-cities <city1> <city2> [...]` & MCP `compare_cities`: compare 2–6 cities side by side (open vacancies, market share, office/hybrid/remote split, monthly salary medians with `min_sample=5`, top skills, top roles, and sources; supports EN/RU/KK city names and `--csv`/`--md`/`--json`).
 - `careerflow report [profession ...]`: generate shareable IT market reports in Markdown (`--md`), self-contained single-file HTML with inline SVG trend charts (`--html` / `-o report.html --open`), or JSON (`--json`); supports comparing multiple roles (`report ds ml`) and markets side by side (`--country kz,ru` / `--country all`).
 - MCP: lock response key schemas for every tool in `tests/test_mcp_contract.py` (policy: field renames/removals only in minor releases with a `CHANGELOG.md` entry); mark application-tracking and seen tools (`track_application`, `list_applications`, `manage_seen`) as maintenance.
 - MCP: extract shared read-only market tool registration into `careerflow_cli.mcp_readonly` (`create_readonly_mcp_server` / `register_readonly_market_tools`) so local stdio and hosted remote HTTP (`https://careerflow.live/mcp`) call the exact same functions; add `packaging/mcp-registry/server.json` (remote + stdio) and document Remote MCP + `career-ops` pairing in `README.md`, `docs/MCP.md`, and `SKILL.md`.

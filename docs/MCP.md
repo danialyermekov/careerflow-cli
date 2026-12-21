@@ -65,6 +65,7 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 - `hiring_velocity` — daily open, new, closed vacancies, net flow, median vacancy lifespan (`median_days_open`, `min_sample=5`), and unique hiring companies (`days=7..365`)
 - `top_companies_weekly` — weekly top hiring companies over `weeks=1..52` with open count, week-over-week change, salary transparency count, and top professions
 - `get_cities_breakdown` (0.5.1+) — `updated`, server open counts per city plus sampled work-format split, month/annual `sample_with_salary` (with separate `sample_hourly`), `sample_salaries` (only when `n >= 5` per currency, `min_sample_per_currency: 5`), top skills, and `top_cities_note`
+- `compare_cities` — compare 2-6 cities side by side (open count, market share, office/hybrid/remote split, month/annual salary medians with `min_sample_per_currency: 5`, top 5 skills, top roles, and sources)
 - `get_my_profile` (0.5.1+) — read saved local defaults (country, language, place, saved skills, saved search names; no secrets)
 - `saved_searches` (0.5.1+) — list saved CLI searches or check unseen new vacancies across them
 - `manage_seen` *(maintenance)* — mark, unmark, list, or clear locally seen vacancy buckets (`agent_seen.json`, shared with `careerflow seen`). Works as before; no new features planned.

@@ -18,6 +18,7 @@ from careerflow_cli.analytics_history import (
     tool_top_companies_weekly,
 )
 from careerflow_cli.api import CareerFlowClient
+from careerflow_cli.compare_cities import tool_compare_cities
 from careerflow_cli.config import UserConfig
 from careerflow_cli.mcp_extras import (
     tool_get_cities_breakdown,
@@ -401,6 +402,7 @@ EXPECTED_REGISTERED_TOOLS = {
     'market_breakdown_trend',
     'hiring_velocity',
     'top_companies_weekly',
+    'compare_cities',
 }
 
 EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
@@ -777,6 +779,30 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'weeks': 'scalar',
         'weeks_counted': 'scalar',
     },
+    'compare_cities': {
+        'cities': [{
+            'city': 'scalar',
+            'formats': {'hybrid': 'scalar', 'office': 'scalar', 'remote': 'scalar'},
+            'hourly': 'scalar',
+            'label': 'scalar',
+            'open': 'scalar',
+            'salaries': [],
+            'sampled': 'scalar',
+            'share_pct': 'scalar',
+            'sources': {'freehire.me': 'scalar', 'hh.kz': 'scalar'},
+            'top_professions': ['scalar'],
+            'top_skills': ['scalar'],
+            'with_salary': 'scalar',
+        }],
+        'country': 'scalar',
+        'level': 'scalar',
+        'min_sample_per_currency': 'scalar',
+        'profession': 'scalar',
+        'source': 'scalar',
+        'top_cities_note': 'scalar',
+        'total_open': 'scalar',
+        'updated': 'scalar',
+    },
 }
 
 
@@ -838,6 +864,7 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
             ),
             'hiring_velocity': await tool_hiring_velocity(client, profession='da', days=7, country='KZ'),
             'top_companies_weekly': await tool_top_companies_weekly(client, weeks=2, limit=15, country='KZ'),
+            'compare_cities': await tool_compare_cities(client, cities=['almaty', 'astana'], profession='da', country='KZ'),
         }
 
     for name, expected_shape in EXPECTED_SCHEMAS.items():

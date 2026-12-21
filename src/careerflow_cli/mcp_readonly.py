@@ -59,6 +59,7 @@ READONLY_MARKET_TOOL_NAMES: tuple[str, ...] = (
     'market_breakdown_trend',
     'hiring_velocity',
     'top_companies_weekly',
+    'compare_cities',
 )
 
 
@@ -78,6 +79,7 @@ def register_readonly_market_tools(
         tool_salary_trend,
         tool_top_companies_weekly,
     )
+    from careerflow_cli.compare_cities import tool_compare_cities
     from careerflow_cli.mcp_extras import tool_get_cities_breakdown, tool_role_brief
     from careerflow_cli.mcp_server import (
         _compact_vacancy,
@@ -438,6 +440,27 @@ def register_readonly_market_tools(
     ) -> dict[str, Any]:
         return await safe_wrap(tool_top_companies_weekly)(
             get_client(), weeks=weeks, limit=limit, country=country,
+        )
+
+    @server.tool(
+        name='compare_cities',
+        description='Compare 2-6 cities: open, share, formats, salaries (n>=5), top skills & roles.',
+        **tool_opts,
+    )
+    async def compare_cities(
+        cities: list[str] | str,
+        profession: str | None = None,
+        level: _LevelParam | None = None,
+        source: _SourceParam | None = None,
+        country: _CountryParam = 'KZ',
+    ) -> dict[str, Any]:
+        return await safe_wrap(tool_compare_cities)(
+            get_client(),
+            cities=cities,
+            profession=profession,
+            level=level,
+            source=source,
+            country=country,
         )
 
 

@@ -311,6 +311,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_compare.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_compare.add_argument('--json', action='store_true', dest='as_json')
 
+    p_cmp_cities = sub.add_parser('compare-cities', help='compare 2-6 cities side by side (open, formats, salaries, top skills)')
+    p_cmp_cities.add_argument('cities', nargs='+', help='two or more city names or slugs, e.g. almaty astana')
+    _add_country_arg(p_cmp_cities)
+    p_cmp_cities.add_argument('--profession', nargs='+', action='extend', default=None, metavar='ROLE', help='optional profession name(s) or alias(es)')
+    p_cmp_cities.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_cmp_cities.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source')
+    p_cmp_cities.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    p_cmp_cities.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    p_cmp_cities.add_argument('--json', action='store_true', dest='as_json')
+
     p_skills = sub.add_parser('skills', help='top skills in demand with vacancy share bars or trend sparklines')
     p_skills.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
     _add_country_arg(p_skills)
@@ -1437,6 +1447,11 @@ async def _run_subcommand(
     if args.command == 'compare':
         return await run_compare(args, console, client, cfg, lang, country=country)
 
+    if args.command == 'compare-cities':
+        from careerflow_cli.compare_cities import run_compare_cities
+
+        return await run_compare_cities(args, console, client, cfg, lang, country=country)
+
     if args.command == 'skills':
         return await run_skills(args, console, client, cfg, lang, country=country)
 
@@ -2334,7 +2349,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     console = Console(no_color=no_color)
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
-        'market', 'juniors', 'professions', 'profession', 'compare',
+        'market', 'juniors', 'professions', 'profession', 'compare', 'compare-cities',
         'skills', 'trend', 'rising', 'salaries', 'salary-trend', 'breakdown', 'velocity',
         'companies', 'cities', 'courses', 'learn', 'open', 'report',
     })

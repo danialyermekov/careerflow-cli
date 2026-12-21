@@ -14,7 +14,8 @@ Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.li
 | Skill match, readiness counts & top missing skills (`skills` optional) | `match_skills_to_vacancies` |
 | What-if skill simulation ("if I learn X and Y, how many jobs unlock?") | `what_if_skills` |
 | Search vacancies (city, format, eligibility, level, `since`, `min_salary`, `exclude`, `dedupe`) | `search_vacancies` |
-| City & remote breakdown (city counts + sampled formats/salaries/skills) | `get_cities_breakdown` |
+| City & remote breakdown (city counts + formats/salaries/skills) | `get_cities_breakdown` |
+| Compare 2-6 cities side by side (open, formats, salaries, skills) | `compare_cities` |
 | Overall market snapshot & trend | `market_overview` |
 | Daily open-vacancy trend & % change for one role (7-90d) | `profession_trend` |
 | Daily demand share & pp change for skills (7-90d) | `skill_trend` |
@@ -30,13 +31,13 @@ Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.li
 | Mark/unmark/list/clear shown URLs (`agent_seen.json`) | `manage_seen` |
 | Track/update or list applications (only on explicit request) | `track_application`, `list_applications` |
 
-CLI fallback: `careerflow <cmd> --json` (or `salary-trend`, `breakdown`, `velocity`, `companies --weekly`, `me`, `roi`, `digest`, `show`, `apply`, `-o file.csv --append`). Run `careerflow commands <cmd> --json` offline for flags. Setup: [`references/setup.md`](references/setup.md).
+CLI fallback: `careerflow <cmd> --json` (`compare-cities`, `salary-trend`, `breakdown`, `velocity`, `companies --weekly`, `report`, `me`, `roi`, `digest`, `show`, `apply`). Run `careerflow commands <cmd> --json` offline. Setup: [`references/setup.md`](references/setup.md).
 
 ## Conventions & rules
 
 - **Country**: default `KZ`. On Russian cities (`Moscow`, `SPb`, `Kazan`, `Novosibirsk`, `Yekaterinburg`, `Innopolis`) or RUB, pass `country="RU"`.
 - **Aliases**: `da`, `ds`, `de`, `ba`, `ml`, `qa`, `pm`, `proj`, `ux`, `mobile`, `fe`, `fs`, `be`, `1c`, `cloud`/`devops`, `sec`, `sysadmin`, `support`, `architect`, `se`.
 - **Filters**: KZ `kz|worldwide|kz_listed`, RU `ru|worldwide|ru_listed` (never mix). Formats: `office|hybrid|remote`. Levels: `junior|junior-1-3|middle|senior|lead`. Place: `country|remote` (`in_country`). Ready: `missing_max=1`.
-- **Accuracy & trends**: cite `updated`, `days_counted`/`comparable_days`, salary `n`, URLs, shown vs total/ready (`matched_count` passes `missing_max`; `counts.missing_0/1/2_3` are buckets; `page_aggregates` is page-only). Keep currencies separate; search `with_salary` includes hourly, `salary_stats` is month/annual only. Medians require `min_sample=5`; trends over `days=N` require `comparable_days >= N` — if `insufficient_history=True`, state it explicitly and never extrapolate.
-- **Rows & seen**: every source (`hh` included) returns extracted fields (absent = unknown; no descriptions; never scrape `hh`). `exclude_seen=True` skips shown URLs (`False` for full stats). Mark only final-answer URLs via `manage_seen(action="mark")`. CLI `seen` and MCP share `agent_seen.json`; saved searches use their own store. Limit: 240 GET/min/IP.
-- **With `career-ops`**: `career-ops` scores postings & applications; CareerFlow supplies KZ/RU market data.
+- **Accuracy & trends**: cite `updated`, `days_counted`/`comparable_days`, salary `n`, URLs, shown vs total/ready (`matched_count` <= `missing_max`; `counts.missing_0/1/2_3` buckets; `page_aggregates` page-only). Keep currencies separate; search `with_salary` includes hourly, `salary_stats` is month/annual only. Medians need `min_sample=5`; trends over `days=N` need `comparable_days >= N` — if `insufficient_history=True`, state it and never extrapolate.
+- **Rows & seen**: all sources (`hh` included) return extracted fields (absent = unknown; no descriptions; never scrape `hh`). `exclude_seen=True` skips shown URLs (`False` for stats). Mark final-answer URLs via `manage_seen(action="mark")`. CLI `seen` and MCP share `agent_seen.json`; saved searches use their own store. Limit: 240 GET/min/IP.
+- **With `career-ops`**: `career-ops` scores postings & apps; CareerFlow gives KZ/RU market data.
