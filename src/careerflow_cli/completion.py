@@ -93,7 +93,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'vacancies': (
         '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
         '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
-        '--dedupe', '--exclude-seen', '--mark-seen', '--seen-bucket',
+        '--dedupe', '--exclude-seen', '--mark-seen', '--seen-bucket', '--no-local',
         '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
     ),
     'seen': ('list', 'mark', 'rm', 'unmark', 'clear', '--bucket', '--limit', '--json'),
