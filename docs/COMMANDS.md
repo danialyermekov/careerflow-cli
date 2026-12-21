@@ -451,6 +451,15 @@ careerflow report ds ml --md
 careerflow report ds --country kz,ru -o market-report.html --open
 ```
 
+### `careerflow compare-cities <city1> <city2> [...]`
+
+Compare 2–6 cities side by side: open vacancies, market share, office/hybrid/remote split, monthly salary medians (`min_sample=5`), and top skills. Accepts EN/RU/KK city names and slugs, plus `--profession`, `--level`, `--source`, `--country`, `--csv`, `--md`, and `--json`.
+
+```bash
+careerflow compare-cities almaty astana shymkent --profession ds
+careerflow compare-cities moscow spb kazan --country ru --md
+```
+
 ### `careerflow market [profession]`
 
 Print open-vacancy snapshot, 30-day Braille trend chart, top skills, and profession breakdown. Supports `--place kz|remote`, `--level junior|junior-1-3|middle|senior|lead`, `--days N` (default `30`), and `--json`.

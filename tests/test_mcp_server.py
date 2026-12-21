@@ -367,6 +367,7 @@ async def test_create_mcp_server_registers_all_six_tools_and_invokes_them() -> N
         'market_breakdown_trend',
         'hiring_velocity',
         'top_companies_weekly',
+        'compare_cities',
     }
     assert set(server.tools.keys()) == expected
     for desc, _fn in server.tools.values():
