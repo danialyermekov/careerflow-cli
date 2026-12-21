@@ -122,3 +122,89 @@ def test_cli_compare_cities_json(
     payload: dict[str, Any] = json.loads(capsys.readouterr().out)
     assert len(payload['cities']) == 2
     assert payload['cities'][0]['city'] == 'almaty'
+    assert [c['country'] for c in payload['cities']] == ['KZ', 'KZ']
+
+
+def _cross_country_client() -> CareerFlowClient:
+    moscow_items = [
+        {
+            'id': f'msk-{i}',
+            'source': 'hh',
+            'title': f'Data Scientist RU {i}',
+            'company': f'Yandex {i}',
+            'profession': 'Data Scientist',
+            'location_city': 'moscow',
+            'work_format': 'hybrid',
+            'salary_min': 250_000,
+            'salary_max': 350_000,
+            'salary_currency': 'RUB',
+            'salary_period': 'month',
+            'skills': ['python', 'sql', 'clickhouse'],
+            'url': f'https://hh.ru/vacancy/msk-{i}',
+        }
+        for i in range(5)
+    ]
+    almaty_items = [
+        {
+            'id': f'alm-{i}',
+            'source': 'hh',
+            'title': f'Data Scientist KZ {i}',
+            'company': f'Kaspi {i}',
+            'profession': 'Data Scientist',
+            'location_city': 'almaty',
+            'work_format': 'office',
+            'salary_min': 800_000,
+            'salary_max': 1_000_000,
+            'salary_currency': 'KZT',
+            'salary_period': 'month',
+            'skills': ['python', 'sql'],
+            'url': f'https://hh.kz/vacancy/alm-{i}',
+        }
+        for i in range(5)
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/vacancies':
+            country = (request.url.params.get('country') or 'KZ').upper()
+            city = request.url.params.get('city')
+            if country == 'RU':
+                if city == 'moscow':
+                    return httpx.Response(200, json={'updated': '2026-12-21', 'total': 400, 'items': moscow_items})
+                return httpx.Response(200, json={'updated': '2026-12-21', 'total': 800, 'items': moscow_items[:1]})
+            if city == 'almaty':
+                return httpx.Response(200, json={'updated': '2026-12-21', 'total': 60, 'items': almaty_items})
+            return httpx.Response(200, json={'updated': '2026-12-21', 'total': 100, 'items': almaty_items[:1]})
+        return httpx.Response(404)
+
+    return CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+
+
+async def test_compare_cities_cross_country_auto_and_suffix() -> None:
+    client = _cross_country_client()
+    async with client:
+        res = await tool_compare_cities(client, cities=['Алматы', 'Москва'], profession='ds')
+        assert res['country'] == 'KZ+RU'
+        assert res['total_open'] == 900
+        alm, msk = res['cities']
+        assert alm['city'] == 'almaty' and alm['country'] == 'KZ' and alm['share_pct'] == 60.0
+        assert alm['salaries'][0]['currency'] == 'KZT'
+        assert msk['city'] == 'moscow' and msk['country'] == 'RU' and msk['share_pct'] == 50.0
+        assert msk['salaries'][0]['currency'] == 'RUB'
+        assert 'hh.ru' in msk['sources']
+
+        res2 = await tool_compare_cities(client, cities=['almaty', 'moscow:ru'], country='KZ', profession='ds')
+        assert res2['country'] == 'KZ+RU'
+        assert res2['cities'][1]['country'] == 'RU'
+
+
+def test_cli_compare_cities_cross_country_md(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    rc = main(['compare-cities', 'almaty', 'moscow', '--profession', 'ds', '--md'], client=_cross_country_client())
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert 'KZ + RU' in out
+    assert 'Almaty (KZ)' in out
+    assert 'Moscow (RU)' in out

@@ -107,6 +107,30 @@ _CITY_ALIASES: dict[str, str] = {
     'vladivostok': 'vladivostok', 'владивосток': 'vladivostok',
     'khabarovsk': 'khabarovsk', 'хабаровск': 'khabarovsk',
 }
+KZ_CITY_SLUGS: frozenset[str] = frozenset({
+    'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
+    'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
+    'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan',
+})
+RU_CITY_SLUGS: frozenset[str] = frozenset({
+    'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan',
+    'nizhny-novgorod', 'chelyabinsk', 'samara', 'omsk', 'rostov-on-don',
+    'ufa', 'krasnoyarsk', 'voronezh', 'perm', 'volgograd', 'krasnodar',
+    'saratov', 'tyumen', 'tomsk', 'innopolis', 'kaliningrad', 'izhevsk',
+    'irkutsk', 'vladivostok', 'khabarovsk',
+})
+
+
+def city_country(raw: str | None) -> str | None:
+    """Return 'KZ' or 'RU' when `raw` is a known Kazakhstani or Russian city slug/alias, else None."""
+    slug = normalize_city(raw)
+    if not slug:
+        return None
+    if slug in KZ_CITY_SLUGS:
+        return 'KZ'
+    if slug in RU_CITY_SLUGS:
+        return 'RU'
+    return None
 CITY_LABELS: dict[str, dict[str, str]] = {
     'en': {
         'astana': 'Astana', 'almaty': 'Almaty', 'shymkent': 'Shymkent', 'karaganda': 'Karaganda',
