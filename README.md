@@ -87,7 +87,7 @@ Then ask, for example:
 - *Compare Data Analyst, Data Scientist and Data Engineer in Kazakhstan: open vacancies, salaries, top skills.*
 - *Show remote backend jobs with a salary that hire from Kazakhstan.*
 
-The tools search vacancies, match skills, compare professions, and give salary percentiles, top skills and market counts. [All tools, other clients and data limits](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/MCP.md).
+The tools search vacancies, match skills, simulate learning new skills (`what_if_skills`), compare professions and cities (including KZ vs RU), track demand/salary/hiring trends, and give salary percentiles and top skills. [All tools, other clients and data limits](https://github.com/danialyermekov/careerflow-cli/blob/main/docs/MCP.md).
 
 ## Agent Skill
 
@@ -124,6 +124,10 @@ Scoop, pipx, updating and removing: [install guide](https://github.com/danialyer
 careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1
 careerflow vacancies --country ru --city moscow --format hybrid --min-salary 200k
 careerflow compare da ds de             # open vacancies, juniors, salaries, top skills
+careerflow compare-cities almaty astana moscow --profession ds   # cross-country city comparison
+careerflow whatif airflow docker --profession de                 # simulate adding skills to your stack
+careerflow trend ml --days 30           # daily demand trend (also: rising, salary-trend, velocity)
+careerflow report ds ml --country all -o report.html --open      # shareable HTML / Markdown market report
 careerflow salaries ml --country ru     # p25, median, p75 with sample size
 careerflow match "python, sql, excel"   # which professions fit you
 careerflow roadmap                      # what to learn next, with free courses (after careerflow login)
@@ -154,7 +158,9 @@ Measured on a pre-release build of 0.5.1. Web search can open hh postings and re
 
 ## По-русски
 
-CareerFlow: MCP-сервер, скилл для ИИ-агентов и приложение для терминала. Ищет IT-вакансии Казахстана и России (hh.kz, hh.ru, freehire.me, Himalayas, Remote OK), сравнивает их с вашими навыками, показывает зарплаты и востребованные навыки. Данные обновляются каждую ночь. Бесплатно, без API-ключа и регистрации. Подключение к Claude Code:
+CareerFlow: MCP-сервер, скилл для ИИ-агентов и приложение для терминала. Ищет IT-вакансии Казахстана и России (hh.kz, hh.ru, freehire.me, Himalayas, Remote OK), сравнивает их с вашими навыками, сравнивает города (включая KZ vs RU), показывает зарплаты, востребованные навыки и тренды. Данные обновляются каждую ночь. Бесплатно, без API-ключа и регистрации.
+
+Подключение без Python (Remote MCP для Claude, ChatGPT, Cursor, Claude Code): `https://careerflow.live/mcp`. Локальный stdio в Claude Code:
 
 ```bash
 claude mcp add --scope user careerflow -- uvx --from "careerflow-cli[mcp]" careerflow mcp

@@ -7,7 +7,7 @@
     "url": "https://github.com/danialyermekov/careerflow-cli",
     "source": "github"
   },
-  "version": "0.5.2",
+  "version": "0.5.3",
   "remotes": [
     {
       "type": "streamable-http",
@@ -18,7 +18,7 @@
     {
       "registryType": "pypi",
       "identifier": "careerflow-cli",
-      "version": "0.5.2",
+      "version": "0.5.3",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
