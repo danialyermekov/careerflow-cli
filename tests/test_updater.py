@@ -42,7 +42,7 @@ JUNIORS_DATA = {
 }
 
 
-def test_detect_install_method_covers_all_installers() -> None:
+def test_detect_install_method_covers_all_installers(tmp_path: Path) -> None:
     uv = detect_install_method(
         r'C:\Users\danial\AppData\Roaming\uv\tools\careerflow-cli\Scripts\python.exe',
         which=lambda name: f'/bin/{name}',
@@ -51,6 +51,25 @@ def test_detect_install_method_covers_all_installers() -> None:
     assert uv.kind == 'uv'
     assert uv.command == ('/bin/uv', 'tool', 'upgrade', 'careerflow-cli')
     assert uv.display == 'uv tool upgrade careerflow-cli'
+
+    uv_scoop_versions = detect_install_method(
+        r'C:\Users\kuday\scoop\persist\uv\tools\versions\careerflow-cli\Scripts\python.exe',
+        which=lambda name: r'C:\scoop\shims\uv.exe',
+        is_editable=False,
+    )
+    assert uv_scoop_versions.kind == 'uv'
+    assert uv_scoop_versions.command == (r'C:\scoop\shims\uv.exe', 'tool', 'upgrade', 'careerflow-cli')
+
+    custom_venv = tmp_path / 'custom-tools' / 'cf'
+    (custom_venv / 'bin').mkdir(parents=True)
+    (custom_venv / 'uv-receipt.toml').write_text('[tool]\n', encoding='utf-8')
+    uv_receipt = detect_install_method(
+        str(custom_venv / 'bin' / 'python'),
+        which=lambda name: f'/bin/{name}',
+        is_editable=False,
+    )
+    assert uv_receipt.kind == 'uv'
+    assert uv_receipt.display == 'uv tool upgrade careerflow-cli'
 
     scoop = detect_install_method(
         r'C:\Users\danial\scoop\apps\careerflow\current\venv\Scripts\python.exe',

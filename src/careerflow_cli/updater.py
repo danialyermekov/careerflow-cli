@@ -46,6 +46,16 @@ def _is_editable_install() -> bool:
         return False
 
 
+def _is_uv_tool_env(exe: str, norm: str) -> bool:
+    """Return True for default, Scoop-persisted (`.../uv/tools/versions/...`), or custom `UV_TOOL_DIR` uv tool venvs."""
+    if '/uv/tools/' in norm and '/careerflow-cli/' in norm:
+        return True
+    try:
+        return (Path(exe).parent.parent / 'uv-receipt.toml').is_file()
+    except OSError:
+        return False
+
+
 def detect_install_method(
     executable: str | None = None,
     *,
@@ -60,7 +70,7 @@ def detect_install_method(
         scoop_bin = which('scoop') or 'scoop'
         return InstallMethod('scoop', (scoop_bin, 'update', 'careerflow'), 'scoop update careerflow')
 
-    if '/uv/tools/careerflow-cli/' in norm:
+    if _is_uv_tool_env(exe, norm):
         uv_bin = which('uv') or 'uv'
         return InstallMethod('uv', (uv_bin, 'tool', 'upgrade', 'careerflow-cli'), 'uv tool upgrade careerflow-cli')
 
