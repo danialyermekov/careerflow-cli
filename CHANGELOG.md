@@ -5,6 +5,15 @@ All notable changes to `careerflow-cli` are documented in this file.
 ## [Unreleased]
 
 - `careerflow report [profession ...]`: generate shareable IT market reports in Markdown (`--md`), self-contained single-file HTML with inline SVG trend charts (`--html` / `-o report.html --open`), or JSON (`--json`); supports comparing multiple roles (`report ds ml`) and markets side by side (`--country kz,ru` / `--country all`).
+- MCP: lock response key schemas for every tool in `tests/test_mcp_contract.py` (policy: field renames/removals only in minor releases with a `CHANGELOG.md` entry); mark application-tracking and seen tools (`track_application`, `list_applications`, `manage_seen`) as maintenance.
+- MCP: extract shared read-only market tool registration into `careerflow_cli.mcp_readonly` (`create_readonly_mcp_server` / `register_readonly_market_tools`) so local stdio and hosted remote HTTP (`https://careerflow.live/mcp`) call the exact same functions; add `packaging/mcp-registry/server.json` (remote + stdio) and document Remote MCP + `career-ops` pairing in `README.md`, `docs/MCP.md`, and `SKILL.md`.
+- MCP & CLI trends: add `profession_trend` (`careerflow trend`), `skill_trend`, and `rising_skills` (`careerflow rising`) with 7–90 day history, Telegram-digest `±1.0 pp` rising/falling rules, `min_sample=5`, `days_counted`, and `insufficient_history` guards; update `skills/careerflow/SKILL.md` with trend routing and small-sample rules.
+- MCP & CLI historical analytics: add `salary_trend` (`careerflow salary-trend`), `market_breakdown_trend` (`careerflow breakdown`), `hiring_velocity` (`careerflow velocity`), and `top_companies_weekly` (`careerflow companies --weekly`) backed by daily/weekly snapshots with `min_sample=5`, `days_counted`/`weeks_counted`, and `insufficient_history` guards.
+
+- CLI (`mcp install|uninstall codex`): add Codex support via `codex mcp add|remove` (with manual command and `~/.codex/config.toml` fallback snippet when `codex` is not on PATH), matching `docs/MCP.md`.
+- CLI (`completion`): sync PowerShell, Bash, and Zsh completions with `init`, `show`, `vacancies --dedupe`, `digest --short`, and `mcp install|uninstall` (`claude-desktop`, `cursor`, `claude-code`, `codex`, `--mode`).
+- MCP (`search_vacancies`, `match_skills_to_vacancies`): add `since` (`24h`/`3d`/`7d`/`2w`), `min_salary` (`500k`, `200k₽`, `$3k`), `exclude` (negative keywords), and `dedupe` (cross-board deduplication reporting `filters.deduped_skipped`), bringing MCP vacancy filters to parity with the CLI while omitting server-root `sources`/`with_salary` from `aggregates` whenever client-side filtering narrows the pool.
+- MCP & CLI (`what_if_skills` / `careerflow whatif <skills...>`): simulate adding skills to your stack via `/market/vacancies/match` and see exact before/after full-market counts and newly unlocked postings.
 
 ## [0.5.2] - 2026-12-19
 

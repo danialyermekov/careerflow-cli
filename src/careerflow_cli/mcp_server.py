@@ -37,17 +37,23 @@ from careerflow_cli.config import COUNTRIES, load_config, normalize_country
 from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
+    dedupe_vacancies,
     filter_by_eligibility,
+    filter_exclude,
+    filter_min_salary,
+    filter_since,
     format_vacancy_eligibility,
     format_vacancy_place,
     format_vacancy_salary,
     normalize_vacancy_level,
+    parse_exclude_terms,
+    parse_min_salary,
+    parse_since,
+    since_to_published_after,
 )
 from careerflow_cli.fit import canonicalize_skills, fit_from_match_item
 from careerflow_cli.mcp_extras import (
-    tool_get_cities_breakdown,
     tool_get_my_profile,
-    tool_role_brief,
     tool_saved_searches,
 )
 from careerflow_cli.me import MIN_SALARY_SAMPLE
@@ -318,6 +324,10 @@ async def tool_search_vacancies(
     level: str | None = None,
     query: str | None = None,
     salary_only: bool = False,
+    min_salary: str | None = None,
+    exclude: str | None = None,
+    since: str | None = None,
+    dedupe: bool = False,
     place: str | None = None,
     source: str | None = None,
     country: str = 'KZ',
@@ -341,11 +351,22 @@ async def tool_search_vacancies(
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped = max(1, min(int(limit), 50))
     clean_q = query.strip()[:100] if query and query.strip() else None
+    clean_since = since.strip() if since and since.strip() else None
+    since_delta = parse_since(clean_since) if clean_since else None
+    pub_after = since_to_published_after(clean_since) if clean_since else None
+    clean_min_sal = min_salary.strip() if min_salary and min_salary.strip() else None
+    min_salary_kzt = parse_min_salary(clean_min_sal, default_country=resolved_country) if clean_min_sal else None
+    exclude_terms = parse_exclude_terms(exclude)
 
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
     seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
-    extra = (min(seen_count, 50) if exclude_seen else 0) + (min(len(applied_map), 30) if hide_applied else 0)
-    fetch_limit = min(clamped + extra, 100) if extra > 0 else clamped
+    has_client_filter = bool(min_salary_kzt is not None or exclude_terms or dedupe)
+    extra = (
+        (min(seen_count, 50) if exclude_seen else 0)
+        + (min(len(applied_map), 30) if hide_applied else 0)
+        + (50 if has_client_filter else 0)
+    )
+    fetch_limit = min(clamped + extra, 150) if extra > 0 else clamped
 
     data = await client.market_vacancies_all(
         profession=resolved_prof,
@@ -354,13 +375,23 @@ async def tool_search_vacancies(
         city=resolved_city,
         work_format=resolved_fmt,
         eligibility=resolved_elig,
+        published_after=pub_after,
         q=clean_q,
-        has_salary=True if salary_only else None,
+        has_salary=True if (salary_only or min_salary_kzt is not None) else None,
         source=resolved_src,
         country=resolved_country,
         limit=fetch_limit,
     )
     items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
+    if since_delta is not None:
+        items = filter_since(items, since_delta)
+    if min_salary_kzt is not None:
+        items = filter_min_salary(items, min_salary_kzt)
+    if exclude_terms:
+        items = filter_exclude(items, exclude_terms)
+    deduped_skipped = 0
+    if dedupe:
+        items, deduped_skipped = dedupe_vacancies(items, country=resolved_country)
     seen_skipped = 0
     if exclude_seen:
         items, seen_skipped = filter_unseen(items, bucket=resolved_bucket, path=seen_path)
@@ -384,7 +415,7 @@ async def tool_search_vacancies(
         'sources': _aggregate_sources(items, country=resolved_country),
         'with_salary': page_with_salary,
     }
-    aggregates = _extract_server_aggregates(data, country=resolved_country)
+    aggregates = {} if has_client_filter else _extract_server_aggregates(data, country=resolved_country)
     filters: dict[str, Any] = {
         'seen_skipped': seen_skipped,
         'seen_bucket': resolved_bucket,
@@ -393,6 +424,8 @@ async def tool_search_vacancies(
         filters['applied_skipped'] = applied_skipped
     if mark_seen:
         filters['marked_seen'] = marked_seen
+    if dedupe:
+        filters['deduped_skipped'] = deduped_skipped
     return {
         'updated': data.get('updated'),
         'country': resolved_country.upper(),
@@ -597,6 +630,10 @@ async def tool_match_skills_to_vacancies(
     work_format: str | None = None,
     eligibility: str | None = None,
     level: str | None = None,
+    since: str | None = None,
+    min_salary: str | None = None,
+    exclude: str | None = None,
+    dedupe: bool = False,
     country: str = 'KZ',
     missing_max: int | None = 1,
     limit: int = 20,
@@ -632,6 +669,13 @@ async def tool_match_skills_to_vacancies(
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     validate_eligibility_for_country(resolved_elig, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
+    clean_since = since.strip() if since and since.strip() else None
+    since_delta = parse_since(clean_since) if clean_since else None
+    pub_after = since_to_published_after(clean_since) if clean_since else None
+    clean_min_sal = min_salary.strip() if min_salary and min_salary.strip() else None
+    min_salary_kzt = parse_min_salary(clean_min_sal, default_country=resolved_country) if clean_min_sal else None
+    clean_exclude = exclude.strip()[:200] if exclude and exclude.strip() else None
+    exclude_terms = parse_exclude_terms(clean_exclude)
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped_limit = max(1, min(int(limit), 25))
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
@@ -642,7 +686,13 @@ async def tool_match_skills_to_vacancies(
 
     def _keep_item(item: dict[str, Any]) -> bool:
         nonlocal seen_skipped, applied_skipped
+        if since_delta is not None and not filter_since([item], since_delta):
+            return False
         if resolved_elig and not filter_by_eligibility([item], resolved_elig):
+            return False
+        if min_salary_kzt is not None and not filter_min_salary([item], min_salary_kzt):
+            return False
+        if exclude_terms and not filter_exclude([item], exclude_terms):
             return False
         if exclude_seen and seen_keys:
             key = normalize_seen_key(item)
@@ -654,7 +704,15 @@ async def tool_match_skills_to_vacancies(
             return False
         return True
 
-    use_filter = bool(resolved_elig or (exclude_seen and seen_keys) or (hide_applied and applied_map))
+    use_filter = bool(
+        since_delta is not None
+        or resolved_elig
+        or min_salary_kzt is not None
+        or exclude_terms
+        or (exclude_seen and seen_keys)
+        or (hide_applied and applied_map)
+    )
+    fetch_target = min(clamped_limit * 2, 50) if dedupe else clamped_limit
     data = await client.market_vacancies_match_all(
         skills=clean_skills,
         profession=resolved_prof,
@@ -663,14 +721,22 @@ async def tool_match_skills_to_vacancies(
         city=resolved_city,
         work_format=resolved_fmt,
         eligibility=resolved_elig,
+        published_after=pub_after,
+        has_salary=True if min_salary_kzt is not None else None,
+        min_salary=round(min_salary_kzt) if min_salary_kzt is not None else None,
+        exclude=clean_exclude,
         country=resolved_country,
         missing_max=missing_max,
         sort='fit',
-        limit=clamped_limit,
+        limit=fetch_target,
         max_pages=6,
         item_filter=_keep_item if use_filter else None,
     )
-    items = list(data.get('items') or [])[:clamped_limit]
+    items = list(data.get('items') or [])
+    deduped_skipped = 0
+    if dedupe:
+        items, deduped_skipped = dedupe_vacancies(items, country=resolved_country)
+    items = items[:clamped_limit]
     counts = dict(data.get('counts') or {})
     missing_0 = int(counts.get('exact') or 0)
     missing_1 = int(counts.get('one') or 0)
@@ -711,7 +777,7 @@ async def tool_match_skills_to_vacancies(
     }
     aggregates: dict[str, Any] = {
         'top_missing_skills': top_missing_out,
-        **_extract_server_aggregates(data, country=resolved_country),
+        **({} if dedupe else _extract_server_aggregates(data, country=resolved_country)),
     }
     filters: dict[str, Any] = {
         'seen_skipped': seen_skipped,
@@ -721,6 +787,8 @@ async def tool_match_skills_to_vacancies(
         filters['applied_skipped'] = applied_skipped
     if mark_seen:
         filters['marked_seen'] = marked_seen
+    if dedupe:
+        filters['deduped_skipped'] = deduped_skipped
 
     return {
         'updated': data.get('updated'),
@@ -919,13 +987,17 @@ def create_mcp_server(
     fastmcp_cls: Any = None,
     seen_path: Path | None = None,
     warmup: bool = True,
+    readonly: bool = False,
 ) -> Any:
-    """Create and configure the CareerFlow stdio MCP server with a single shared session client."""
+    """Create and configure the CareerFlow MCP server with a single shared session client.
+
+    When `readonly=True`, registers only public market tools (no auth, no local files) for hosted HTTP use.
+    """
     if fastmcp_cls is None:
         fastmcp_cls = _load_mcp_server_class()
 
     shared_client: CareerFlowClient | None = None
-    sync_token = token_provider is not None or client_factory is None
+    sync_token = (not readonly) and (token_provider is not None or client_factory is None)
     resolve_token = token_provider or get_token
 
     def _get_client() -> CareerFlowClient:
@@ -934,7 +1006,8 @@ def create_mcp_server(
             if client_factory is not None:
                 shared_client = client_factory()
             else:
-                shared_client = CareerFlowClient(base_url=api_url, token=resolve_token(api_url))
+                tok = None if readonly else resolve_token(api_url)
+                shared_client = CareerFlowClient(base_url=api_url, token=tok)
         if sync_token:
             latest = resolve_token(shared_client.base_url)
             if latest != shared_client.token:
@@ -994,173 +1067,18 @@ def create_mcp_server(
 
     _tool_opts: dict[str, Any] = {'structured_output': False} if _supports_structured_output else {}
 
-    @server.tool(
-        name='market_overview',
-        description=(
-            'Daily-updated IT market snapshot: open counts, in-country vs remote, 7d new, '
-            'sources, top professions/skills. Filters: country, profession/alias, place, level.'
-        ),
-        **_tool_opts,
-    )
-    async def market_overview(
-        profession: str | None = None,
-        place: _PlaceParam | None = None,
-        level: _LevelParam | None = None,
-        country: _CountryParam = 'KZ',
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_market_overview)(
-            _get_client(), profession=profession, place=place, level=level, country=country,
-        )
+    from careerflow_cli.mcp_readonly import register_readonly_market_tools
 
-    @server.tool(
-        name='search_vacancies',
-        description=(
-            'Search IT vacancies (updated daily). Filters: profession (single or comma-separated aliases), '
-            'city, work_format, eligibility, level, query, salary_only, place, source, limit (1-50). '
-            'aggregates.with_salary includes hourly postings (salary_stats excludes hourly). '
-            'exclude_seen=True skips seen_bucket; hide_applied=True needs login. No descriptions.'
-        ),
-        **_tool_opts,
+    register_readonly_market_tools(
+        server,
+        _get_client,
+        tool_opts=_tool_opts,
+        safe_wrap=_safe_tool,
+        seen_path=seen_path,
+        allow_local_state=not readonly,
     )
-    async def search_vacancies(
-        profession: str | None = None,
-        city: str | None = None,
-        work_format: _WorkFormatParam | None = None,
-        eligibility: _EligibilityParam | None = None,
-        level: _LevelParam | None = None,
-        query: str | None = None,
-        salary_only: bool = False,
-        place: _PlaceParam | None = None,
-        source: _SourceParam | None = None,
-        country: _CountryParam = 'KZ',
-        limit: int = 20,
-        exclude_seen: bool = True,
-        mark_seen: bool = False,
-        seen_bucket: str = DEFAULT_SEEN_BUCKET,
-        hide_applied: bool = False,
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_search_vacancies)(
-            _get_client(),
-            profession=profession,
-            city=city,
-            work_format=work_format,
-            eligibility=eligibility,
-            level=level,
-            query=query,
-            salary_only=salary_only,
-            place=place,
-            source=source,
-            country=country,
-            limit=limit,
-            exclude_seen=exclude_seen,
-            mark_seen=mark_seen,
-            seen_bucket=seen_bucket,
-            hide_applied=hide_applied,
-            seen_path=seen_path,
-        )
-
-    @server.tool(
-        name='top_skills',
-        description=(
-            'Top IT skills by vacancy share (%) and open count (updated daily). '
-            'Filters: country, optional profession/alias, place, level, limit (1-30).'
-        ),
-        **_tool_opts,
-    )
-    async def top_skills(
-        profession: str | None = None,
-        place: _PlaceParam | None = None,
-        level: _LevelParam | None = None,
-        country: _CountryParam = 'KZ',
-        limit: int = 15,
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_top_skills)(
-            _get_client(), profession=profession, place=place, level=level, country=country, limit=limit,
-        )
-
-    @server.tool(
-        name='salary_stats',
-        description=(
-            'Monthly salary percentiles (p25, median, p75, n) by currency (KZT/RUB/USD/EUR), updated daily. '
-            'with_salary counts month/annual postings only (excludes hourly). '
-            'Pass profession/alias plus optional country, place, level.'
-        ),
-        **_tool_opts,
-    )
-    async def salary_stats(
-        profession: str,
-        place: _PlaceParam | None = None,
-        level: _LevelParam | None = None,
-        country: _CountryParam = 'KZ',
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_salary_stats)(
-            _get_client(), profession=profession, place=place, level=level, country=country,
-        )
-
-    @server.tool(
-        name='compare_professions',
-        description=(
-            'Compare 2-6 IT professions side by side (updated daily): open, in-country/remote, 7d new, '
-            'junior share, salary percentiles, sources, top 5 skills. Pass professions list, country, place, level.'
-        ),
-        **_tool_opts,
-    )
-    async def compare_professions(
-        professions: list[str],
-        place: _PlaceParam | None = None,
-        level: _LevelParam | None = None,
-        country: _CountryParam = 'KZ',
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_compare_professions)(
-            _get_client(), professions=professions, place=place, level=level, country=country,
-        )
-
-    @server.tool(
-        name='match_skills_to_vacancies',
-        description=(
-            'Match candidate skills against daily-updated vacancies. Returns '
-            'counts (all, missing_0, missing_1, missing_2_3), ready_count (missing_0+missing_1), '
-            'matched_count (passing missing_max), top_missing_skills, and top matches (with_salary includes '
-            'hourly postings; salary_stats excludes hourly). Filters: profession (single or comma-separated), '
-            'place, city, work_format, eligibility, level, missing_max (default 1; null=all), limit (1-25), '
-            'exclude_seen (default True), mark_seen, seen_bucket, hide_applied.'
-        ),
-        **_tool_opts,
-    )
-    async def match_skills_to_vacancies(
-        skills: list[str] | None = None,
-        profession: str | None = None,
-        place: _PlaceParam | None = None,
-        city: str | None = None,
-        work_format: _WorkFormatParam | None = None,
-        eligibility: _EligibilityParam | None = None,
-        level: _LevelParam | None = None,
-        country: _CountryParam = 'KZ',
-        missing_max: int | None = 1,
-        limit: int = 20,
-        exclude_seen: bool = True,
-        mark_seen: bool = False,
-        seen_bucket: str = DEFAULT_SEEN_BUCKET,
-        hide_applied: bool = False,
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_match_skills_to_vacancies)(
-            _get_client(),
-            skills=skills,
-            profession=profession,
-            place=place,
-            city=city,
-            work_format=work_format,
-            eligibility=eligibility,
-            level=level,
-            country=country,
-            missing_max=missing_max,
-            limit=limit,
-            exclude_seen=exclude_seen,
-            mark_seen=mark_seen,
-            seen_bucket=seen_bucket,
-            hide_applied=hide_applied,
-            seen_path=seen_path,
-        )
+    if readonly:
+        return server
 
     @server.tool(
         name='manage_seen',
@@ -1229,43 +1147,6 @@ def create_mcp_server(
             _get_client(),
             status=status,
             limit=limit,
-        )
-
-    @server.tool(
-        name='role_brief',
-        description=(
-            'Single-turn dossier for one IT role (updated daily): open, 7d new, salaries (with n), '
-            'top 10 skills, sources, top cities (juniors omitted when place/level filtered).'
-        ),
-        **_tool_opts,
-    )
-    async def role_brief(
-        profession: str,
-        country: _CountryParam = 'KZ',
-        place: _PlaceParam | None = None,
-        level: _LevelParam | None = None,
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_role_brief)(
-            _get_client(), profession=profession, country=country, place=place, level=level,
-        )
-
-    @server.tool(
-        name='get_cities_breakdown',
-        description=(
-            'City & remote breakdown (updated daily): server open counts per city plus sampled '
-            'office/hybrid/remote split, salaries, and top skills. Optional profession, level, source, top (1-30).'
-        ),
-        **_tool_opts,
-    )
-    async def get_cities_breakdown(
-        profession: str | None = None,
-        country: _CountryParam = 'KZ',
-        level: _LevelParam | None = None,
-        source: _SourceParam | None = None,
-        top: int = 15,
-    ) -> dict[str, Any]:
-        return await _safe_tool(tool_get_cities_breakdown)(
-            _get_client(), profession=profession, country=country, level=level, source=source, top=top,
         )
 
     @server.tool(

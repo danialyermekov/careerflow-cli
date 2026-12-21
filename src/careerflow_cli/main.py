@@ -29,6 +29,7 @@ from careerflow_cli.analytics import (
     run_skills,
 )
 from careerflow_cli.api import (
+    BREAKDOWN_DIMENSIONS,
     DEFAULT_API_URL,
     ELIGIBILITY_VALUES,
     MAX_VACANCIES_LIMIT,
@@ -323,6 +324,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_skills.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_skills.add_argument('--json', action='store_true', dest='as_json')
 
+    p_trend = sub.add_parser('trend', help='daily open-vacancy trend, percent change, and 7d new count for one profession')
+    p_trend.add_argument('profession', help='profession name or alias (e.g. de, ds, "Data Engineer")')
+    _add_country_arg(p_trend)
+    p_trend.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_trend.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_trend.add_argument('--days', type=int, default=30, help='history window in days (7-90, default 30)')
+    p_trend.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_trend.add_argument('--json', action='store_true', dest='as_json')
+
+    p_rising = sub.add_parser('rising', help='top rising (>= +1 pp) and falling (<= -1 pp) skills with sample threshold')
+    p_rising.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    _add_country_arg(p_rising)
+    p_rising.add_argument('--days', type=int, default=30, help='history window in days (7-90, default 30)')
+    p_rising.add_argument('--limit', type=int, default=5, help='max rising/falling skills each (1-15, default 5)')
+    p_rising.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_rising.add_argument('--json', action='store_true', dest='as_json')
+
     p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
     p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
     _add_country_arg(p_salaries)
@@ -332,7 +350,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_salaries.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_salaries.add_argument('--json', action='store_true', dest='as_json')
 
-    p_comp = sub.add_parser('companies', help='rank hiring companies from open vacancies with top skills and salary count')
+    p_sal_trend = sub.add_parser('salary-trend', help='daily monthly-salary quantiles and salary-transparency trend')
+    p_sal_trend.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    _add_country_arg(p_sal_trend)
+    p_sal_trend.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_sal_trend.add_argument('--currency', default=None, help='3-letter ISO currency code (e.g. KZT, USD, RUB)')
+    p_sal_trend.add_argument('--days', type=int, default=30, help='history window in days (7-365, default 30)')
+    p_sal_trend.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_sal_trend.add_argument('--json', action='store_true', dest='as_json')
+
+    p_breakdown = sub.add_parser('breakdown', help='daily market share trend by level, experience, work_format, eligibility, city, or source')
+    p_breakdown.add_argument('dimension', choices=BREAKDOWN_DIMENSIONS, help='breakdown dimension')
+    p_breakdown.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    _add_country_arg(p_breakdown)
+    p_breakdown.add_argument('--days', type=int, default=30, help='history window in days (7-365, default 30)')
+    p_breakdown.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_breakdown.add_argument('--json', action='store_true', dest='as_json')
+
+    p_velocity = sub.add_parser('velocity', help='daily hiring velocity: open, new, closed vacancies, median days open, unique companies')
+    p_velocity.add_argument('profession', nargs='?', default=None, help='optional profession name or alias')
+    _add_country_arg(p_velocity)
+    p_velocity.add_argument('--days', type=int, default=30, help='history window in days (7-365, default 30)')
+    p_velocity.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_velocity.add_argument('--json', action='store_true', dest='as_json')
+
+    p_comp = sub.add_parser('companies', help='rank hiring companies from open vacancies or weekly snapshots')
     p_comp.add_argument('profession', nargs='*', default=None, help='optional profession name(s) or alias(es), e.g. ds ml')
     _add_country_arg(p_comp)
     p_comp.add_argument('--place', default=None, help='filter by place: country | remote')
@@ -343,6 +385,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
     p_comp.add_argument('--limit', type=int, default=100, help=f'number of postings to sample (1-{MAX_VACANCIES_LIMIT})')
     p_comp.add_argument('--top', type=int, default=15, help='number of top companies to display (1-50)')
+    p_comp.add_argument('--weekly', action='store_true', help='show weekly top-companies history with week-over-week change')
+    p_comp.add_argument('--weeks', type=int, default=8, help='number of weeks for --weekly (1-52, default 8)')
     p_comp.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_comp.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_comp.add_argument('--json', action='store_true', dest='as_json')
@@ -377,6 +421,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_me.add_argument('--limit', type=int, default=DEFAULT_ME_LIMIT, help=f'max postings to scan (1-{MAX_VACANCIES_LIMIT}, default {DEFAULT_ME_LIMIT})')
     p_me.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
     p_me.add_argument('--json', action='store_true', dest='as_json')
+
+    p_whatif = sub.add_parser(
+        'whatif',
+        help='simulate adding 1+ skills to your stack and see exact newly unlocked vacancies across the market',
+    )
+    p_whatif.add_argument('add_skills', nargs='+', metavar='SKILL', help='skill(s) to add, e.g. +pytorch +airflow or "pytorch, airflow"')
+    _add_country_arg(p_whatif)
+    p_whatif.add_argument('--skills', default=None, help='override baseline skills (comma-separated)')
+    p_whatif.add_argument(
+        '--profession',
+        nargs='+',
+        action='extend',
+        default=None,
+        metavar='ROLE',
+        help='optional profession name(s) or alias(es), e.g. ds ml',
+    )
+    p_whatif.add_argument('--place', default=None, help='filter by place: country | remote')
+    p_whatif.add_argument('--city', default=None, help='filter by city (e.g. astana, almaty, moscow)')
+    p_whatif.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    p_whatif.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
+    p_whatif.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level')
+    p_whatif.add_argument('--missing-max', type=int, default=1, metavar='N', help='max missing skills to count as unlocked (default 1)')
+    p_whatif.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
+    p_whatif.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
@@ -560,17 +628,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument('-y', '--yes', action='store_true', dest='assume_yes', help='install without confirmation prompt')
     p_upd.add_argument('--json', action='store_true', dest='as_json')
 
-    p_mcp = sub.add_parser('mcp', help='run stdio MCP server or install config for Claude Desktop, Cursor, or Claude Code')
+    p_mcp = sub.add_parser('mcp', help='run stdio MCP server or install config for Claude Desktop, Cursor, Claude Code, or Codex')
     mcp_sub = p_mcp.add_subparsers(dest='mcp_action')
-    p_mcp_inst = mcp_sub.add_parser('install', help='add CareerFlow MCP server to Claude Desktop, Cursor, or Claude Code config')
-    p_mcp_inst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code')
+    p_mcp_inst = mcp_sub.add_parser('install', help='add CareerFlow MCP server to Claude Desktop, Cursor, Claude Code, or Codex')
+    p_mcp_inst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code | codex')
     p_mcp_inst.add_argument('--mode', choices=MCP_MODES, default='auto', help='launch mode: auto | uvx | local (default auto)')
     p_mcp_inst.add_argument('--project', action='store_true', help='write project-scoped config (.cursor/mcp.json or .mcp.json)')
     p_mcp_inst.add_argument('--path', default=None, metavar='FILE', help='explicit target JSON config path')
     p_mcp_inst.add_argument('--dry-run', action='store_true', help='preview target path and JSON entry without modifying files')
     p_mcp_inst.add_argument('--json', action='store_true', dest='as_json')
     p_mcp_uninst = mcp_sub.add_parser('uninstall', help='remove CareerFlow MCP server entry from client config')
-    p_mcp_uninst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code')
+    p_mcp_uninst.add_argument('client', choices=MCP_CLIENTS, help='target client: claude-desktop | cursor | claude-code | codex')
     p_mcp_uninst.add_argument('--project', action='store_true', help='target project-scoped config')
     p_mcp_uninst.add_argument('--path', default=None, metavar='FILE', help='explicit target JSON config path')
     p_mcp_uninst.add_argument('--dry-run', action='store_true', help='preview removal without modifying files')
@@ -1372,10 +1440,39 @@ async def _run_subcommand(
     if args.command == 'skills':
         return await run_skills(args, console, client, cfg, lang, country=country)
 
+    if args.command == 'trend':
+        from careerflow_cli.trends import run_trend
+
+        return await run_trend(args, console, client, cfg, lang, country=country)
+
+    if args.command == 'rising':
+        from careerflow_cli.trends import run_rising
+
+        return await run_rising(args, console, client, cfg, lang, country=country)
+
     if args.command == 'salaries':
         return await run_salaries(args, console, client, lang, cfg=cfg, country=country)
 
+    if args.command == 'salary-trend':
+        from careerflow_cli.analytics_history import run_salary_trend
+
+        return await run_salary_trend(args, console, client, cfg, lang)
+
+    if args.command == 'breakdown':
+        from careerflow_cli.analytics_history import run_breakdown
+
+        return await run_breakdown(args, console, client, cfg, lang)
+
+    if args.command == 'velocity':
+        from careerflow_cli.analytics_history import run_velocity
+
+        return await run_velocity(args, console, client, cfg, lang)
+
     if args.command == 'companies':
+        if getattr(args, 'weekly', False):
+            from careerflow_cli.analytics_history import run_companies_weekly
+
+            return await run_companies_weekly(args, console, client, cfg, lang)
         return await run_companies(args, console, client, cfg, lang, country=country)
 
     if args.command == 'digest':
@@ -1389,6 +1486,11 @@ async def _run_subcommand(
 
     if args.command == 'roi':
         return await run_roi(args, console, client, cfg, lang, country=country)
+
+    if args.command == 'whatif':
+        from careerflow_cli.whatif import run_whatif
+
+        return await run_whatif(args, console, client, cfg, lang, country=country)
 
     if args.command == 'cities':
         return await run_cities(args, console, client, cfg, lang, country=country)
@@ -2233,7 +2335,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare',
-        'skills', 'salaries', 'companies', 'cities', 'courses', 'learn', 'open', 'report',
+        'skills', 'trend', 'rising', 'salaries', 'salary-trend', 'breakdown', 'velocity',
+        'companies', 'cities', 'courses', 'learn', 'open', 'report',
     })
     token = (
         get_token(api_url)
