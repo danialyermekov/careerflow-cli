@@ -1451,7 +1451,7 @@ async def _run_subcommand(
     if args.command == 'compare-cities':
         from careerflow_cli.compare_cities import run_compare_cities
 
-        return await run_compare_cities(args, console, client, cfg, lang, country=country)
+        return await run_compare_cities(args, console, client, cfg, lang, country=getattr(args, 'country', None))
 
     if args.command == 'skills':
         return await run_skills(args, console, client, cfg, lang, country=country)

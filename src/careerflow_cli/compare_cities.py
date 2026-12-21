@@ -20,12 +20,13 @@ from careerflow_cli.api import (
     VACANCY_LEVELS,
     VACANCY_SOURCES,
     CareerFlowClient,
+    city_country,
     city_label,
     normalize_city,
     source_name,
 )
 from careerflow_cli.charts import TEXT_MUTED, fmt_count, fmt_money, skill_label
-from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.config import COUNTRIES, UserConfig, normalize_country
 from careerflow_cli.fit import normalize_skill
 from careerflow_cli.i18n import country_market_label
 from careerflow_cli.me import (
@@ -47,19 +48,49 @@ TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that acce
 DEFAULT_CITY_SAMPLE = 100
 
 
-def _parse_cities(raw: str | list[str] | None) -> list[str]:
+_VALID_MARKETS = {c.upper() for c in COUNTRIES}
+
+
+def _parse_city_targets(
+    raw: str | list[str] | None,
+    *,
+    explicit_country: str | None = None,
+    default_country: str = 'KZ',
+) -> list[tuple[str, str]]:
+    """Parse 2-6 city specs into unique `(slug, country_upper)` pairs.
+
+    Supports explicit `city:kz` / `city:ru` suffixes. When `explicit_country` is None,
+    auto-detects known KZ/RU cities and falls back to `default_country`.
+    """
     if raw is None:
         return []
     chunks = [raw] if isinstance(raw, str) else list(raw)
-    out: list[str] = []
+    fallback = normalize_country(default_country).upper()
+    explicit = normalize_country(explicit_country).upper() if explicit_country else None
+    out: list[tuple[str, str]] = []
     for chunk in chunks:
         for token in str(chunk).replace(';', ',').split(','):
             cleaned = token.strip()
             if not cleaned:
                 continue
-            slug = normalize_city(cleaned) or cleaned.lower()
-            if slug not in out:
-                out.append(slug)
+            city_part = cleaned
+            target_country: str | None = None
+            if ':' in cleaned:
+                head_part, suffix = cleaned.rsplit(':', 1)
+                if suffix.strip().upper() in _VALID_MARKETS:
+                    city_part = head_part.strip()
+                    target_country = suffix.strip().upper()
+            if not city_part:
+                continue
+            slug = normalize_city(city_part) or city_part.lower()
+            if target_country is None:
+                if explicit is not None:
+                    target_country = explicit
+                else:
+                    target_country = city_country(slug) or fallback
+            pair = (slug, target_country)
+            if pair not in out:
+                out.append(pair)
     return out
 
 
@@ -98,56 +129,68 @@ async def tool_compare_cities(
     profession: str | list[str] | None = None,
     level: str | None = None,
     source: str | None = None,
-    country: str = 'KZ',
+    country: str | None = None,
+    default_country: str = 'KZ',
     sample_per_city: int = DEFAULT_CITY_SAMPLE,
 ) -> dict[str, Any]:
-    """Compare 2-6 cities side by side: open counts, formats, salaries (min_sample=5), skills, roles, and sources."""
-    target_cities = _parse_cities(cities)
-    if len(target_cities) < 2 or len(target_cities) > 6:
-        raise ValueError('Pass between 2 and 6 distinct cities to compare (e.g. ["almaty", "astana"]).')
+    """Compare 2-6 cities side by side across KZ and/or RU: open counts, formats, salaries (min_sample=5), skills, roles, and sources."""
+    city_targets = _parse_city_targets(cities, explicit_country=country, default_country=default_country)
+    if len(city_targets) < 2 or len(city_targets) > 6:
+        raise ValueError('Pass between 2 and 6 distinct cities to compare (e.g. ["almaty", "astana"] or ["almaty", "moscow"]).')
 
-    resolved_country = normalize_country(country)
     profs = _resolve_profs(profession)
     prof_arg = profession_value(profs)
     resolved_level = _normalize_choice(level, VACANCY_LEVELS, 'level')
     resolved_source = _normalize_choice(source, VACANCY_SOURCES, 'source')
     per_city_limit = max(20, min(200, int(sample_per_city)))
 
-    head_task = client.market_vacancies_all(
-        profession=prof_arg,
-        level=resolved_level,
-        source=resolved_source,
-        country=resolved_country,
-        limit=1,
-    )
+    distinct_countries = list(dict.fromkeys(c for _, c in city_targets))
+    head_tasks = [
+        client.market_vacancies_all(
+            profession=prof_arg,
+            level=resolved_level,
+            source=resolved_source,
+            country=c_code.lower(),
+            limit=1,
+        )
+        for c_code in distinct_countries
+    ]
     city_tasks = [
         client.market_vacancies_all(
             profession=prof_arg,
             level=resolved_level,
             source=resolved_source,
             city=slug,
-            country=resolved_country,
+            country=c_code.lower(),
             limit=per_city_limit,
         )
-        for slug in target_cities
+        for slug, c_code in city_targets
     ]
-    results = await asyncio.gather(head_task, *city_tasks)
-    head = results[0]
-    city_payloads = results[1:]
+    results = await asyncio.gather(*head_tasks, *city_tasks)
+    head_payloads = results[:len(distinct_countries)]
+    city_payloads = results[len(distinct_countries):]
 
-    total_open = int(head.get('total') or 0)
-    updated = head.get('updated')
-    server_city_counts: dict[str, int] = {}
-    for entry in head.get('cities') or []:
-        if isinstance(entry, dict) and entry.get('city'):
-            server_city_counts[str(entry['city']).strip().lower()] = int(entry.get('count') or entry.get('open') or 0)
+    country_totals: dict[str, int] = {}
+    server_city_counts: dict[tuple[str, str], int] = {}
+    updated: str | None = None
+    for c_code, head in zip(distinct_countries, head_payloads, strict=True):
+        country_totals[c_code] = int(head.get('total') or 0)
+        h_upd = head.get('updated')
+        if h_upd and (updated is None or str(h_upd) > str(updated)):
+            updated = str(h_upd)
+        for entry in head.get('cities') or []:
+            if isinstance(entry, dict) and entry.get('city'):
+                server_city_counts[(str(entry['city']).strip().lower(), c_code)] = int(
+                    entry.get('count') or entry.get('open') or 0
+                )
 
     compared: list[dict[str, Any]] = []
-    for slug, payload in zip(target_cities, city_payloads, strict=True):
+    for (slug, c_code), payload in zip(city_targets, city_payloads, strict=True):
         items = list(payload.get('items') or [])
-        open_count = int(payload.get('total') or server_city_counts.get(slug, len(items)))
-        if not updated and payload.get('updated'):
-            updated = payload.get('updated')
+        open_count = int(payload.get('total') or server_city_counts.get((slug, c_code), len(items)))
+        p_upd = payload.get('updated')
+        if p_upd and (updated is None or str(p_upd) > str(updated)):
+            updated = str(p_upd)
 
         office = hybrid = remote = 0
         with_salary = hourly = 0
@@ -176,7 +219,7 @@ async def tool_compare_cities(
             src_lbl = source_name(
                 str(item.get('source') or ''),
                 url=str(item.get('url') or '') or None,
-                country=resolved_country,
+                country=c_code.lower(),
             )
             if src_lbl:
                 source_counts[src_lbl] += 1
@@ -212,9 +255,11 @@ async def tool_compare_cities(
         top_professions = [
             name for name, _cnt in sorted(prof_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
         ]
-        share_pct = round((open_count / total_open) * 100.0, 1) if total_open else 0.0
+        c_total = country_totals[c_code]
+        share_pct = round((open_count / c_total) * 100.0, 1) if c_total else 0.0
         compared.append({
             'city': slug,
+            'country': c_code,
             'label': city_label(slug, 'en') or slug.capitalize(),
             'open': open_count,
             'share_pct': share_pct,
@@ -229,12 +274,12 @@ async def tool_compare_cities(
         })
 
     return {
-        'country': resolved_country.upper(),
+        'country': distinct_countries[0] if len(distinct_countries) == 1 else '+'.join(distinct_countries),
         'profession': profs if len(profs) > 1 else (profs[0] if profs else None),
         'level': resolved_level,
         'source': resolved_source,
         'updated': updated,
-        'total_open': total_open,
+        'total_open': sum(country_totals[c] for c in distinct_countries),
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'top_cities_note': TOP_CITIES_NOTE,
         'cities': compared,
@@ -250,7 +295,7 @@ async def run_compare_cities(
     *,
     country: str | None = None,
 ) -> int:
-    resolved_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
+    explicit_country = country or getattr(args, 'country', None)
     try:
         data = await tool_compare_cities(
             client,
@@ -258,7 +303,8 @@ async def run_compare_cities(
             profession=getattr(args, 'profession', None),
             level=getattr(args, 'level', None),
             source=getattr(args, 'source', None),
-            country=resolved_country,
+            country=explicit_country,
+            default_country=cfg.country,
         )
     except ValueError as err:
         console.print(f'[bold #EF4444]Error:[/] {escape(str(err))}')
@@ -274,7 +320,7 @@ async def run_compare_cities(
         writer.writerow([
             'city', 'label', 'open', 'share_pct', 'sampled',
             'office', 'hybrid', 'remote', 'with_salary', 'hourly',
-            'salaries', 'top_skills', 'top_professions',
+            'salaries', 'top_skills', 'top_professions', 'country',
         ])
         for row in data['cities']:
             fmts = row['formats']
@@ -292,11 +338,17 @@ async def run_compare_cities(
                 _format_medians_cell(row['salaries']),
                 ', '.join(row['top_skills']),
                 ', '.join(row['top_professions']),
+                row['country'],
             ])
         sys.stdout.write(buf.getvalue())
         return 0
 
-    market_lbl = country_market_label(resolved_country, lang)
+    distinct_countries = list(dict.fromkeys(str(r.get('country') or 'KZ') for r in data['cities']))
+    multi_country = len(distinct_countries) > 1
+    if multi_country:
+        market_lbl = ' + '.join(distinct_countries)
+    else:
+        market_lbl = country_market_label(distinct_countries[0].lower(), lang)
     prof_raw = data.get('profession')
     if isinstance(prof_raw, list):
         scope = f'{format_professions(prof_raw, lang)} · {market_lbl}'
@@ -319,6 +371,8 @@ async def run_compare_cities(
         ]
         for row in data['cities']:
             lbl = city_label(row['city'], lang) or row['label']
+            if multi_country:
+                lbl = f'{lbl} ({row["country"]})'
             fmts = row['formats']
             fmt_str = f'{fmts["office"]} / {fmts["hybrid"]} / {fmts["remote"]}'
             lines.append(
@@ -343,6 +397,8 @@ async def run_compare_cities(
     table.add_column('Top skills')
     for row in data['cities']:
         lbl = city_label(row['city'], lang) or row['label']
+        if multi_country:
+            lbl = f'{lbl} ({row["country"]})'
         fmts = row['formats']
         table.add_row(
             escape(lbl),

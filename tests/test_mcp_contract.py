@@ -782,6 +782,7 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
     'compare_cities': {
         'cities': [{
             'city': 'scalar',
+            'country': 'scalar',
             'formats': {'hybrid': 'scalar', 'office': 'scalar', 'remote': 'scalar'},
             'hourly': 'scalar',
             'label': 'scalar',

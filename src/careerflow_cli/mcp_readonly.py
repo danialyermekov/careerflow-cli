@@ -444,7 +444,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='compare_cities',
-        description='Compare 2-6 cities: open, share, formats, salaries (n>=5), top skills & roles.',
+        description='Compare 2-6 cities (KZ/RU, auto-detects country or accepts city:kz/city:ru): open, share, formats, salaries (n>=5), top skills & roles.',
         **tool_opts,
     )
     async def compare_cities(
@@ -452,7 +452,7 @@ def register_readonly_market_tools(
         profession: str | None = None,
         level: _LevelParam | None = None,
         source: _SourceParam | None = None,
-        country: _CountryParam = 'KZ',
+        country: _CountryParam | None = None,
     ) -> dict[str, Any]:
         return await safe_wrap(tool_compare_cities)(
             get_client(),
