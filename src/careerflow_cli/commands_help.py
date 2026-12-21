@@ -24,6 +24,7 @@ _COMMAND_GROUPS: dict[str, str] = {
     'me': 'vacancies',
     'digest': 'vacancies',
     'market': 'analytics',
+    'report': 'analytics',
     'juniors': 'analytics',
     'compare': 'analytics',
     'companies': 'analytics',

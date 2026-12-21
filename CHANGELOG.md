@@ -4,6 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow report [profession ...]`: generate shareable IT market reports in Markdown (`--md`), self-contained single-file HTML with inline SVG trend charts (`--html` / `-o report.html --open`), or JSON (`--json`); supports comparing multiple roles (`report ds ml`) and markets side by side (`--country kz,ru` / `--country all`).
 - MCP: lock response key schemas for every tool in `tests/test_mcp_contract.py` (policy: field renames/removals only in minor releases with a `CHANGELOG.md` entry); mark application-tracking and seen tools (`track_application`, `list_applications`, `manage_seen`) as maintenance.
 - MCP: extract shared read-only market tool registration into `careerflow_cli.mcp_readonly` (`create_readonly_mcp_server` / `register_readonly_market_tools`) so local stdio and hosted remote HTTP (`https://careerflow.live/mcp`) call the exact same functions; add `packaging/mcp-registry/server.json` (remote + stdio) and document Remote MCP + `career-ops` pairing in `README.md`, `docs/MCP.md`, and `SKILL.md`.
 - MCP & CLI trends: add `profession_trend` (`careerflow trend`), `skill_trend`, and `rising_skills` (`careerflow rising`) with 7–90 day history, Telegram-digest `±1.0 pp` rising/falling rules, `min_sample=5`, `days_counted`, and `insufficient_history` guards; update `skills/careerflow/SKILL.md` with trend routing and small-sample rules.
