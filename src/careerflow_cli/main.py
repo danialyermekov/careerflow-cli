@@ -233,7 +233,7 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
     parser.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
     parser.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
-    parser.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
+    parser.add_argument('--source', default=None, help='filter by source: hh | freehire | himalayas | remoteok | <local source>')
     parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
     parser.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (KZT for kz, RUB for ru; supports ₽, руб, $, €)')
     parser.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude (e.g. "senior, lead, 1c")')
@@ -458,6 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
     _add_vacancy_filter_args(p_vac)
+    p_vac.add_argument('--no-local', action='store_true', help='ignore local_vacancies.json / local_sources/*.json feeds')
     p_vac.add_argument('--exclude-seen', action='store_true', help='skip vacancies already marked seen in --seen-bucket')
     p_vac.add_argument('--mark-seen', action='store_true', help='mark returned vacancies as seen in --seen-bucket')
     p_vac.add_argument('--seen-bucket', default=DEFAULT_SEEN_BUCKET, metavar='NAME', help=f'seen bucket name (default "{DEFAULT_SEEN_BUCKET}")')
@@ -1923,8 +1924,50 @@ async def _run_subcommand(
         match_top_missing: list[dict[str, Any]] | None = None
         vac_updated: str | None = None
 
+        local_items: list[dict[str, Any]] = []
+        if not getattr(args, 'no_local', False):
+            from careerflow_cli.local_sources import filter_local_vacancies, load_local_vacancies
+
+            local_items = filter_local_vacancies(
+                load_local_vacancies(),
+                professions=professions,
+                place=place,
+                level=args.level,
+                city=args.city,
+                work_format=args.work_format,
+                eligibility=eligibility,
+                q=args.query,
+                has_salary=bool(args.salary_only or args.min_salary),
+                source=args.source,
+                country=country,
+            )
+        local_only_source = bool(args.source and str(args.source).strip().lower() not in VACANCY_SOURCES)
+
         used_server_match = False
-        if needs_fit and user_skills:
+        if local_only_source:
+            raw_items = list(local_items)
+            total = len(raw_items)
+            if exclude_seen:
+                raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
+            items, fits = _apply_post_filters_and_sort(
+                raw_items,
+                user_skills=user_skills,
+                sort_mode=sort_mode,
+                since=args.since,
+                missing_max=args.missing_max,
+                hide_applied=bool(args.hide_applied),
+                applied_map=applied_map,
+                eligibility=eligibility,
+                min_salary=args.min_salary,
+                exclude=args.exclude,
+                country=country,
+                dedupe=dedupe_flag,
+            )
+            items = items[: args.limit]
+            if fits is not None:
+                fits = fits[: args.limit]
+            used_server_match = True
+        elif needs_fit and user_skills:
             seen_keys = get_seen_keys(seen_bucket) if exclude_seen else set()
             since_delta = parse_since(args.since) if args.since else None
             exclude_terms = parse_exclude_terms(args.exclude) if args.exclude else []
@@ -2038,6 +2081,52 @@ async def _run_subcommand(
                 country=country,
                 dedupe=dedupe_flag,
             )
+        if local_items and not local_only_source:
+            existing_urls = {str(it.get('url') or '').strip() for it in items if it.get('url')}
+            extra_local = [it for it in local_items if str(it.get('url') or '').strip() not in existing_urls]
+            if exclude_seen and extra_local:
+                extra_local, extra_seen = filter_unseen(extra_local, bucket=seen_bucket)
+                seen_skipped += extra_seen
+            if extra_local:
+                local_filtered, local_fits = _apply_post_filters_and_sort(
+                    extra_local,
+                    user_skills=user_skills,
+                    sort_mode=sort_mode,
+                    since=args.since,
+                    missing_max=args.missing_max,
+                    hide_applied=bool(args.hide_applied),
+                    applied_map=applied_map,
+                    eligibility=eligibility,
+                    min_salary=args.min_salary,
+                    exclude=args.exclude,
+                    country=country,
+                    dedupe=dedupe_flag,
+                )
+                if local_filtered:
+                    total += len(local_filtered)
+                    merged_items = [*local_filtered, *items]
+                    merged_fits = (
+                        [*local_fits, *fits]
+                        if (local_fits is not None and fits is not None)
+                        else None
+                    )
+                    if sort_mode == 'fit' and merged_fits is not None:
+                        paired = sorted(
+                            zip(merged_items, merged_fits, strict=True),
+                            key=lambda pair: (-pair[1].ratio, pair[1].missing_count, -pair[1].matched),
+                        )
+                        items = [p[0] for p in paired[: args.limit]]
+                        fits = [p[1] for p in paired[: args.limit]]
+                    elif sort_mode == 'salary':
+                        paired_s = list(zip(merged_items, merged_fits or [None] * len(merged_items), strict=True))
+                        paired_s.sort(key=lambda pair: salary_sort_key(pair[0]), reverse=True)
+                        items = [p[0] for p in paired_s[: args.limit]]
+                        fits = [p[1] for p in paired_s[: args.limit]] if merged_fits is not None else None
+                    else:
+                        paired_d = list(zip(merged_items, merged_fits or [None] * len(merged_items), strict=True))
+                        paired_d.sort(key=lambda pair: str(pair[0].get('published_at') or ''), reverse=True)
+                        items = [p[0] for p in paired_d[: args.limit]]
+                        fits = [p[1] for p in paired_d[: args.limit]] if merged_fits is not None else None
         if getattr(args, 'mark_seen', False) and items:
             store_mark_seen(items, bucket=seen_bucket)
         save_last_vacancies(items)

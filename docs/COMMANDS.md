@@ -119,7 +119,8 @@ careerflow vacancies [flags]
 | `--format office\|hybrid\|remote` | Filter by work format (`office`, `hybrid`, or `remote`) |
 | `--eligibility VALUE` | Filter by eligibility: `kz`, `worldwide`, `kz_listed` (KZ) or `ru`, `worldwide`, `ru_listed` (RU) |
 | `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
-| `--source hh\|freehire\|himalayas\|remoteok` | Filter by posting source |
+| `--source NAME` | Filter by posting source (`hh`, `freehire`, `himalayas`, `remoteok`, or a custom local feed source name) |
+| `--no-local` | Ignore optional local vacancy JSON feeds in `<config_dir>/local_vacancies.json` or `local_sources/*.json` |
 | `--salary-only` | Server-side filter (`has_salary=true`) keeping only postings with a stated salary |
 | `--min-salary AMOUNT` | Keep postings meeting monthly salary threshold (e.g. `500k`, `200k₽`, `180k руб`, `$3k`, `2500eur`) |
 | `-x, --exclude TERMS` | Comma-separated keywords to exclude from title, company, and skills (e.g. `1c, php, senior`) |
