@@ -442,6 +442,15 @@ careerflow velocity --country ru --json
 
 For weekly top-hiring-company history with week-over-week changes, pass `--weekly [--weeks 8]` to `careerflow companies`.
 
+### `careerflow report [profession ...]`
+
+Generate a shareable IT market report in Markdown (`--md`), self-contained single-file HTML with inline SVG trend charts (`--html` / `-o report.html --open`), or structured JSON (`--json`). Supports comparing multiple roles (`report ds ml`) and markets (`--country kz,ru` or `--country all`).
+
+```bash
+careerflow report ds ml --md
+careerflow report ds --country kz,ru -o market-report.html --open
+```
+
 ### `careerflow market [profession]`
 
 Print open-vacancy snapshot, 30-day Braille trend chart, top skills, and profession breakdown. Supports `--place kz|remote`, `--level junior|junior-1-3|middle|senior|lead`, `--days N` (default `30`), and `--json`.
