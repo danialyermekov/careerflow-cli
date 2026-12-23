@@ -67,6 +67,12 @@ _CANONICAL_DISPLAY: dict[str, str] = {
 }
 
 
+def count_or(data: dict[str, Any], name: str, default: int) -> int:
+    """A number from an answer of the server; zero is an answer too."""
+    value = data.get(name)
+    return default if value is None else int(value)
+
+
 def normalize_skill(name: str) -> str:
     raw = ''.join(ch for ch in str(name).strip().lower() if ch not in ' ._-')
     return _SKILL_ALIASES.get(raw, raw)

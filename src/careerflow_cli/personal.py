@@ -112,9 +112,11 @@ async def run_login(
     args: argparse.Namespace,
     console: Console,
     client: CareerFlowClient,
+    lang: str = 'en',
     *,
     poll_sleep: Any = asyncio.sleep,
 ) -> int:
+    cli = tr_cli(lang)
     device_name = args.device_name or default_device_name()
     started = await client.cli_auth_start(device_name)
     user_code = str(started['user_code'])
@@ -124,10 +126,10 @@ async def run_login(
     expires_in = max(30, int(started.get('expires_in') or 600))
 
     console.print(Panel(
-        f'Code: [bold #FAFAFA]{user_code}[/]\n'
-        f'Link: [underline #16A34A link={url}]{url}[/]\n'
-        f'[{TEXT_MUTED}]Confirm sign-in in your browser. Waiting up to {expires_in // 60} min (Ctrl+C to cancel)...[/]',
-        title='CareerFlow CLI sign-in',
+        f"{cli['login_code']}: [bold #FAFAFA]{user_code}[/]\n"
+        f"{cli['login_link']}: [underline #16A34A link={url}]{url}[/]\n"
+        f"[{TEXT_MUTED}]{cli['login_wait'].format(minutes=expires_in // 60)}[/]",
+        title=cli['login_title'],
         border_style='#3F3F46',
     ))
 
@@ -148,32 +150,33 @@ async def run_login(
                 token = str(polled['token'])
                 break
             if status == 'denied':
-                console.print(f'[bold {RED}]Sign-in was declined in the browser.[/]')
+                console.print(f"[bold {RED}]{cli['login_denied']}[/]")
                 return 1
-            console.print(f'[bold {RED}]Sign-in code expired. Run `careerflow login` again.[/]')
+            console.print(f"[bold {RED}]{cli['login_expired']}[/]")
             return 1
     except KeyboardInterrupt:
-        console.print(f'[{TEXT_MUTED}]Sign-in cancelled.[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['login_cancelled']}[/]")
         return 130
 
     if not token:
-        console.print(f'[bold {RED}]Timed out waiting for browser confirmation.[/]')
+        console.print(f"[bold {RED}]{cli['login_timeout']}[/]")
         return 1
 
     storage = save_token(token, client.base_url)
     client.set_token(token)
-    display_name = 'CareerFlow user'
+    display_name = cli['login_user']
     try:
         acct = await client.account()
         display_name = str(acct.get('display_name') or display_name)
     except ApiError:
         pass
-    where = 'OS keyring' if storage == 'keyring' else 'owner-only credentials file'
-    console.print(f'[bold {GREEN}]Signed in[/] as [bold #FAFAFA]{display_name}[/] ({where}).')
+    where = cli['login_keyring'] if storage == 'keyring' else cli['login_file']
+    as_who = cli['login_as'].format(name=f'[bold #FAFAFA]{markup_escape(display_name)}[/]', where=where)
+    console.print(f"[bold {GREEN}]{cli['login_done']}[/] {as_who}")
     return 0
 
 
-async def run_logout(console: Console, client: CareerFlowClient) -> int:
+async def run_logout(console: Console, client: CareerFlowClient, lang: str = 'en') -> int:
     if client.is_authenticated:
         try:
             await client.cli_auth_logout()
@@ -182,7 +185,9 @@ async def run_logout(console: Console, client: CareerFlowClient) -> int:
                 raise
     clear_token(client.base_url)
     client.set_token(None)
-    console.print(f'[bold {GREEN}]Signed out[/] and removed local credentials.')
+    cli = tr_cli(lang)
+    rest = cli['logout_rest']
+    console.print(f"[bold {GREEN}]{cli['logout_done']}[/]{'' if rest.startswith(',') else ' '}{rest}")
     return 0
 
 

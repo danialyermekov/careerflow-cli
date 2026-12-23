@@ -3,7 +3,6 @@ import pytest
 from careerflow_cli.art import LOGO_BIG, render_small_logo, render_splash_logo
 from careerflow_cli.charts import (
     GREEN,
-    TEXT_SOFT,
     axis_ticks,
     bar_line,
     fmt_count,
@@ -43,9 +42,7 @@ def test_pixel_line_chart_and_bars_handle_normal_and_empty_inputs():
 
     bars = pixel_bars([('Python', 0.5, '50%'), ('SQL', 0.25, '25%')], label_width=10, bar_width=10)
     python, sql = bars.plain.split('\n')
-    assert python == 'Python     ━━━━━━━━━━ 50%' and sql == 'SQL        ━━━━━━━━━━ 25%'
-    # The track has its own colour, so the length of a bar is in the styles: 10 cells of 10 and 5 of 10.
-    assert [span.end - span.start for span in bars.spans if span.style == TEXT_SOFT and '━' in bars.plain[span.start:span.end]] == [10, 5]
+    assert python == 'Python     ━━━━━━━━━━ 50%' and sql == 'SQL        ━━━━━───── 25%'
     assert 'No data' in pixel_bars([]).plain
 
 

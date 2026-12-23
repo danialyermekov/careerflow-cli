@@ -41,6 +41,7 @@ from careerflow_cli.api import (
     CareerFlowClient,
     city_label,
     normalize_city,
+    similar_cities,
     source_name,
     validate_eligibility_for_country,
 )
@@ -100,6 +101,7 @@ from careerflow_cli.fit import (
     VacancyFit,
     apply_fit_and_filter,
     compute_fit,
+    count_or,
     fit_from_match_item,
     normalize_skill,
     parse_skills_csv,
@@ -111,7 +113,6 @@ from careerflow_cli.i18n import (
     country_market_label,
     country_name,
     country_short,
-    fmt_app_status,
     fmt_short_day,
     format_api_error,
     tr_cli,
@@ -123,7 +124,6 @@ from careerflow_cli.notify import send_notification
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
-    STATUS_STYLES,
     extract_profile_skills,
     run_applications,
     run_apply,
@@ -184,6 +184,7 @@ from careerflow_cli.updater import (
     run_upgrade,
 )
 from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
+from careerflow_cli.vacancy_table import fit_style, print_vacancy_rows
 
 
 def _country_arg(raw: str) -> str:
@@ -249,6 +250,16 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--hide-applied', action='store_true', help='hide vacancies already in your applications tracker')
     parser.add_argument('--dedupe', action='store_true', help='collapse cross-posted duplicates with the same company and title')
     parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
+
+
+def _accept_lang_after_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """`careerflow vacancies --lang ru` works like `careerflow --lang ru vacancies`; commands with their own --lang keep it."""
+    for parser in {id(item): item for item in commands.choices.values()}.values():
+        if '--lang' not in parser._option_string_actions:
+            parser.add_argument('--lang', choices=LANGS, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                _accept_lang_after_command(action)
 
 
 def _timeout_arg(value: str) -> float:
@@ -716,6 +727,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmds.add_argument('--all', action='store_true', dest='show_all', help='show every flag in the overview table')
     p_cmds.add_argument('--json', action='store_true', dest='as_json')
 
+    _accept_lang_after_command(sub)
     return parser
 
 
@@ -790,16 +802,6 @@ def _apply_post_filters_and_sort(
     if sort_mode == 'salary':
         items.sort(key=salary_sort_key, reverse=True)
     return items, None
-
-
-def _fit_style(fit: VacancyFit) -> str:
-    if fit.total == 0:
-        return TEXT_MUTED
-    if len(fit.missing) <= 1:
-        return f'bold {GREEN}'
-    if fit.matched > 0:
-        return AMBER
-    return TEXT_MUTED
 
 
 def _format_search_filters(spec: dict[str, Any], lang: str) -> str:
@@ -1055,6 +1057,57 @@ async def run_new_searches(
     return 0
 
 
+def _strong(value: str) -> str:
+    return f'[bold #16A34A]{value}[/]'
+
+
+def _market_counts(snapshot: dict[str, Any], country: str, cli: dict[str, str]) -> str:
+    return cli['market_counts'].format(
+        open=_strong(fmt_count(snapshot.get('open', 0))),
+        country=country,
+        local=fmt_count(snapshot.get('country', 0)),
+        remote=fmt_count(snapshot.get('remote', 0)),
+    )
+
+
+def _salary_line(group: dict[str, Any], cli: dict[str, str]) -> str:
+    return cli['salary_line'].format(
+        median=_strong(fmt_money(group['median'], group['currency'])),
+        low=fmt_count(group['p25']),
+        high=fmt_count(group['p75']),
+        count=group['count'],
+    )
+
+
+def _nothing_found(args: argparse.Namespace, professions: list[str], country: str, lang: str) -> str:
+    """Name the filters that left nothing, and the closest city if the one asked for is not known."""
+    cli = tr_cli(lang)
+    named = {
+        'profession': ', '.join(local_profession(name, lang) for name in professions),
+        'q': args.query,
+        'place': args.place,
+        'city': args.city,
+        'format': args.work_format,
+        'eligibility': args.eligibility,
+        'level': args.level,
+        'source': args.source,
+        'min-salary': args.min_salary,
+        'exclude': args.exclude,
+        'since': args.since,
+        'missing-max': args.missing_max,
+        'salary-only': args.salary_only or None,
+        'hide-applied': args.hide_applied or None,
+        'exclude-seen': getattr(args, 'exclude_seen', False) or None,
+    }
+    filters = [name if value is True else f'{name}={value}' for name, value in named.items() if value not in (None, '')]
+    if not filters:
+        return cli['vac_none_plain'] if country == 'kz' else cli['market_no_data'].format(market=country_market_label(country, lang))
+    message = cli['vac_none'].format(filters=', '.join(filters))
+    if args.city and (close := similar_cities(args.city)):
+        message += ' ' + cli['vac_none_city'].format(cities=', '.join(close))
+    return message
+
+
 def _print_vacancies_table(
     console: Console,
     items: list[dict[str, Any]],
@@ -1068,66 +1121,16 @@ def _print_vacancies_table(
     title: str | None = None,
 ) -> None:
     cli = tr_cli(lang)
-    has_eligibility = any(bool(format_vacancy_eligibility(i, lang)) for i in items)
-    tbl = Table(
-        title=title or f'Open vacancies ({fmt_count(total)} total)',
-        border_style='#27272A',
-        header_style='bold #A1A1AA',
+    print_vacancy_rows(
+        console,
+        items,
+        title=title or cli['vac_table_title'].format(total=fmt_count(total)),
+        lang=lang,
+        fits=fits,
+        applied_map=applied_map,
+        show_urls=show_urls,
+        start_index=start_index,
     )
-    tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=36 if fits is not None else 42)
-    tbl.add_column('Company', max_width=18 if fits is not None else 22)
-    tbl.add_column(cli['vac_col_level'], style=TEXT_MUTED)
-    tbl.add_column('Place')
-    if has_eligibility:
-        tbl.add_column(cli['vac_col_eligibility'], style=TEXT_MUTED)
-    tbl.add_column(cli['vac_col_salary'], justify='right')
-    tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
-    if fits is not None:
-        tbl.add_column(cli['vac_col_fit'], justify='right')
-        tbl.add_column(cli['vac_col_missing'], max_width=24, style=TEXT_MUTED)
-    tbl.add_column('Source')
-    if show_urls:
-        tbl.add_column('URL', overflow='fold', style=TEXT_MUTED)
-    for idx, item in enumerate(items):
-        place = format_vacancy_place(item, lang=lang)
-        level_str = format_vacancy_level(item)
-        salary_str = format_vacancy_salary(item)
-        age_str = format_vacancy_age(item.get('published_at'), lang)
-        title_str = str(item.get('title') or '')
-        url = str(item.get('url') or '')
-        title_cell = Text(title_str, style=f'link {url}') if (url and not show_urls) else Text(title_str)
-        app_status = applied_status_for(item, applied_map)
-        if app_status:
-            badge_style = STATUS_STYLES.get(app_status, TEXT_MUTED)
-            title_cell.append(f' [{fmt_app_status(app_status, lang)}]', style=f'bold {badge_style}')
-        salary_cell = Text(salary_str, style=GREEN if salary_str != '—' else TEXT_MUTED)
-        row: list[Any] = [
-            str(idx + start_index),
-            title_cell,
-            Text(str(item.get('company') or '—')),
-            level_str,
-            place,
-        ]
-        if has_eligibility:
-            row.append(format_vacancy_eligibility(item, lang) or '—')
-        row.extend([salary_cell, age_str])
-        if fits is not None:
-            fit = fits[idx]
-            missing_str = ', '.join(skill_label(s) for s in fit.missing[:4])
-            if len(fit.missing) > 4:
-                missing_str += f' +{len(fit.missing) - 4}'
-            row.append(Text(fit.label, style=_fit_style(fit)))
-            row.append(missing_str or '—')
-        src_label = source_name(item.get('source'), url=url, country=item.get('location_country'))
-        also_on = item.get('also_on')
-        if isinstance(also_on, list) and also_on:
-            src_label = ' + '.join([src_label, *(str(s) for s in also_on if str(s))])
-        row.append(src_label)
-        if show_urls:
-            row.append(url)
-        tbl.add_row(*row)
-    console.print(tbl)
     if fits is not None and items:
         top_gaps = top_missing_skills(fits, limit=5)
         if top_gaps:
@@ -1180,7 +1183,8 @@ def _parse_open_indices(
     return indices
 
 
-def _run_seen_command(args: argparse.Namespace, console: Console) -> int:
+def _run_seen_command(args: argparse.Namespace, console: Console, lang: str) -> int:
+    cli = tr_cli(lang)
     action = getattr(args, 'seen_action', None) or 'list'
     try:
         if action == 'list':
@@ -1191,19 +1195,19 @@ def _run_seen_command(args: argparse.Namespace, console: Console) -> int:
             if 'bucket' in summary:
                 bname = summary['bucket']
                 count = summary['count']
-                console.print(f'[bold #FAFAFA]Seen bucket "{bname}"[/] ({count})')
+                console.print(f"[bold #FAFAFA]{markup_escape(cli['seen_bucket'].format(bucket=bname))}[/] ({count})")
                 for entry in summary['items']:
                     day = entry.get('seen_at') or ''
                     console.print(f'  {entry["key"]}  [{TEXT_MUTED}]{day}[/]')
                 return 0
             buckets = summary.get('buckets') or {}
             if not buckets:
-                console.print(f'[{TEXT_MUTED}]No seen vacancies recorded yet.[/]')
+                console.print(f"[{TEXT_MUTED}]{cli['seen_none']}[/]")
                 return 0
-            tbl = Table(title=f'Seen vacancies ({summary["total"]} total)', border_style='#27272A', header_style='bold #A1A1AA')
-            tbl.add_column('Bucket')
-            tbl.add_column('Count', justify='right')
-            tbl.add_column('Last seen', style=TEXT_MUTED)
+            tbl = Table(title=cli['seen_title'].format(total=summary['total']), border_style='#27272A', header_style='bold #A1A1AA')
+            tbl.add_column(cli['col_bucket'])
+            tbl.add_column(cli['col_count'], justify='right')
+            tbl.add_column(cli['col_last_seen'], style=TEXT_MUTED)
             for bname, info in buckets.items():
                 tbl.add_row(bname, str(info['count']), str(info.get('last_seen_at') or '—'))
             console.print(tbl)
@@ -1215,7 +1219,7 @@ def _run_seen_command(args: argparse.Namespace, console: Console) -> int:
             if getattr(args, 'as_json', False):
                 print(json.dumps({'action': 'mark', 'bucket': bucket, 'added': added, 'total_in_bucket': total}, indent=2))
                 return 0
-            console.print(f'[bold #16A34A]Marked[/] {added} vacancy URL(s) in "{bucket}" ({total} total).')
+            console.print(markup_escape(cli['seen_marked'].format(count=added, bucket=bucket, total=total)), style='bold #16A34A')
             return 0
 
         if action in {'rm', 'unmark'}:
@@ -1224,7 +1228,7 @@ def _run_seen_command(args: argparse.Namespace, console: Console) -> int:
             if getattr(args, 'as_json', False):
                 print(json.dumps({'action': 'unmark', 'bucket': bucket, 'removed': removed, 'total_in_bucket': remaining}, indent=2))
                 return 0
-            console.print(f'[bold #16A34A]Removed[/] {removed} vacancy URL(s) from "{bucket}" ({remaining} remaining).')
+            console.print(markup_escape(cli['seen_removed'].format(count=removed, bucket=bucket, total=remaining)), style='bold #16A34A')
             return 0
 
         if action == 'clear':
@@ -1234,13 +1238,13 @@ def _run_seen_command(args: argparse.Namespace, console: Console) -> int:
                 print(json.dumps({'action': 'clear', 'cleared': cleared, 'total_cleared': total_cleared}, indent=2))
                 return 0
             if not total_cleared:
-                console.print(f'[{TEXT_MUTED}]Nothing to clear.[/]')
+                console.print(f"[{TEXT_MUTED}]{cli['seen_nothing']}[/]")
             else:
                 parts = ', '.join(f'{k}: {v}' for k, v in cleared.items())
-                console.print(f'[bold #16A34A]Cleared[/] {total_cleared} seen entries ({parts}).')
+                console.print(markup_escape(cli['seen_cleared'].format(count=total_cleared, parts=parts)), style='bold #16A34A')
             return 0
     except ValueError as error:
-        console.print(f'[bold #EF4444]Error:[/] {error}')
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {error}")
         return 2
     return 0
 
@@ -1331,7 +1335,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
             user_norm = {normalize_skill(s) for s in user_skills}
             matched_lbls = [markup_escape(skill_label(s)) for s in raw_skills if normalize_skill(s) in user_norm]
             missing_lbls = [markup_escape(skill_label(s)) for s in fit.missing]
-            lines.append(f"[{TEXT_MUTED}]Fit:[/]       [{_fit_style(fit)}]{markup_escape(fit.label)}[/]")
+            lines.append(f"[{TEXT_MUTED}]Fit:[/]       [{fit_style(fit)}]{markup_escape(fit.label)}[/]")
             if matched_lbls:
                 lines.append(f"[{GREEN}]Matched:[/]   {', '.join(matched_lbls)}")
             if missing_lbls:
@@ -1526,17 +1530,17 @@ async def _run_subcommand(
             console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
             return 0
         tbl = Table(
-            title=f'Tracked IT professions ({country_name(country, "en")} + remote)',
+            title=cli['professions_title'].format(country=country_name(country, lang)),
             border_style='#27272A',
             header_style='bold #A1A1AA',
         )
-        tbl.add_column('Profession')
-        tbl.add_column('Open', justify='right')
+        tbl.add_column(cli['col_profession'])
+        tbl.add_column(cli['col_open'], justify='right')
         tbl.add_column('Δ', justify='right')
-        tbl.add_column('Aliases', style=TEXT_MUTED)
+        tbl.add_column(cli['col_aliases'], style=TEXT_MUTED)
         for r in rows:
             delta, color = fmt_signed(r['change'])
-            tbl.add_row(r['profession'], fmt_count(r['open']), Text(delta, style=color), r['aliases'])
+            tbl.add_row(r['local_name'], fmt_count(r['open']), Text(delta, style=color), r['aliases'])
         console.print(tbl)
         return 0
 
@@ -1556,8 +1560,7 @@ async def _run_subcommand(
         c_lbl = country_short(country, lang)
         console.print(
             f"[bold #FAFAFA]{local_profession(canonical, lang)}[/]  ·  "
-            f"[bold #16A34A]{fmt_count(snap.get('open', 0))}[/] open "
-            f"({c_lbl}: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
+            + _market_counts(snap, c_lbl, cli)
             + (f' · {upd}' if upd else '')
         )
         if int(snap.get('open', 0)) == 0 and country != 'kz':
@@ -1567,21 +1570,18 @@ async def _run_subcommand(
         if src_line:
             console.print(f"[{TEXT_MUTED}]{cli['prof_sources']}: {src_line}[/]")
         if j_row:
-            console.print(f"Juniors: [bold #16A34A]{fmt_count(j_row['junior'])}[/] ({round(float(j_row['share']) * 100)}% of open)")
+            console.print(cli['juniors_line'].format(count=_strong(fmt_count(j_row['junior'])), share=round(float(j_row['share']) * 100)))
         groups = salary.get('groups') or []
         if groups:
             for g in groups:
-                console.print(
-                    f"Salary: [bold #16A34A]{fmt_money(g['median'], g['currency'])}[/] / month "
-                    f"(p25–p75: {fmt_count(g['p25'])}–{fmt_count(g['p75'])}, n={g['count']})"
-                )
+                console.print(_salary_line(g, cli))
         else:
-            console.print(f"[{TEXT_MUTED}]Salary: too few postings state one ({salary.get('with_salary', 0)}).[/]")
+            console.print(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=salary.get('with_salary', 0))}[/]")
         skills = (history.get('skills') or [])[:10]
         if skills:
-            items = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
-            console.print(Panel(pixel_bars(items, max_value=(limit := share_limit([i[1] for i in items]))), title=f'Top skills · {scale_label(limit)}', border_style='#27272A'))
-        console.print(f'Web page: [underline #A1A1AA link={url}]{url}[/]')
+            bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
+            console.print(Panel(pixel_bars(bars, max_value=(limit := share_limit([i[1] for i in bars]))), title=f"{cli['skills_panel']} · {scale_label(limit)}", border_style='#27272A'))
+        console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
         return 0
 
     if args.command == 'market':
@@ -1598,35 +1598,30 @@ async def _run_subcommand(
         c_lbl = country_short(country, lang)
         title = (
             f'{local_profession(profession, lang)} ({c_lbl})' if (profession and country != 'kz')
-            else (local_profession(profession, lang) if profession else f'IT job market {country_in_label(country, "en")}')
+            else (local_profession(profession, lang) if profession else cli['market_title'].format(where=country_in_label(country, lang)))
         )
         header = (
             f"[bold #FAFAFA]{title}[/]  ·  "
-            f"[bold #16A34A]{fmt_count(snap.get('open', 0))}[/] open "
-            f"({c_lbl}: {fmt_count(snap.get('country', 0))}, remote: {fmt_count(snap.get('remote', 0))})"
+            + _market_counts(snap, c_lbl, cli)
         )
         if int(snap.get('open', 0)) == 0 and not (data.get('series') or []) and country != 'kz':
             console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
             return 0
         console.print(Panel(pixel_line_chart(data.get('series') or [], width=56, height=7, lang=lang), title=header, border_style='#3F3F46'))
         if salary and salary.get('groups'):
-            g = salary['groups'][0]
-            console.print(
-                f"Median salary: [bold #16A34A]{fmt_money(g['median'], g['currency'])}[/] / month "
-                f"(p25–p75: {fmt_count(g['p25'])}–{fmt_count(g['p75'])}, n={g['count']})"
-            )
+            console.print(_salary_line(salary['groups'][0], cli))
         skills = (data.get('skills') or [])[:8]
         if skills:
-            items = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
-            console.print(Panel(pixel_bars(items, max_value=(limit := share_limit([i[1] for i in items]))), title=f'Top skills · {scale_label(limit)}', border_style='#27272A'))
+            bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
+            console.print(Panel(pixel_bars(bars, max_value=(limit := share_limit([i[1] for i in bars]))), title=f"{cli['skills_panel']} · {scale_label(limit)}", border_style='#27272A'))
         if not profession and data.get('professions'):
             tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
-            tbl.add_column('Profession')
-            tbl.add_column('Open', justify='right')
-            tbl.add_column('Change', justify='right')
+            tbl.add_column(cli['col_profession'])
+            tbl.add_column(cli['col_open'], justify='right')
+            tbl.add_column(cli['col_change'], justify='right')
             for row in data['professions'][:10]:
                 delta, color = fmt_signed(int(row.get('change', 0)))
-                tbl.add_row(str(row['profession']), fmt_count(row['open']), Text(delta, style=color))
+                tbl.add_row(local_profession(str(row['profession']), lang), fmt_count(row['open']), Text(delta, style=color))
             console.print(tbl)
         return 0
 
@@ -1643,35 +1638,38 @@ async def _run_subcommand(
         c_lbl = country_short(country, lang)
         hh_lbl = source_name('hh', country=country)
         console.print(
-            f"[bold #FAFAFA]IT vacancies for juniors ({c_lbl})[/]  ·  "
-            f"[bold #16A34A]{fmt_count(data.get('junior', 0))}[/] of {fmt_count(data.get('open', 0))} open "
-            f"({c_lbl}: {fmt_count(data.get('in_country', 0))}, remote: {fmt_count(data.get('remote', 0))}, "
-            f"1-3 yrs on {hh_lbl}: {fmt_count(exp.get('one_to_three', 0))})"
+            f"[bold #FAFAFA]{cli['juniors_title'].format(country=c_lbl)}[/]  ·  "
+            + cli['juniors_counts'].format(
+                count=_strong(fmt_count(data.get('junior', 0))),
+                open=fmt_count(data.get('open', 0)),
+                country=c_lbl,
+                local=fmt_count(data.get('in_country', 0)),
+                remote=fmt_count(data.get('remote', 0)),
+                hh=hh_lbl,
+                mid=fmt_count(exp.get('one_to_three', 0)),
+            )
         )
         profs = (data.get('professions') or [])[:10]
         if profs:
-            tbl = Table(title='Where entry is easier', border_style='#27272A', header_style='bold #A1A1AA')
-            tbl.add_column('Profession')
-            tbl.add_column('Junior', justify='right')
-            tbl.add_column('Open', justify='right')
-            tbl.add_column('Share', justify='right')
+            tbl = Table(title=cli['juniors_table'], border_style='#27272A', header_style='bold #A1A1AA')
+            tbl.add_column(cli['col_profession'])
+            tbl.add_column(cli['col_junior'], justify='right')
+            tbl.add_column(cli['col_open'], justify='right')
+            tbl.add_column(cli['col_share'], justify='right')
             for row in profs:
-                tbl.add_row(str(row['profession']), fmt_count(row['junior']), fmt_count(row['open']), f"{round(float(row['share']) * 100)}%")
+                tbl.add_row(local_profession(str(row['profession']), lang), fmt_count(row['junior']), fmt_count(row['open']), f"{round(float(row['share']) * 100)}%")
             console.print(tbl)
         skills = (data.get('skills') or [])[:8]
         if skills:
-            items = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
-            console.print(Panel(pixel_bars(items, max_value=(limit := share_limit([i[1] for i in items]))), title=f'Junior skills · {scale_label(limit)}', border_style='#27272A'))
+            bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
+            console.print(Panel(pixel_bars(bars, max_value=(limit := share_limit([i[1] for i in bars]))), title=f"{cli['juniors_skills_panel']} · {scale_label(limit)}", border_style='#27272A'))
         groups = (data.get('salary') or {}).get('groups') or []
         for g in groups:
-            console.print(
-                f"Salary: [bold #16A34A]{fmt_money(g['median'], g['currency'])}[/] / month "
-                f"(p25–p75: {fmt_count(g['p25'])}–{fmt_count(g['p75'])}, n={g['count']})"
-            )
+            console.print(_salary_line(g, cli))
         companies = (data.get('companies') or [])[:6]
         if companies:
             comp_str = ', '.join(f"{c['company']} ({c['open']})" for c in companies)
-            console.print(f'Top employers: {comp_str}')
+            console.print(markup_escape(f"{cli['juniors_employers']}: {comp_str}"))
         return 0
 
     if args.command == 'open':
@@ -1937,28 +1935,49 @@ async def _run_subcommand(
                 source=args.source,
                 country=country,
             )
+        # The same filters for the plain list and for the one sorted by skills, and again for what comes back.
+        query: dict[str, Any] = {
+            'profession': profession,
+            'place': place,
+            'level': args.level,
+            'city': normalize_city(args.city),
+            'work_format': args.work_format,
+            'eligibility': eligibility,
+            'published_after': pub_after,
+            'q': args.query,
+            'exclude': args.exclude,
+            'has_salary': True if (args.salary_only or args.min_salary) else None,
+            'min_salary': market_min_salary(min_salary_kzt, country),
+            'source': args.source,
+            'country': country,
+            'limit': args.limit,
+        }
+        post_filter = functools.partial(
+            _apply_post_filters_and_sort,
+            user_skills=user_skills,
+            sort_mode=sort_mode,
+            since=args.since,
+            missing_max=args.missing_max,
+            hide_applied=bool(args.hide_applied),
+            applied_map=applied_map,
+            eligibility=eligibility,
+            min_salary=args.min_salary,
+            exclude=args.exclude,
+            country=country,
+            dedupe=dedupe_flag,
+        )
         local_only_source = bool(args.source and str(args.source).strip().lower() not in VACANCY_SOURCES)
 
         used_server_match = False
+        items: list[dict[str, Any]] = []
+        fits: list[VacancyFit] | None = None
+        total = 0
         if local_only_source:
             raw_items = list(local_items)
             total = len(raw_items)
             if exclude_seen:
                 raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
-            items, fits = _apply_post_filters_and_sort(
-                raw_items,
-                user_skills=user_skills,
-                sort_mode=sort_mode,
-                since=args.since,
-                missing_max=args.missing_max,
-                hide_applied=bool(args.hide_applied),
-                applied_map=applied_map,
-                eligibility=eligibility,
-                min_salary=args.min_salary,
-                exclude=args.exclude,
-                country=country,
-                dedupe=dedupe_flag,
-            )
+            items, fits = post_filter(raw_items)
             items = items[: args.limit]
             if fits is not None:
                 fits = fits[: args.limit]
@@ -1998,23 +2017,10 @@ async def _run_subcommand(
             )
             try:
                 match_data = await client.market_vacancies_match_all(
+                    **query,
                     skills=user_skills,
-                    profession=profession,
-                    place=place,
-                    level=args.level,
-                    city=normalize_city(args.city),
-                    work_format=args.work_format,
-                    eligibility=eligibility,
-                    published_after=pub_after,
-                    q=args.query,
-                    exclude=args.exclude,
-                    has_salary=True if (args.salary_only or args.min_salary) else None,
-                    min_salary=market_min_salary(min_salary_kzt, country),
-                    source=args.source,
                     sort=server_sort,
                     missing_max=args.missing_max,
-                    country=country,
-                    limit=args.limit,
                     max_pages=6,
                     item_filter=_keep_cli_item if has_post_filter else None,
                     fresh=False,
@@ -2037,48 +2043,19 @@ async def _run_subcommand(
                         for r in raw_top[:5]
                         if str(r.get('skill') or '').strip()
                     ]
-                total = int(match_data.get('total') if match_data.get('total') is not None else len(items))
+                total = count_or(match_data, 'total', len(items))
             except ApiError as error:
                 if error.status_code not in {404, 405}:
                     raise
 
         if not used_server_match:
-            data = await client.market_vacancies_all(
-                profession=profession,
-                place=place,
-                level=args.level,
-                city=normalize_city(args.city),
-                work_format=args.work_format,
-                eligibility=eligibility,
-                published_after=pub_after,
-                q=args.query,
-                has_salary=True if (args.salary_only or args.min_salary) else None,
-                min_salary=market_min_salary(min_salary_kzt, country),
-                exclude=args.exclude,
-                source=args.source,
-                country=country,
-                limit=args.limit,
-                fresh=False,
-            )
+            data = await client.market_vacancies_all(**query, fresh=False)
             raw_items = list(data.get('items') or [])
             vac_updated = data.get('updated')
             total = int(data.get('total', 0))
             if exclude_seen:
                 raw_items, seen_skipped = filter_unseen(raw_items, bucket=seen_bucket)
-            items, fits = _apply_post_filters_and_sort(
-                raw_items,
-                user_skills=user_skills,
-                sort_mode=sort_mode,
-                since=args.since,
-                missing_max=args.missing_max,
-                hide_applied=bool(args.hide_applied),
-                applied_map=applied_map,
-                eligibility=eligibility,
-                min_salary=args.min_salary,
-                exclude=args.exclude,
-                country=country,
-                dedupe=dedupe_flag,
-            )
+            items, fits = post_filter(raw_items)
         if local_items and not local_only_source:
             existing_urls = {str(it.get('url') or '').strip() for it in items if it.get('url')}
             extra_local = [it for it in local_items if str(it.get('url') or '').strip() not in existing_urls]
@@ -2086,45 +2063,22 @@ async def _run_subcommand(
                 extra_local, extra_seen = filter_unseen(extra_local, bucket=seen_bucket)
                 seen_skipped += extra_seen
             if extra_local:
-                local_filtered, local_fits = _apply_post_filters_and_sort(
-                    extra_local,
-                    user_skills=user_skills,
-                    sort_mode=sort_mode,
-                    since=args.since,
-                    missing_max=args.missing_max,
-                    hide_applied=bool(args.hide_applied),
-                    applied_map=applied_map,
-                    eligibility=eligibility,
-                    min_salary=args.min_salary,
-                    exclude=args.exclude,
-                    country=country,
-                    dedupe=dedupe_flag,
-                )
+                local_filtered, local_fits = post_filter(extra_local)
                 if local_filtered:
                     total += len(local_filtered)
                     merged_items = [*local_filtered, *items]
-                    merged_fits = (
-                        [*local_fits, *fits]
-                        if (local_fits is not None and fits is not None)
-                        else None
-                    )
+                    merged_fits = [*local_fits, *fits] if local_fits is not None and fits is not None else None
+                    order = list(range(len(merged_items)))
                     if sort_mode == 'fit' and merged_fits is not None:
-                        paired = sorted(
-                            zip(merged_items, merged_fits, strict=True),
-                            key=lambda pair: (-pair[1].ratio, pair[1].missing_count, -pair[1].matched),
-                        )
-                        items = [p[0] for p in paired[: args.limit]]
-                        fits = [p[1] for p in paired[: args.limit]]
+                        by_fit = merged_fits
+                        order.sort(key=lambda i: (-by_fit[i].ratio, len(by_fit[i].missing), -by_fit[i].matched))
                     elif sort_mode == 'salary':
-                        paired_s = list(zip(merged_items, merged_fits or [None] * len(merged_items), strict=True))
-                        paired_s.sort(key=lambda pair: salary_sort_key(pair[0]), reverse=True)
-                        items = [p[0] for p in paired_s[: args.limit]]
-                        fits = [p[1] for p in paired_s[: args.limit]] if merged_fits is not None else None
+                        order.sort(key=lambda i: salary_sort_key(merged_items[i]), reverse=True)
                     else:
-                        paired_d = list(zip(merged_items, merged_fits or [None] * len(merged_items), strict=True))
-                        paired_d.sort(key=lambda pair: str(pair[0].get('published_at') or ''), reverse=True)
-                        items = [p[0] for p in paired_d[: args.limit]]
-                        fits = [p[1] for p in paired_d[: args.limit]] if merged_fits is not None else None
+                        order.sort(key=lambda i: str(merged_items[i].get('published_at') or ''), reverse=True)
+                    order = order[: args.limit]
+                    items = [merged_items[i] for i in order]
+                    fits = [merged_fits[i] for i in order] if merged_fits is not None else None
         if getattr(args, 'mark_seen', False) and items:
             store_mark_seen(items, bucket=seen_bucket)
         save_last_vacancies(items)
@@ -2176,8 +2130,8 @@ async def _run_subcommand(
         if args.as_md:
             sys.stdout.write(format_vacancies_markdown(items, fits=fits, applied_map=applied_map, lang=lang))
             return 0
-        if not items and total == 0 and country != 'kz':
-            console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
+        if not items:
+            console.print(f'[{TEXT_MUTED}]{markup_escape(_nothing_found(args, professions, country, lang))}[/]')
             return 0
         _print_vacancies_table(
             console,
@@ -2191,10 +2145,10 @@ async def _run_subcommand(
         return 0
 
     if args.command == 'login':
-        return await run_login(args, console, client)
+        return await run_login(args, console, client, lang)
 
     if args.command == 'logout':
-        return await run_logout(console, client)
+        return await run_logout(console, client, lang)
 
     if args.command == 'whoami':
         return await run_whoami(args, console, client, lang, cfg=cfg, country=country)
@@ -2250,8 +2204,8 @@ async def _run_subcommand(
         cli = tr_cli(lang)
         unknown = [str(name) for name in data.get('unrecognized_skills') or []]
         ranked = sorted((data.get('final_scores') or {}).items(), key=lambda kv: -float(kv[1]))[:8]
-        items = [(local_profession(name, lang), float(score), f'{round(float(score) * 100)}%') for name, score in ranked]
-        console.print(Panel(pixel_bars(items, label_width=24, accent=GREEN, max_value=1.0), title='Profession match', border_style='#27272A'))
+        bars = [(local_profession(name, lang), float(score), f'{round(float(score) * 100)}%') for name, score in ranked]
+        console.print(Panel(pixel_bars(bars, label_width=24, accent=GREEN, max_value=1.0), title=cli['match_panel'], border_style='#27272A'))
         if unknown:
             console.print(f"[{AMBER}]{markup_escape(cli['match_unrecognized'].format(names=', '.join(unknown)))}[/]")
         if unknown and len(unknown) >= len(skills):
@@ -2261,7 +2215,7 @@ async def _run_subcommand(
         gap = ((data.get('roadmaps_by_profession') or {}).get(top_prof) or {}).get('gap') or {}
         missing = [skill_label(s) for grp in gap.values() for s in (grp or [])]
         if missing:
-            console.print(f"[{AMBER}]Top gap for {local_profession(str(top_prof), lang)}:[/] {', '.join(missing[:10])}")
+            console.print(f"[{AMBER}]{cli['match_top_gap'].format(role=local_profession(str(top_prof), lang))}:[/] {', '.join(missing[:10])}")
         return 0
 
     return 0
@@ -2410,7 +2364,7 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         return _run_show_command(args, Console(no_color=no_color), cfg, lang)
 
     if args.command == 'seen':
-        return _run_seen_command(args, Console(no_color=no_color))
+        return _run_seen_command(args, Console(no_color=no_color), lang)
 
     if args.command == 'mcp':
         mcp_action = getattr(args, 'mcp_action', None)

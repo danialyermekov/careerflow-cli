@@ -9,6 +9,8 @@ signed in with `careerflow login`, application tracking tools (`track_applicatio
 compact and never carry vacancy descriptions; every source, hh included, returns the
 same extracted fields (place, work format, level, salary, date, skills and fit).
 """
+# pyright: reportInvalidTypeForm=false
+# The parameters below take their JSON Schema hints from tables, which a type checker cannot follow.
 from __future__ import annotations
 
 import asyncio
@@ -53,7 +55,7 @@ from careerflow_cli.export import (
     parse_since,
     since_to_published_after,
 )
-from careerflow_cli.fit import canonicalize_skills, fit_from_match_item
+from careerflow_cli.fit import canonicalize_skills, count_or, fit_from_match_item
 from careerflow_cli.mcp_extras import (
     tool_get_my_profile,
     tool_saved_searches,
@@ -749,7 +751,7 @@ async def tool_match_skills_to_vacancies(
     missing_2_3 = int(counts.get('almost') or 0)
     ready_count = missing_0 + missing_1
     total_open = int(counts.get('all') or data.get('total') or len(items))
-    matched_count = int(data.get('total') if data.get('total') is not None else len(items))
+    matched_count = count_or(data, 'total', len(items))
 
     marked_seen = 0
     if mark_seen and items:
@@ -979,7 +981,7 @@ def _load_mcp_server_class() -> Any:
     except ImportError:
         pass
     try:
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.fastmcp import FastMCP  # pyright: ignore[reportAttributeAccessIssue]
         return FastMCP
     except ImportError as error:
         raise ImportError(MCP_INSTALL_HINT) from error

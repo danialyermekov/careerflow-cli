@@ -94,10 +94,10 @@ def compute_applications_stats(
 
 def _format_apps_csv(items: list[dict[str, Any]]) -> str:
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=list(_CSV_FIELDS), extrasaction='ignore')
+    writer: csv.DictWriter[str] = csv.DictWriter(buf, fieldnames=list(_CSV_FIELDS), extrasaction='ignore')
     writer.writeheader()
     for item in items:
-        row = {k: str(item.get(k) or '') for k in _CSV_FIELDS}
+        row: dict[str, str] = {k: str(item.get(k) or '') for k in _CSV_FIELDS}
         row['source'] = source_name(item.get('source')) or row['source']
         writer.writerow(row)
     return buf.getvalue()
@@ -202,7 +202,7 @@ async def run_applications_stats(
 
     if stats['sources']:
         tbl = Table(title=cli['apps_stats_by_source'], border_style='#27272A', header_style='bold #A1A1AA')
-        tbl.add_column('Source', style='bold #FAFAFA')
+        tbl.add_column(cli['col_source'], style='bold #FAFAFA')
         tbl.add_column(cli['apps_stats_sent'], justify='right')
         tbl.add_column(cli['apps_interviews_lbl'], justify='right')
         tbl.add_column(cli['apps_offers_lbl'], justify='right')

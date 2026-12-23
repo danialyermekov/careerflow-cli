@@ -168,7 +168,8 @@ def bar_line(value: float, top: float, width: int, accent: str) -> Text:
         halves = max(1, halves)
     out = Text()
     out.append('━' * (halves // 2) + '╸' * (halves % 2), style=accent)
-    out.append('━' * (width - halves // 2 - halves % 2), style=TRACK)
+    # The track is a thinner line, so that the length is readable without colours too.
+    out.append('─' * (width - halves // 2 - halves % 2), style=TRACK)
     return out
 
 

@@ -117,3 +117,33 @@ def test_local_sources_load_filter_and_cli_merge(
     assert rc == 0
     p3 = json.loads(capsys.readouterr().out)
     assert p3['total'] == 1 and p3['items'][0]['company'] == 'RemoteCo'
+
+
+def test_local_vacancies_take_their_place_in_the_order_by_fit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    feed = tmp_path / 'local_vacancies.json'
+    _write_feed(feed, [
+        {'id': 'a', 'source': 'custom_board', 'title': 'Half', 'company': 'A', 'url': 'https://example.local/a',
+         'skills': ['Python', 'Go'], 'published_at': '2026-12-20T10:00:00+00:00'},
+        {'id': 'b', 'source': 'custom_board', 'title': 'Full', 'company': 'B', 'url': 'https://example.local/b',
+         'skills': ['Python', 'SQL'], 'published_at': '2026-12-01T10:00:00+00:00'},
+    ])
+    monkeypatch.setenv('CAREERFLOW_LOCAL_VACANCIES', str(feed))
+    remote = {'title': 'None', 'company': 'C', 'url': 'https://hh.kz/vacancy/9', 'source': 'hh', 'skills': ['Java'],
+              'published_at': '2026-12-21T10:00:00+00:00'}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/vacancies':
+            return httpx.Response(200, json={'total': 1, 'offset': 0, 'items': [remote]})
+        return httpx.Response(404)
+
+    def titles(*extra: str) -> list[str]:
+        client = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
+        assert main(['vacancies', '--skills', 'python,sql', '--json', *extra], client=client) == 0
+        return [item['title'] for item in json.loads(capsys.readouterr().out)['items']]
+
+    assert titles('--sort', 'fit') == ['Full', 'Half', 'None']
+    assert titles('--sort', 'date', '--limit', '2') == ['None', 'Half']

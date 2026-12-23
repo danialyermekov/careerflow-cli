@@ -275,11 +275,11 @@ async def run_cities(
     tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['cities_col_location'], style='bold #FAFAFA')
-    tbl.add_column('Open', justify='right')
-    tbl.add_column('Share', justify='right', style=TEXT_MUTED)
-    tbl.add_column('O / H / R', justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['col_open'], justify='right')
+    tbl.add_column(cli['col_share'], justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['col_formats'], justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['cities_col_salary'])
-    tbl.add_column('Top skills', max_width=28, style=TEXT_MUTED)
+    tbl.add_column(cli['col_skills'], max_width=28, style=TEXT_MUTED)
 
     for idx, r in enumerate(rows, start=1):
         sal_str = _format_medians(r['medians'])

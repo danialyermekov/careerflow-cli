@@ -4,6 +4,12 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `vacancies` and `me` lay the list out for the window: as many columns as fit, or two lines per vacancy below 72 columns. Salary, fit and age are never cut.
+- Every command prints its tables, labels and hints in the chosen language, and `--lang` works after the command too.
+- When a filter finds nothing, the answer names the filters and a city with a similar name.
+- `vacancies --sort fit` with a local feed no longer ends in a traceback.
+- New: Ekibastuz, Temirtau and Konaev, and the other names of cities and professions that careerflow.live knows.
+- The terminal app: readable charts with marked axes, tables that use the width they have, translated labels and footer, and a reason with "r: retry" in each panel when the server is out of reach. It needs Textual 5 or newer.
 - `vacancies`, `search run`, `new`, `digest` and MCP `search_vacancies` / `saved_searches`: `--min-salary` and `--exclude` are applied by the server to the whole market instead of to the first page of results. Hourly rates no longer count towards `--min-salary`, as in the skill-fit commands.
 - `--country ru` with `--min-salary`: the threshold is sent in roubles. It was sent in tenge, so `200k` asked the server for 1,000,000 ₽.
 - Saved searches run the same query as `careerflow vacancies` (including skill fit), and `new`, `digest` and MCP `check_new` read back to the vacancies already seen (up to 200), so a day with more new vacancies than the search's `--limit` loses none.

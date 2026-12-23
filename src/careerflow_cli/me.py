@@ -8,7 +8,6 @@ from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import (
@@ -27,9 +26,7 @@ from careerflow_cli.export import (
     filter_exclude,
     filter_min_salary,
     filter_since,
-    format_vacancy_age,
     format_vacancy_eligibility,
-    format_vacancy_level,
     format_vacancy_place,
     format_vacancy_salary,
     format_work_format,
@@ -41,6 +38,7 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import (
     VacancyFit,
     compute_fit,
+    count_or,
     fit_from_match_item,
     fit_sort_key,
     resolve_user_skills,
@@ -55,6 +53,7 @@ from careerflow_cli.professions import (
 )
 from careerflow_cli.searches import vacancy_id
 from careerflow_cli.vacancies_store import save_last_vacancies
+from careerflow_cli.vacancy_table import fit_style, print_vacancy_rows
 
 DEFAULT_ME_DAYS = 7
 DEFAULT_ME_MISSING_MAX = 1
@@ -218,7 +217,7 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
     if payload['medians']:
         sample_sz = int(payload.get('salary_sample_size') or 0)
         med_str = ', '.join(
-            f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in payload['medians']
+            f"{fmt_money(m['median'], m['currency'])}/{cli['per_month']} (n={m['count']})" for m in payload['medians']
         )
         sample_suffix = f' [sample of {sample_sz}]' if sample_sz > 0 else ''
         lines.append(f"- **{cli['me_salary_label']}:** {med_str}{sample_suffix}")
@@ -365,8 +364,8 @@ async def run_me(
         rec_counts = dict(recent_match.get('counts') or {})
         total_open = int(cur_counts.get('all') or current_match.get('total') or len(cur_items))
         scanned_count = total_open
-        matching_now = int(current_match.get('total') if current_match.get('total') is not None else len(cur_items))
-        new_matching = int(recent_match.get('total') if recent_match.get('total') is not None else len(rec_items))
+        matching_now = count_or(current_match, 'total', len(cur_items))
+        new_matching = count_or(recent_match, 'total', len(rec_items))
         new_total = int(rec_counts.get('all') or new_matching)
         matching_before = max(0, matching_now - new_matching)
 
@@ -549,10 +548,10 @@ async def run_me(
 
     summary.append(f"{cli['me_salary_label']}: ", style=TEXT_MUTED)
     if medians:
-        med_parts = [f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in medians]
+        med_parts = [f"{fmt_money(m['median'], m['currency'])}/{cli['per_month']} (n={m['count']})" for m in medians]
         summary.append(' · '.join(med_parts), style=f'bold {GREEN}')
         if salary_sample_size > 0:
-            summary.append(f'  (sample of {fmt_count(salary_sample_size)})', style=TEXT_MUTED)
+            summary.append(f"  ({cli['sample_of'].format(count=fmt_count(salary_sample_size))})", style=TEXT_MUTED)
         summary.append('\n')
     else:
         summary.append(f"{cli['me_no_salary']}\n", style=TEXT_MUTED)
@@ -574,53 +573,16 @@ async def run_me(
         console.print(f"[{TEXT_MUTED}]{cli['me_no_new'].format(days=days)}[/]")
         return 0
 
-    has_eligibility = any(bool(format_vacancy_eligibility(item, lang)) for item, _ in top_new_pairs)
-    tbl = Table(
+    print_vacancy_rows(
+        console,
+        [item for item, _ in top_new_pairs],
         title=cli['me_top_new_title'].format(count=len(top_new_pairs), days=days),
-        border_style='#27272A',
-        header_style='bold #A1A1AA',
+        lang=lang,
+        fits=[fit for _, fit in top_new_pairs],
+        country=eff_country,
+        now=ref_now,
+        missing_limit=3,
+        style_of_fit=lambda fit: fit_style(fit, missing_max),
     )
-    tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=36)
-    tbl.add_column('Company', max_width=18)
-    tbl.add_column(cli['vac_col_level'], style=TEXT_MUTED)
-    tbl.add_column('Place')
-    if has_eligibility:
-        tbl.add_column(cli['vac_col_eligibility'], style=TEXT_MUTED)
-    tbl.add_column(cli['vac_col_salary'], justify='right')
-    tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
-    tbl.add_column(cli['vac_col_fit'], justify='right')
-    tbl.add_column(cli['vac_col_missing'], max_width=22, style=TEXT_MUTED)
-    tbl.add_column('Source')
-
-    for idx, (item, fit) in enumerate(top_new_pairs, start=1):
-        url = str(item.get('url') or '')
-        title_str = str(item.get('title') or '')
-        title_cell = Text(title_str, style=f'link {url}') if url else Text(title_str)
-        sal_str = format_vacancy_salary(item)
-        sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
-        fit_style = f'bold {GREEN}' if (fit.total > 0 and len(fit.missing) <= missing_max) else (AMBER if fit.matched > 0 else TEXT_MUTED)
-        missing_str = ', '.join(skill_label(s) for s in fit.missing[:3])
-        if len(fit.missing) > 3:
-            missing_str += f' +{len(fit.missing) - 3}'
-        row: list[Any] = [
-            str(idx),
-            title_cell,
-            str(item.get('company') or '—'),
-            format_vacancy_level(item),
-            format_vacancy_place(item, lang=lang),
-        ]
-        if has_eligibility:
-            row.append(format_vacancy_eligibility(item, lang) or '—')
-        row.extend([
-            sal_cell,
-            format_vacancy_age(item.get('published_at'), lang, now=ref_now),
-            Text(fit.label, style=fit_style),
-            missing_str or '—',
-            source_name(item.get('source'), url=item.get('url'), country=eff_country),
-        ])
-        tbl.add_row(*row)
-
-    console.print(tbl)
     console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")
     return 0

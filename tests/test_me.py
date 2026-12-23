@@ -172,7 +172,7 @@ def test_careerflow_me_without_login_uses_config_skills_and_published_after(
     assert 'Твой рынок' in out_ru
     assert 'Power BI (2)' in out_ru
     assert 'Junior Data Analyst' in out_ru
-    assert '600 000 KZT/mo (n=3)' in out_ru
+    assert '600 000 KZT/мес (n=3)' in out_ru
 
     client_md = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
     assert main(['me', '--md'], client=client_md) == 0

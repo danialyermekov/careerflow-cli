@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.events import Click, Key, Resize
@@ -133,6 +133,8 @@ _FOOTER_KEYS = {
     'open_telegram': 'telegram', 'open_account': 'login', 'run_update': 'update', 'toggle_country': 'country',
     'cycle_lang': 'lang', 'show_help': 'help', 'refresh_data': 'refresh', 'quit': 'quit',
 }
+
+SPLASH_SECONDS = 0.85  # how long the logo stays once the numbers are here; any key closes it earlier
 
 
 class SplashScreen(Screen[None]):
@@ -480,12 +482,12 @@ class LoginScreen(ModalScreen[bool]):
             self.dismiss(False)
 
 
-class CareerFlowApp(App[None]):
+class CareerFlowApp(App[tuple[str, str] | None]):
     """Multi-zone CareerFlow terminal dashboard."""
 
     CSS_PATH = 'styles.tcss'
     TITLE = 'CareerFlow Terminal'
-    BINDINGS: ClassVar[list[Binding]] = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding('1', 'switch_tab("pane-market")', 'Market', show=False),
         Binding('2', 'switch_tab("pane-juniors")', 'Juniors', show=False),
         Binding('3', 'switch_tab("pane-vacancies")', 'Vacancies', show=False),
@@ -1124,7 +1126,7 @@ class CareerFlowApp(App[None]):
             'pane-vacancies': '#vac-table',
             'pane-match': '#match-table',
             'pane-applications': '#apps-table',
-        }.get(pane, '#market-prof-table')
+        }.get(pane or '', '#market-prof-table')
         return self.query_one(table_id, DataTable)
 
     # ─── Key handling (Esc leaves Input cleanly!) ─────────────────────
@@ -1180,7 +1182,7 @@ class CareerFlowApp(App[None]):
             'pane-market': '#market-prof-search',
             'pane-vacancies': '#vac-search',
             'pane-match': '#match-input',
-        }.get(pane)
+        }.get(pane or '')
         if target:
             self.query_one(target, Input).focus()
 
@@ -1532,7 +1534,7 @@ class CareerFlowApp(App[None]):
             self._splash.set_status(
                 f'{fmt_count(open_total)} open · {fmt_count(jun_total)} junior · {self._country.upper()} · {tr_ui(self._lang)["splash"]}'
             )
-            self.set_timer(0.85, self._dismiss_splash)
+            self.set_timer(SPLASH_SECONDS, self._dismiss_splash)
 
     def _dismiss_splash(self) -> None:
         if self._splash and self._splash.is_current:

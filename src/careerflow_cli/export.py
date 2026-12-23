@@ -596,17 +596,17 @@ def format_vacancies_markdown(
     cli = tr_cli(lang)
     include_fit = fits is not None
     include_eligibility = any(bool(format_vacancy_eligibility(i, lang)) for i in items)
-    headers = ['#', 'Title', 'Company', 'Place']
+    headers = ['#', cli['col_title'], cli['col_company'], cli['col_place']]
     aligns = ['---:', '---', '---', '---']
     if include_eligibility:
         headers.append(cli['vac_col_eligibility'])
         aligns.append('---')
-    headers.extend(['Salary', 'Age'])
+    headers.extend([cli['vac_col_salary'], cli['vac_col_age']])
     aligns.extend(['---:', '---:'])
     if include_fit:
         headers.extend([cli['vac_col_fit'], cli['vac_col_missing']])
         aligns.extend(['---:', '---'])
-    headers.append('Source')
+    headers.append(cli['col_source'])
     aligns.append('---')
     lines = [
         '| ' + ' | '.join(headers) + ' |',
@@ -999,11 +999,10 @@ def dedupe_vacancies(
     result: list[dict[str, Any]] = []
     merged_count = 0
     for marker in order:
-        if len(marker) == 2 and marker[0] == '__single__':
-            result.append(singles[int(marker[1])])
+        if len(marker) == 2:
+            result.append(singles[marker[1]])
             continue
-        group_key = (str(marker[0]), str(marker[1]), str(marker[2]), str(marker[3]))
-        group = groups[group_key]
+        group = groups[marker]
         if len(group) == 1:
             result.append(group[0])
             continue

@@ -27,7 +27,10 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked --extra dev
       - run: uv run --locked --extra dev ruff check .
-      - run: uv run --locked --extra dev pytest -q
+      - name: Types
+        if: matrix.os == 'ubuntu-latest'
+        run: uv run --locked --extra dev --extra mcp pyright
+      - run: uv run --locked --extra dev pytest -q --cov --cov-report=term:skip-covered
       - name: MCP server with the real SDK
         run: uv run --locked --extra dev --extra mcp pytest -q tests/test_integration_combined.py
   package:

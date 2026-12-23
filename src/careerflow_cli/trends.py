@@ -16,7 +16,7 @@ from careerflow_cli.api import VACANCY_LEVELS, CareerFlowClient
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, pixel_line_chart, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.fit import canonicalize_skill, normalize_skill
-from careerflow_cli.i18n import country_market_label
+from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
@@ -398,6 +398,13 @@ async def tool_rising_skills(
     }
 
 
+def _history_short(data: dict[str, Any], lang: str) -> str:
+    """Why there is nothing to compare yet, in the reader's language (`note` in the data is for agents and `--md`)."""
+    cli = tr_cli(lang)
+    since = fmt_short_day(data.get('compared_from'), lang) or cli['start']
+    return cli['history_short'].format(days=data['comparable_days'], window=data['days'], since=since)
+
+
 async def run_trend(
     args: argparse.Namespace,
     console: Console,
@@ -446,19 +453,24 @@ async def run_trend(
     prof_lbl = local_profession(str(data['profession']), lang)
     market_lbl = country_market_label(eff_country, lang)
     body = Text()
-    body.append('Open now: ', style=TEXT_MUTED)
+    cli = tr_cli(lang)
+    body.append(f"{cli['open_now']}: ", style=TEXT_MUTED)
     body.append(fmt_count(data['open_now']), style=f'bold {GREEN}')
     if data['new_7d'] is not None:
-        body.append(f"  ·  New (7d): +{fmt_count(data['new_7d'])}", style=TEXT_MUTED)
+        body.append(f"  ·  {cli['new_week']}: +{fmt_count(data['new_7d'])}", style=TEXT_MUTED)
     body.append('\n')
     if data['insufficient_history']:
-        body.append(f"Trend: insufficient_history — {data['note']}\n", style=TEXT_MUTED)
+        short = _history_short(data, lang)
+        body.append(f'{short}\n', style=TEXT_MUTED)
     else:
         sign = '+' if (data['change_abs'] or 0) > 0 else ''
         style = GREEN if (data['change_abs'] or 0) >= 0 else RED
-        body.append('Change: ', style=TEXT_MUTED)
+        body.append(f"{cli['col_change']}: ", style=TEXT_MUTED)
         body.append(f"{sign}{data['change_abs']} ({sign}{data['change_pct']}%)", style=f'bold {style}')
-        body.append(f"  since {data['compared_from']} ({data['comparable_days']} comparable / {data['days_counted']} counted days)\n", style=TEXT_MUTED)
+        since = cli['since_line'].format(
+            day=fmt_short_day(data['compared_from'], lang), days=data['comparable_days'], counted=data['days_counted']
+        )
+        body.append(f'  {since}\n', style=TEXT_MUTED)
         if data['note']:
             body.append(f"{data['note']}\n", style=TEXT_MUTED)
     body.rstrip()
@@ -466,7 +478,7 @@ async def run_trend(
 
     real_pts = [pt for pt in data['series'] if not pt.get('reconstructed')]
     if len(real_pts) >= 2:
-        console.print(Panel(pixel_line_chart(real_pts), title='Open vacancies (counted days)', border_style='#27272A'))
+        console.print(Panel(pixel_line_chart(real_pts, width=56, lang=lang), title=cli['trend_chart'], border_style='#27272A'))
     return 0
 
 
@@ -531,7 +543,7 @@ async def run_rising(
     scope = local_profession(str(data['profession']), lang) if data['profession'] else 'All IT'
     market_lbl = country_market_label(eff_country, lang)
     if data['insufficient_history']:
-        console.print(Panel(f"[{TEXT_MUTED}]Insufficient history: {data['note']}[/]", title=f'{scope} · {market_lbl}', border_style='#27272A'))
+        console.print(Panel(f"[{TEXT_MUTED}]{_history_short(data, lang)}[/]", title=f'{scope} · {market_lbl}', border_style='#27272A'))
         return 0
 
     tbl = Table(

@@ -32,6 +32,7 @@ from careerflow_cli.export import (
 )
 from careerflow_cli.fit import (
     canonicalize_skill,
+    count_or,
     fit_from_match_item,
     normalize_skill,
     resolve_user_skills,
@@ -70,12 +71,13 @@ def parse_added_skills(raw_tokens: Sequence[str]) -> list[str]:
 
 
 def _extract_counts(match_data: dict[str, Any]) -> dict[str, int]:
-    raw = match_data.get('counts') if isinstance(match_data.get('counts'), dict) else {}
+    counts = match_data.get('counts')
+    raw: dict[str, Any] = counts if isinstance(counts, dict) else {}
     exact = int(raw.get('exact') or 0)
     one = int(raw.get('one') or 0)
     almost = int(raw.get('almost') or 0)
     total_open = int(raw.get('all') or match_data.get('total') or 0)
-    matched = int(match_data.get('total') if match_data.get('total') is not None else (exact + one))
+    matched = count_or(match_data, 'total', exact + one)
     return {
         'all': total_open,
         'exact': exact,

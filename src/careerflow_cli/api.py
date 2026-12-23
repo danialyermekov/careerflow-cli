@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import json
 import os
 import secrets
@@ -48,7 +49,7 @@ BREAKDOWN_DIMENSIONS = ('level', 'experience', 'work_format', 'eligibility', 'ci
 KZ_CITIES = (
     'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
     'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
-    'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan',
+    'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan', 'ekibastuz', 'temirtau', 'konaev',
 )
 RU_CITIES = (
     'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan',
@@ -59,38 +60,43 @@ RU_CITIES = (
 )
 ALL_KNOWN_CITIES = (*KZ_CITIES, *RU_CITIES)
 _CITY_ALIASES: dict[str, str] = {
-    'astana': 'astana', 'астана': 'astana', 'nur-sultan': 'astana', 'нур-султан': 'astana',
+    'astana': 'astana', 'астана': 'astana', 'nur-sultan': 'astana', 'nursultan': 'astana', 'нур-султан': 'astana',
     'almaty': 'almaty', 'алматы': 'almaty', 'alma-ata': 'almaty', 'алма-ата': 'almaty',
-    'shymkent': 'shymkent', 'шымкент': 'shymkent',
+    'shymkent': 'shymkent', 'шымкент': 'shymkent', 'чимкент': 'shymkent',
     'karaganda': 'karaganda', 'karagandy': 'karaganda', 'караганда': 'karaganda', 'қарағанды': 'karaganda',
     'atyrau': 'atyrau', 'атырау': 'atyrau',
     'aktau': 'aktau', 'актау': 'aktau', 'ақтау': 'aktau',
     'aktobe': 'aktobe', 'актобе': 'aktobe', 'ақтөбе': 'aktobe',
     'kostanay': 'kostanay', 'костанай': 'kostanay', 'қостанай': 'kostanay',
     'pavlodar': 'pavlodar', 'павлодар': 'pavlodar',
-    'oskemen': 'oskemen', 'усть-каменогорск': 'oskemen', 'өскемен': 'oskemen',
+    'oskemen': 'oskemen', 'ust-kamenogorsk': 'oskemen', 'усть-каменогорск': 'oskemen', 'өскемен': 'oskemen',
     'oral': 'oral', 'uralsk': 'oral', 'уральск': 'oral', 'орал': 'oral',
-    'semey': 'semey', 'семей': 'semey',
+    'semey': 'semey', 'семей': 'semey', 'семипалатинск': 'semey',
     'taraz': 'taraz', 'тараз': 'taraz',
-    'petropavl': 'petropavl', 'петропавловск': 'petropavl', 'петропавл': 'petropavl',
+    'petropavl': 'petropavl', 'petropavlovsk': 'petropavl', 'петропавловск': 'petropavl', 'петропавл': 'petropavl',
     'kokshetau': 'kokshetau', 'кокшетау': 'kokshetau', 'көкшетау': 'kokshetau',
     'kyzylorda': 'kyzylorda', 'кызылорда': 'kyzylorda', 'қызылорда': 'kyzylorda',
     'taldykorgan': 'taldykorgan', 'талдыкорган': 'taldykorgan', 'талдықорған': 'taldykorgan',
-    'turkestan': 'turkestan', 'туркестан': 'turkestan', 'түркістан': 'turkestan',
+    'turkestan': 'turkestan', 'turkistan': 'turkestan', 'туркестан': 'turkestan', 'түркістан': 'turkestan',
     'zhezkazgan': 'zhezkazgan', 'жезказган': 'zhezkazgan', 'жезқазған': 'zhezkazgan',
+    'ekibastuz': 'ekibastuz', 'экибастуз': 'ekibastuz', 'екібастұз': 'ekibastuz',
+    'temirtau': 'temirtau', 'темиртау': 'temirtau', 'теміртау': 'temirtau',
+    'konaev': 'konaev', 'конаев': 'konaev', 'қонаев': 'konaev',
     # Russia
     'moscow': 'moscow', 'москва': 'moscow', 'мск': 'moscow', 'мәскеу': 'moscow',
     'saint-petersburg': 'saint-petersburg', 'saint petersburg': 'saint-petersburg', 'st petersburg': 'saint-petersburg',
+    'st. petersburg': 'saint-petersburg', 'петербург': 'saint-petersburg',
     'spb': 'saint-petersburg', 'спб': 'saint-petersburg', 'питер': 'saint-petersburg',
     'санкт-петербург': 'saint-petersburg', 'санкт петербург': 'saint-petersburg',
     'novosibirsk': 'novosibirsk', 'новосибирск': 'novosibirsk', 'нск': 'novosibirsk',
     'yekaterinburg': 'yekaterinburg', 'ekaterinburg': 'yekaterinburg', 'екатеринбург': 'yekaterinburg', 'екб': 'yekaterinburg',
     'kazan': 'kazan', 'казань': 'kazan', 'қазан': 'kazan',
-    'nizhny-novgorod': 'nizhny-novgorod', 'nizhny novgorod': 'nizhny-novgorod', 'нижний новгород': 'nizhny-novgorod', 'нн': 'nizhny-novgorod',
+    'nizhny-novgorod': 'nizhny-novgorod', 'nizhny novgorod': 'nizhny-novgorod', 'nizhniy novgorod': 'nizhny-novgorod',
+    'нижний новгород': 'nizhny-novgorod', 'нн': 'nizhny-novgorod',
     'chelyabinsk': 'chelyabinsk', 'челябинск': 'chelyabinsk',
     'samara': 'samara', 'самара': 'samara',
     'omsk': 'omsk', 'омск': 'omsk', 'омбы': 'omsk',
-    'rostov-on-don': 'rostov-on-don', 'rostov on don': 'rostov-on-don', 'rostov': 'rostov-on-don',
+    'rostov-on-don': 'rostov-on-don', 'rostov on don': 'rostov-on-don', 'rostov': 'rostov-on-don', 'rostov-na-donu': 'rostov-on-don',
     'ростов-на-дону': 'rostov-on-don', 'ростов на дону': 'rostov-on-don', 'ростов': 'rostov-on-don',
     'ufa': 'ufa', 'уфа': 'ufa',
     'krasnoyarsk': 'krasnoyarsk', 'красноярск': 'krasnoyarsk',
@@ -112,6 +118,7 @@ KZ_CITY_SLUGS: frozenset[str] = frozenset({
     'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
     'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
     'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan',
+    'ekibastuz', 'temirtau', 'konaev',
 })
 RU_CITY_SLUGS: frozenset[str] = frozenset({
     'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan',
@@ -139,7 +146,7 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'pavlodar': 'Pavlodar', 'oskemen': 'Oskemen', 'oral': 'Oral', 'semey': 'Semey',
         'taraz': 'Taraz', 'petropavl': 'Petropavl', 'kokshetau': 'Kokshetau',
         'kyzylorda': 'Kyzylorda', 'taldykorgan': 'Taldykorgan', 'turkestan': 'Turkestan',
-        'zhezkazgan': 'Zhezkazgan',
+        'zhezkazgan': 'Zhezkazgan', 'ekibastuz': 'Ekibastuz', 'temirtau': 'Temirtau', 'konaev': 'Konaev',
         'moscow': 'Moscow', 'saint-petersburg': 'Saint Petersburg', 'novosibirsk': 'Novosibirsk',
         'yekaterinburg': 'Yekaterinburg', 'kazan': 'Kazan', 'nizhny-novgorod': 'Nizhny Novgorod',
         'chelyabinsk': 'Chelyabinsk', 'samara': 'Samara', 'omsk': 'Omsk',
@@ -156,7 +163,7 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'pavlodar': 'Павлодар', 'oskemen': 'Усть-Каменогорск', 'oral': 'Уральск', 'semey': 'Семей',
         'taraz': 'Тараз', 'petropavl': 'Петропавловск', 'kokshetau': 'Кокшетау',
         'kyzylorda': 'Кызылорда', 'taldykorgan': 'Талдыкорган', 'turkestan': 'Туркестан',
-        'zhezkazgan': 'Жезказган',
+        'zhezkazgan': 'Жезказган', 'ekibastuz': 'Экибастуз', 'temirtau': 'Темиртау', 'konaev': 'Конаев',
         'moscow': 'Москва', 'saint-petersburg': 'Санкт-Петербург', 'novosibirsk': 'Новосибирск',
         'yekaterinburg': 'Екатеринбург', 'kazan': 'Казань', 'nizhny-novgorod': 'Нижний Новгород',
         'chelyabinsk': 'Челябинск', 'samara': 'Самара', 'omsk': 'Омск',
@@ -173,7 +180,7 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'pavlodar': 'Павлодар', 'oskemen': 'Өскемен', 'oral': 'Орал', 'semey': 'Семей',
         'taraz': 'Тараз', 'petropavl': 'Петропавл', 'kokshetau': 'Көкшетау',
         'kyzylorda': 'Қызылорда', 'taldykorgan': 'Талдықорған', 'turkestan': 'Түркістан',
-        'zhezkazgan': 'Жезқазған',
+        'zhezkazgan': 'Жезқазған', 'ekibastuz': 'Екібастұз', 'temirtau': 'Теміртау', 'konaev': 'Қонаев',
         'moscow': 'Мәскеу', 'saint-petersburg': 'Санкт-Петербург', 'novosibirsk': 'Новосибирск',
         'yekaterinburg': 'Екатеринбург', 'kazan': 'Қазан', 'nizhny-novgorod': 'Төменгі Новгород',
         'chelyabinsk': 'Челябинск', 'samara': 'Самара', 'omsk': 'Омбы',
@@ -291,6 +298,16 @@ def normalize_city(raw: str | None) -> str | None:
         return None
     cleaned = ' '.join(raw.strip().lower().replace('ё', 'е').split())
     return _CITY_ALIASES.get(cleaned, cleaned)
+
+
+def similar_cities(raw: str) -> list[str]:
+    """Known cities spelled like this one, unless it is known itself."""
+    slug = normalize_city(raw) or ''
+    known = set(_CITY_ALIASES.values())
+    if slug in known:
+        return []
+    close = difflib.get_close_matches(slug, [*known, *_CITY_ALIASES], n=3, cutoff=0.6)
+    return list(dict.fromkeys(_CITY_ALIASES.get(name, name) for name in close))
 
 
 def city_label(slug: str | None, lang: str = 'en') -> str:
@@ -1144,8 +1161,7 @@ class CareerFlowClient:
         if isinstance(profession, str):
             profs: list[str | None] = [profession.strip()] if profession.strip() else [None]
         elif profession is not None:
-            cleaned = list(dict.fromkeys(str(p).strip() for p in profession if str(p).strip()))
-            profs = cleaned or [None]
+            profs = [*dict.fromkeys(str(p).strip() for p in profession if str(p).strip())] or [None]
         else:
             profs = [None]
 

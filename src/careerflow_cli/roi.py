@@ -211,6 +211,8 @@ async def run_roi(
     level = getattr(args, 'level', None)
 
     used_server_match = False
+    items: list[dict[str, Any]] = []
+    total_open = 0
     counts: dict[str, Any] | None = None
     server_top_missing: list[dict[str, Any]] | None = None
     try:

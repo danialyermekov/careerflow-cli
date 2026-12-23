@@ -144,6 +144,7 @@ async def test_tui_wide_workflow_vim_keys_help_and_decoupled_vacancies(monkeypat
     monkeypatch.setattr('careerflow_cli.app.save_config', lambda cfg: tmp_path / 'config.toml')
     recorded: list[tuple[str, str, dict[str, str]]] = []
     client = mock_client(recorded)
+    monkeypatch.setattr('careerflow_cli.app.SPLASH_SECONDS', 60)  # only a key closes it here, however slow the machine is
     app = CareerFlowApp(client=client, show_splash=True, config=UserConfig())
     async with app.run_test(size=(150, 45)) as pilot:
         await pilot.pause()
