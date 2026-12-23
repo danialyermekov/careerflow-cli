@@ -100,7 +100,7 @@ SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
     'last': ('--urls', '--csv', '--md', '--json'),
     'show': ('--json',),
     'open': ('--print-url',),
-    'search': ('save', 'list', 'run', 'show', 'rm'),
+    'search': ('save', 'list', 'run', 'show', 'sync', 'rm'),
     'new': ('--urls', '--csv', '--md', '--json', '-o', '--output', '--append', '--watch', '--notify'),
     'match': ('--from-profile', '--save', '--json'),
     'learn': (),

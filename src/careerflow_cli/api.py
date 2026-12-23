@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 DEFAULT_API_URL = 'https://careerflow.live'
 DEFAULT_CACHE_TTL = 300.0
 DEFAULT_TIMEOUT = 35.0
+SLOW_AFTER = 5.0  # seconds; by then a person wonders whether anything is happening
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 SOURCE_NAMES = {
     'hh': 'hh.kz',
@@ -186,6 +187,9 @@ CITY_LABELS: dict[str, dict[str, str]] = {
 }
 MAX_VACANCIES_PAGE = 50
 MAX_VACANCIES_LIMIT = 200
+# What the server accepts in `exclude`; a longer list is refused with 422.
+MAX_EXCLUDE_LEN = 200
+MAX_EXCLUDE_TERMS = 10
 MAX_QUERY_LEN = 100
 MAX_MATCH_MISSING_MAX = 3
 MATCH_BUCKETS = ('all', 'exact', 'one', 'almost', 'matched')
@@ -240,6 +244,22 @@ def _match_item_fit_key(item: dict[str, Any]) -> tuple[int, float, int, int]:
         ratio = m_cnt / total if total > 0 else -1.0
         return (1 if total > 0 else 0, ratio, -miss_cnt, m_cnt)
     return (0, -1.0, 0, 0)
+
+
+def server_exclude(raw: str | None) -> str | None:
+    """The whole exclusion terms the server accepts; the caller filters by the rest itself."""
+    clean = str(raw or '').strip()
+    if len(clean) <= MAX_EXCLUDE_LEN and clean.replace(';', ',').count(',') < MAX_EXCLUDE_TERMS:
+        return clean or None
+    kept: list[str] = []
+    for part in clean.replace(';', ',').split(','):
+        term = part.strip()
+        if not term or term.lower() in {k.lower() for k in kept}:
+            continue
+        if len(kept) == MAX_EXCLUDE_TERMS or len(','.join([*kept, term])) > MAX_EXCLUDE_LEN:
+            break
+        kept.append(term)
+    return ','.join(kept) or None
 
 
 def api_country_param(country: str | None) -> str | None:
@@ -344,6 +364,7 @@ class CareerFlowClient:
         retry_delay: float = 1.5,
         transport: httpx.AsyncBaseTransport | None = None,
         on_busy: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
+        on_slow: Callable[[int, int], None] | None = None,
         use_disk_cache: bool = False,
         disk_cache: DiskCache | None = None,
         disk_cache_ttl: float = DEFAULT_DISK_CACHE_TTL,
@@ -354,6 +375,8 @@ class CareerFlowClient:
         self.retries = max(0, retries)
         self.retry_delay = max(0.0, retry_delay)
         self._on_busy = on_busy
+        # Told (attempt, attempts) when an answer takes SLOW_AFTER seconds and before each repeated attempt.
+        self._on_slow = on_slow
         self._guest_token = secrets.token_hex(32)
         self._token: str | None = token.strip() if token and token.strip() else None
         self._cache: dict[tuple[str, tuple[tuple[str, str], ...]], tuple[float, Any]] = {}
@@ -439,20 +462,42 @@ class CareerFlowClient:
                 base_url=self.base_url,
             ) from error
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    async def _request(self, method: str, path: str, *, repeatable: bool | None = None, **kwargs: Any) -> httpx.Response:
+        """`repeatable`: sending the request twice does no harm. By default every method but POST, which may create
+        something the second time (a tracked application has no other check against duplicates)."""
+        if repeatable is None:
+            repeatable = method != 'POST'
         with self._on_busy() if self._on_busy is not None else contextlib.nullcontext():
-            return await self._request_with_retries(method, path, **kwargs)
+            timer = None
+            if self._on_slow is not None:
+                timer = asyncio.get_running_loop().call_later(SLOW_AFTER, self._on_slow, 1, self.retries + 1)
+            try:
+                return await self._request_with_retries(method, path, repeatable, **kwargs)
+            finally:
+                if timer is not None:
+                    timer.cancel()
 
-    async def _request_with_retries(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    def _unconfirmed(self) -> ApiError:
+        return ApiError(
+            f'No answer from {self.base_url}: the change may have been saved. Check before you repeat the command.',
+            kind='unconfirmed',
+            base_url=self.base_url,
+        )
+
+    async def _request_with_retries(self, method: str, path: str, repeatable: bool, **kwargs: Any) -> httpx.Response:
         import httpx
 
         http_client = self._ensure_client()
         last_error: Exception | None = None
         for attempt in range(self.retries + 1):
+            if attempt and self._on_slow is not None:
+                self._on_slow(attempt + 1, self.retries + 1)
             try:
                 response = await http_client.request(method, path, **kwargs)
             except httpx.TimeoutException as error:
                 last_error = error
+                if not repeatable and not isinstance(error, httpx.ConnectTimeout):
+                    raise self._unconfirmed() from error
                 if attempt < self.retries:
                     await asyncio.sleep(self.retry_delay * (attempt + 1))
                     continue
@@ -464,6 +509,8 @@ class CareerFlowClient:
                 ) from error
             except httpx.HTTPError as error:
                 last_error = error
+                if not repeatable and not isinstance(error, httpx.ConnectError):
+                    raise self._unconfirmed() from error
                 if attempt < self.retries:
                     await asyncio.sleep(self.retry_delay * (attempt + 1))
                     continue
@@ -473,7 +520,10 @@ class CareerFlowClient:
                     base_url=self.base_url,
                 ) from error
 
-            if response.status_code in RETRY_STATUSES and attempt < self.retries:
+            if not repeatable and response.status_code in {502, 504}:
+                raise self._unconfirmed()
+            retry = response.status_code in RETRY_STATUSES and (repeatable or response.status_code == 429)
+            if retry and attempt < self.retries:
                 retry_after = response.headers.get('Retry-After')
                 try:
                     wait = min(float(retry_after), 10.0) if retry_after else self.retry_delay * (attempt + 1)
@@ -676,6 +726,37 @@ class CareerFlowClient:
             fresh=fresh,
         )
 
+    async def market_companies(
+        self,
+        *,
+        profession: str | None = None,
+        place: str | None = None,
+        level: str | None = None,
+        city: str | None = None,
+        work_format: str | None = None,
+        eligibility: str | None = None,
+        source: str | None = None,
+        limit: int = 20,
+        country: str | None = None,
+        fresh: bool = False,
+    ) -> dict[str, Any]:
+        """Companies with the most open postings of the whole market (`limit` up to 50)."""
+        return await self._get(
+            '/market/companies',
+            {
+                'profession': profession,
+                'place': place,
+                'level': level,
+                'city': normalize_city(city),
+                'work_format': work_format,
+                'eligibility': eligibility,
+                'source': source,
+                'limit': limit,
+                'country': api_country_param(country),
+            },
+            fresh=fresh,
+        )
+
     async def market_companies_weekly(
         self,
         *,
@@ -706,6 +787,8 @@ class CareerFlowClient:
         published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
+        min_salary: int | None = None,
+        exclude: str | None = None,
         source: str | None = None,
         country: str | None = None,
         offset: int = 0,
@@ -729,6 +812,8 @@ class CareerFlowClient:
                 'published_after': published_after,
                 'q': clean_q,
                 'has_salary': 'true' if has_salary else None,
+                'min_salary': min_salary,
+                'exclude': server_exclude(exclude),
                 'source': clean_src,
                 'country': api_country_param(country),
                 'offset': offset,
@@ -749,6 +834,8 @@ class CareerFlowClient:
         published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
+        min_salary: int | None = None,
+        exclude: str | None = None,
         source: str | None = None,
         country: str | None = None,
         limit: int = 20,
@@ -774,6 +861,8 @@ class CareerFlowClient:
                 published_after=published_after,
                 q=q,
                 has_salary=has_salary,
+                min_salary=min_salary,
+                exclude=exclude,
                 source=source,
                 country=country,
                 offset=offset,
@@ -821,6 +910,8 @@ class CareerFlowClient:
         published_after: str | None = None,
         q: str | None = None,
         has_salary: bool | None = None,
+        min_salary: int | None = None,
+        exclude: str | None = None,
         source: str | None = None,
         country: str | None = None,
         limit: int = 20,
@@ -846,6 +937,8 @@ class CareerFlowClient:
                 published_after=published_after,
                 q=q,
                 has_salary=has_salary,
+                min_salary=min_salary,
+                exclude=exclude,
                 source=source,
                 country=country,
                 limit=target,
@@ -864,6 +957,8 @@ class CareerFlowClient:
                     published_after=published_after,
                     q=q,
                     has_salary=has_salary,
+                    min_salary=min_salary,
+                    exclude=exclude,
                     source=source,
                     country=country,
                     limit=target,
@@ -947,6 +1042,7 @@ class CareerFlowClient:
         bucket: str | None = None,
         missing_max: int | None = None,
         new_since: str | None = None,
+        unlocked_by: Sequence[str] | None = None,
         country: str | None = None,
         offset: int = 0,
         limit: int = 20,
@@ -978,8 +1074,9 @@ class CareerFlowClient:
             payload['published_after'] = published_after.strip()
         if q and q.strip():
             payload['q'] = q.strip()[:MAX_QUERY_LEN]
-        if exclude and exclude.strip():
-            payload['exclude'] = exclude.strip()[:200]
+        clean_exclude = server_exclude(exclude)
+        if clean_exclude:
+            payload['exclude'] = clean_exclude
         if has_salary:
             payload['has_salary'] = True
         if min_salary is not None and int(min_salary) > 0:
@@ -994,6 +1091,8 @@ class CareerFlowClient:
             payload['missing_max'] = int(missing_max)
         if new_since and new_since.strip():
             payload['new_since'] = new_since.strip()
+        if unlocked_by:
+            payload['unlocked_by'] = list(unlocked_by)
         country_param = api_country_param(country)
         if country_param:
             payload['country'] = country_param
@@ -1007,7 +1106,7 @@ class CareerFlowClient:
             expires_at, cached = self._cache[cache_key]
             if expires_at > now:
                 return cached
-        response = await self._request('POST', '/market/vacancies/match', json=payload)
+        response = await self._request('POST', '/market/vacancies/match', repeatable=True, json=payload)
         data = self._parse_json(response, '/market/vacancies/match')
         self._cache[cache_key] = (now + self.cache_ttl, data)
         return data
@@ -1033,6 +1132,7 @@ class CareerFlowClient:
         bucket: str | None = None,
         missing_max: int | None = None,
         new_since: str | None = None,
+        unlocked_by: Sequence[str] | None = None,
         country: str | None = None,
         limit: int = 20,
         max_pages: int = 6,
@@ -1099,6 +1199,7 @@ class CareerFlowClient:
                         bucket=bucket,
                         missing_max=server_missing_max,
                         new_since=new_since,
+                        unlocked_by=unlocked_by,
                         country=country,
                         offset=offsets[idx],
                         limit=page_size,
@@ -1195,7 +1296,7 @@ class CareerFlowClient:
 
     async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]
-        response = await self._request('POST', '/recommend', json={'skills': clean, 'lang': lang})
+        response = await self._request('POST', '/recommend', repeatable=True, json={'skills': clean, 'lang': lang})
         return self._parse_json(response, '/recommend')
 
     async def filter_courses(
@@ -1208,6 +1309,7 @@ class CareerFlowClient:
         response = await self._request(
             'POST',
             '/courses/filter',
+            repeatable=True,
             json={'skills_gaps': skills_gaps, 'lang': lang, 'filters': filters or {}},
         )
         return self._parse_json(response, '/courses/filter')
@@ -1216,15 +1318,15 @@ class CareerFlowClient:
 
     async def cli_auth_start(self, device_name: str | None = None) -> dict[str, Any]:
         payload = {'device_name': device_name} if device_name else {}
-        response = await self._request('POST', '/cli/auth/start', json=payload)
+        response = await self._request('POST', '/cli/auth/start', repeatable=True, json=payload)
         return self._parse_json(response, '/cli/auth/start')
 
     async def cli_auth_poll(self, device_code: str) -> dict[str, Any]:
-        response = await self._request('POST', '/cli/auth/poll', json={'device_code': device_code})
+        response = await self._request('POST', '/cli/auth/poll', repeatable=True, json={'device_code': device_code})
         return self._parse_json(response, '/cli/auth/poll')
 
     async def cli_auth_logout(self) -> dict[str, Any]:
-        response = await self._request('POST', '/cli/auth/logout')
+        response = await self._request('POST', '/cli/auth/logout', repeatable=True)
         return self._parse_json(response, '/cli/auth/logout')
 
     async def cli_auth_tokens(self) -> dict[str, Any]:
@@ -1241,7 +1343,7 @@ class CareerFlowClient:
         return self._parse_json(response, '/applications')
 
     async def import_application(self, url: str) -> dict[str, Any]:
-        response = await self._request('POST', '/applications/import', json={'url': url})
+        response = await self._request('POST', '/applications/import', repeatable=True, json={'url': url})
         return self._parse_json(response, '/applications/import')
 
     async def add_application(self, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -1261,6 +1363,28 @@ class CareerFlowClient:
         self.clear_private_cache()
         return self._parse_json(response, path)
 
+    # --- Saved searches of the account ---
+
+    async def account_searches(self) -> dict[str, Any]:
+        return await self._get('/account/searches', fresh=True)
+
+    async def create_account_search(
+        self, name: str, filters: dict[str, Any], *, notify_telegram: bool = False
+    ) -> dict[str, Any]:
+        # The account refuses a second search with the same name, so a repeated request cannot add one.
+        response = await self._request(
+            'POST', '/account/searches', repeatable=True,
+            json={'name': name, 'filters': filters, 'notify_telegram': notify_telegram},
+        )
+        return self._parse_json(response, '/account/searches')
+
+    async def delete_account_search(self, search_id: str) -> None:
+        try:
+            await self._request('DELETE', f'/account/searches/{search_id}')
+        except ApiError as error:
+            if error.status_code != 404:
+                raise
+
     # --- Recommendation history & roadmap progress ---
 
     async def recommendation_history(self, *, limit: int = 12, fresh: bool = False) -> dict[str, Any]:
@@ -1277,13 +1401,13 @@ class CareerFlowClient:
 
     async def learning_path(self, profession: str, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
         """The profession's missing skills as one ordered path: hours and vacancies each step opens."""
-        response = await self._request('POST', '/recommendation/learning-path',
+        response = await self._request('POST', '/recommendation/learning-path', repeatable=True,
                                        json={'profession': profession, 'skills': skills, 'lang': lang})
         return self._parse_json(response, '/recommendation/learning-path')
 
     async def progress_impact(self, profession: str, skills: list[str], done_skills: list[str]) -> dict[str, Any]:
         """How many vacancies the user could apply to before and after the marked steps."""
-        response = await self._request('POST', '/recommendation/progress-impact',
+        response = await self._request('POST', '/recommendation/progress-impact', repeatable=True,
                                        json={'profession': profession, 'skills': skills, 'done_skills': done_skills})
         return self._parse_json(response, '/recommendation/progress-impact')
 
@@ -1349,7 +1473,7 @@ class CareerFlowClient:
         return await self._get('/telegram/link', fresh=fresh)
 
     async def telegram_link_start(self) -> dict[str, Any]:
-        response = await self._request('POST', '/telegram/link')
+        response = await self._request('POST', '/telegram/link', repeatable=True)
         return self._parse_json(response, '/telegram/link')
 
     async def telegram_link_delete(self) -> None:

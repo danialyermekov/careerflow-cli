@@ -28,6 +28,7 @@ from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
     normalize_city,
+    server_exclude,
     source_name,
     validate_eligibility_for_country,
 )
@@ -45,6 +46,7 @@ from careerflow_cli.export import (
     format_vacancy_eligibility,
     format_vacancy_place,
     format_vacancy_salary,
+    market_min_salary,
     normalize_vacancy_level,
     parse_exclude_terms,
     parse_min_salary,
@@ -360,7 +362,9 @@ async def tool_search_vacancies(
 
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
     seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
-    has_client_filter = bool(min_salary_kzt is not None or exclude_terms or dedupe)
+    # The server filters by salary and exclusions; only a list longer than it accepts is finished here.
+    sent_exclude = server_exclude(exclude)
+    has_client_filter = bool(dedupe or parse_exclude_terms(sent_exclude) != exclude_terms)
     extra = (
         (min(seen_count, 50) if exclude_seen else 0)
         + (min(len(applied_map), 30) if hide_applied else 0)
@@ -378,6 +382,8 @@ async def tool_search_vacancies(
         published_after=pub_after,
         q=clean_q,
         has_salary=True if (salary_only or min_salary_kzt is not None) else None,
+        min_salary=market_min_salary(min_salary_kzt, resolved_country),
+        exclude=sent_exclude,
         source=resolved_src,
         country=resolved_country,
         limit=fetch_limit,
@@ -723,7 +729,7 @@ async def tool_match_skills_to_vacancies(
         eligibility=resolved_elig,
         published_after=pub_after,
         has_salary=True if min_salary_kzt is not None else None,
-        min_salary=round(min_salary_kzt) if min_salary_kzt is not None else None,
+        min_salary=market_min_salary(min_salary_kzt, resolved_country),
         exclude=clean_exclude,
         country=resolved_country,
         missing_max=missing_max,

@@ -1,10 +1,13 @@
 """Local user configuration stored in ~/.config/careerflow/config.toml (or %APPDATA% on Windows)."""
+import json
 import os
 import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from careerflow_cli.storage import keep_broken, write_text_atomic
 
 LANGS = ('en', 'ru', 'kk')
 COUNTRIES = ('kz', 'ru')
@@ -75,19 +78,18 @@ def load_config(path: Path | None = None) -> UserConfig:
         return UserConfig()
     try:
         data = tomllib.loads(target.read_text(encoding='utf8'))
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, ValueError) as error:
+        keep_broken(target, error)
         return UserConfig()
     return UserConfig.from_dict(data if isinstance(data, dict) else {})
 
 
 def _toml_str(value: str) -> str:
-    escaped = value.replace('\\', '\\\\').replace('"', '\\"')
-    return f'"{escaped}"'
+    return json.dumps(value, ensure_ascii=False)  # JSON escapes are TOML's too
 
 
 def save_config(cfg: UserConfig, path: Path | None = None) -> Path:
     target = path or config_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
     skills_list = ', '.join(_toml_str(s) for s in cfg.skills)
     lines = [
         f'lang = {_toml_str(cfg.lang)}',
@@ -97,5 +99,5 @@ def save_config(cfg: UserConfig, path: Path | None = None) -> Path:
         f'skills = [{skills_list}]',
         '',
     ]
-    target.write_text('\n'.join(lines), encoding='utf8')
+    write_text_atomic(target, '\n'.join(lines))
     return target

@@ -26,6 +26,8 @@ Global flags go **before** the subcommand (`careerflow --lang ru roadmap`):
 | `--country kz\|ru` | Target IT market: Kazakhstan (`kz`, default) or Russia (`ru`; falls back to `config.toml`) |
 | `--lang en\|ru\|kk` | Override UI/output language (falls back to `config.toml`, default `en`) |
 | `--api-url URL` | Override API base URL (default `https://careerflow.live`) |
+| `--no-cache` | Fetch live data instead of the 10-minute disk cache of public market requests |
+| `--timeout SECONDS` | Give up after this long without an answer (`1`-`600`; by default three attempts of 35 seconds, for a server that is waking up) |
 | `--no-splash` | Skip the pixel `CF` splash screen when launching the TUI |
 | `--no-color` | Disable ANSI colors (also respects `NO_COLOR`) |
 
@@ -35,7 +37,7 @@ Environment variables:
 |---|---|
 | `CAREERFLOW_API_URL` | Default API base URL if `--api-url` and `config.toml` are unset |
 | `CAREERFLOW_NO_UPDATE_CHECK=1` | Disable the daily PyPI release check (also auto-disabled when stdout/stderr is not a TTY) |
-| `CAREERFLOW_NO_CACHE=1` | Disable the 5-minute disk cache for public market GET requests |
+| `CAREERFLOW_NO_CACHE=1` | Disable the 10-minute disk cache for public market GET requests |
 | `CAREERFLOW_NO_AUTH=1` | Ignore stored login tokens / OS keyring (useful for isolated scripts or benchmarks) |
 | `NO_COLOR=1` | Disable ANSI colors |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Gemini API key for `careerflow ask` (read from env only, never stored on disk) |
@@ -175,7 +177,7 @@ careerflow seen clear [--bucket ml]              # clear one bucket or all bucke
 
 ## Saved searches & alerts
 
-### `careerflow search save | list | rm`
+### `careerflow search save | list | run | sync | rm`
 
 Save reusable vacancy queries (accepts all `vacancies` filter flags) under a short name.
 
@@ -186,8 +188,11 @@ careerflow search save <name> [-q ...] [--profession ...] [--place ...] [--city 
   [--missing-max N] [--hide-applied] [--limit N]
 careerflow search list [--json]
 careerflow search run <name> [--urls] [--csv|--md|--json] [-o PATH [--append]]
+careerflow search sync [--json]
 careerflow search rm <name>
 ```
+
+`search sync` (after `careerflow login`) keeps one list of saved searches here and in your account on careerflow.live: searches saved on the site appear here, yours appear on the site, where Telegram alerts can be turned on, and one deleted on the site is removed here. `search rm` of a synced search deletes it in the account too. Searches with several professions, `--missing-max` or `--hide-applied` stay local: the account has no such filters.
 
 ### `careerflow new [name]`
 
@@ -288,12 +293,12 @@ careerflow compare da ds de --json
 
 ### `careerflow companies [profession]`
 
-Rank hiring companies by open postings sampled from `/market/vacancies` (up to `--limit`, default `100`, max `200`), showing open count, postings with salary, top 4 skills per company, and sources.
+Rank hiring companies over every open posting of the market, showing open count, postings with salary, top skills per company, and sources.
 
 ```bash
 careerflow companies da --place kz
 careerflow companies da --city almaty --format office
-careerflow companies --level junior --limit 200 --top 15
+careerflow companies --level junior --limit 30
 careerflow companies ml --md
 careerflow companies da --csv
 careerflow companies da --json
@@ -301,13 +306,12 @@ careerflow companies da --json
 
 | Flag | Description |
 |---|---|
-| `--place kz\|remote` | Filter sampled vacancies by place |
-| `--city CITY` | Filter sampled vacancies by Kazakhstan city (EN/RU/KK) |
-| `--format office\|hybrid\|remote` | Filter sampled vacancies by work format |
-| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter sampled vacancies by seniority level |
-| `--source hh\|freehire\|himalayas\|remoteok` | Filter sampled vacancies by source |
-| `--limit N` | Postings to sample (`1`–`200`, default `100`) |
-| `--top N` | Number of top companies to display (`1`–`50`, default `15`) |
+| `--place kz\|remote` | Filter vacancies by place |
+| `--city CITY` | Filter vacancies by Kazakhstan city (EN/RU/KK) |
+| `--format office\|hybrid\|remote` | Filter vacancies by work format |
+| `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter vacancies by seniority level |
+| `--source hh\|freehire\|himalayas\|remoteok` | Filter vacancies by source |
+| `--limit N` | Number of companies (`1`–`50`, default `15`; `--top` is the same) |
 | `--csv` | Output RFC 4180 CSV to stdout |
 | `--md` | Output Markdown table to stdout |
 | `--json` | Output structured JSON |
@@ -319,7 +323,7 @@ Compare cities and remote eligibility buckets (`Worldwide`, `KZ listed` / `Russi
 ```bash
 careerflow cities
 careerflow cities ds ml --level middle --top 15
-careerflow cities --country ru --profession ml --md
+careerflow cities ml --country ru --md
 careerflow cities da --csv
 careerflow cities da --json
 ```

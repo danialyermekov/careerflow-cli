@@ -174,6 +174,7 @@ async def tool_what_if_skills(
         ),
         client.market_vacancies_match_all(
             skills=combined,
+            unlocked_by=added_skills,
             profession=prof_param,
             place=resolved_place,
             level=resolved_level,
@@ -196,6 +197,7 @@ async def tool_what_if_skills(
         'ready': after_counts['ready'] - before_counts['ready'],
         'matched': after_counts['matched'] - before_counts['matched'],
     }
+    # The server lists only what the new skills unlock; the comparison is for one that does not know `unlocked_by` yet.
     before_ids = {vacancy_id(item) for item in (before_data.get('items') or []) if vacancy_id(item)}
     unlocked_raw = [
         item for item in (after_data.get('items') or [])
@@ -354,6 +356,7 @@ async def run_whatif(
         ),
         client.market_vacancies_match_all(
             skills=combined_skills,
+            unlocked_by=added_skills,
             profession=profession,
             place=place,
             level=level,
@@ -377,6 +380,7 @@ async def run_whatif(
         'matched': after_counts['matched'] - before_counts['matched'],
     }
 
+    # The server lists only what the new skills unlock; the comparison is for one that does not know `unlocked_by` yet.
     before_ids = {vacancy_id(item) for item in (before_data.get('items') or []) if vacancy_id(item)}
     unlocked_items = [
         item for item in (after_data.get('items') or [])

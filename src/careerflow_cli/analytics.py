@@ -6,7 +6,6 @@ import csv
 import io
 import json
 import sys
-from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,7 +16,6 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import (
-    MAX_VACANCIES_LIMIT,
     ApiError,
     CareerFlowClient,
     source_name,
@@ -35,17 +33,10 @@ from careerflow_cli.charts import (
 )
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.export import (
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
-    parse_exclude_terms,
-    parse_min_salary,
+    build_applied_map,
     parse_published_at,
-    parse_since,
-    since_to_published_after,
 )
-from careerflow_cli.fit import apply_fit_and_filter, normalize_skill, resolve_user_skills
+from careerflow_cli.fit import resolve_user_skills
 from careerflow_cli.i18n import (
     country_market_label,
     country_short,
@@ -61,6 +52,7 @@ from careerflow_cli.professions import (
     resolve_profession,
     resolve_professions,
 )
+from careerflow_cli.search_run import fetch_saved_search
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
 
@@ -590,6 +582,9 @@ async def run_salaries(
     return 0
 
 
+MAX_COMPANIES = 50
+
+
 async def run_companies(
     args: argparse.Namespace,
     console: Console,
@@ -601,85 +596,41 @@ async def run_companies(
 ) -> int:
     cli = tr_cli(lang)
     eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
-    limit = int(args.limit)
-    if limit < 1 or limit > MAX_VACANCIES_LIMIT:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] "
-            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
-        )
+    limit = int(args.top if args.top is not None else args.limit)
+    if not 1 <= limit <= MAX_COMPANIES:
+        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['companies_limit_range'].format(max_limit=MAX_COMPANIES)}")
         return 2
-    top_n = max(1, min(int(args.top), 50))
     professions = resolve_professions(args.profession)
     profession = profession_value(professions)
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
-
     eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
-    data = await client.market_vacancies_all(
-        profession=profession,
-        place=place,
-        level=args.level,
-        city=getattr(args, 'city', None),
-        work_format=getattr(args, 'work_format', None),
-        eligibility=eligibility,
-        source=args.source,
-        country=eff_country,
-        limit=limit,
-        fresh=False,
-    )
-    items = filter_by_eligibility(list(data.get('items') or []), eligibility)
-    total = int(data.get('total', len(items)))
-
-    buckets: dict[str, dict[str, Any]] = {}
-    for item in items:
-        raw_name = str(item.get('company') or '').strip()
-        if not raw_name:
-            continue
-        key = raw_name.lower()
-        bucket = buckets.get(key)
-        if bucket is None:
-            bucket = {
-                'company': raw_name,
-                'open': 0,
-                'with_salary': 0,
-                'skills': Counter(),
-                'skill_display': {},
-                'sources': set(),
-            }
-            buckets[key] = bucket
-        bucket['open'] += 1
-        if item.get('salary_min') or item.get('salary_max'):
-            bucket['with_salary'] += 1
-        src = str(item.get('source') or '').strip()
-        if src:
-            bucket['sources'].add(source_name(src, url=item.get('url'), country=eff_country))
-        for raw_skill in (item.get('skills') or []):
-            clean = str(raw_skill).strip()
-            if not clean:
-                continue
-            norm = normalize_skill(clean)
-            if not norm:
-                continue
-            bucket['skills'][norm] += 1
-            if norm not in bucket['skill_display']:
-                bucket['skill_display'][norm] = skill_label(clean)
-
-    ranked_raw = sorted(
-        buckets.values(),
-        key=lambda b: (-b['open'], -b['with_salary'], b['company'].lower()),
-    )[:top_n]
-    companies = [
-        {
-            'company': b['company'],
-            'open': b['open'],
-            'with_salary': b['with_salary'],
-            'top_skills': [
-                b['skill_display'][norm]
-                for norm, _ in sorted(b['skills'].items(), key=lambda kv: (-kv[1], b['skill_display'][kv[0]]))[:4]
-            ],
-            'sources': sorted(b['sources']),
-        }
-        for b in ranked_raw
-    ]
+    # The server counts every open posting; for several professions a company's counts are added up.
+    answers = await asyncio.gather(*(
+        client.market_companies(
+            profession=name,
+            place=place,
+            level=args.level,
+            city=getattr(args, 'city', None),
+            work_format=getattr(args, 'work_format', None),
+            eligibility=eligibility,
+            source=args.source,
+            limit=limit if len(professions) < 2 else MAX_COMPANIES,
+            country=eff_country,
+        )
+        for name in (professions or [None])
+    ))
+    total = sum(int(data.get('total') or 0) for data in answers)
+    merged: dict[str, dict[str, Any]] = {}
+    for data in answers:
+        for item in data.get('items') or []:
+            name = str(item.get('company') or '')
+            row = merged.setdefault(name.casefold(), {'company': name, 'open': 0, 'with_salary': 0, 'top_skills': [], 'sources': []})
+            row['open'] += int(item.get('open') or 0)
+            row['with_salary'] += int(item.get('with_salary') or 0)
+            labels = [skill_label(str(skill)) for skill in item.get('top_skills') or []]
+            row['top_skills'] = list(dict.fromkeys([*row['top_skills'], *labels]))[:4]
+            row['sources'] = sorted({*row['sources'], *(source_name(src, country=eff_country) for src in item.get('sources') or [])})
+    companies = sorted(merged.values(), key=lambda c: (-c['open'], -c['with_salary'], c['company'].lower()))[:limit]
 
     if args.as_json:
         print(
@@ -690,7 +641,6 @@ async def run_companies(
                     'place': place or 'all',
                     'level': args.level,
                     'source': args.source,
-                    'sampled': len(items),
                     'total': total,
                     'companies': companies,
                 },
@@ -767,7 +717,8 @@ async def run_companies(
             ', '.join(c['sources']) or '—',
         )
     console.print(tbl)
-    console.print(f"[{TEXT_MUTED}]{cli['companies_sampled'].format(sampled=fmt_count(len(items)), total=fmt_count(total))}[/]")
+    if total:  # a server before this field does not send it
+        console.print(f"[{TEXT_MUTED}]{cli['companies_counted'].format(total=fmt_count(total))}[/]")
     return 0
 
 
@@ -792,58 +743,28 @@ async def run_digest(
     real_series = [pt for pt in (history.get('series') or []) if not pt.get('reconstructed')]
     latest_pt = real_series[-1] if real_series else None
 
+    apps_data: dict[str, Any] | None = None
+    if client.is_authenticated:
+        with contextlib.suppress(ApiError):
+            apps_data = await client.list_applications(fresh=False)
+    applied_map = build_applied_map(list((apps_data or {}).get('items') or []))
+
     all_searches = load_searches()
     default_skills = await resolve_user_skills(None, client, cfg)
     sem = asyncio.Semaphore(4)
 
     async def _evaluate_search(s_name: str, spec: dict[str, Any]) -> dict[str, Any]:
-        spec_country = normalize_country(spec.get('country') or 'kz')
-        pub_after = None
-        if spec.get('since'):
-            with contextlib.suppress(ValueError):
-                pub_after = since_to_published_after(str(spec['since']), now=ref_now)
+        seen = set(load_seen(s_name))
         async with sem:
-            data = await client.market_vacancies_all(
-                profession=spec.get('profession'),
-                place=spec.get('place'),
-                level=spec.get('level'),
-                city=spec.get('city'),
-                work_format=spec.get('work_format'),
-                eligibility=spec.get('eligibility'),
-                published_after=pub_after,
-                q=spec.get('query'),
-                has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
-                source=spec.get('source'),
-                country=spec_country,
-                limit=int(spec.get('limit') or 50),
-                fresh=False,
-            )
             spec_skills = (
                 await resolve_user_skills(spec.get('skills'), client, cfg)
                 if spec.get('skills')
                 else default_skills
             )
-        items = filter_by_eligibility(list(data.get('items') or []), spec.get('eligibility'))
-        if spec.get('since'):
-            with contextlib.suppress(ValueError):
-                items = filter_since(items, parse_since(str(spec['since'])), now=ref_now)
-        if spec.get('min_salary'):
-            with contextlib.suppress(ValueError):
-                items = filter_min_salary(items, parse_min_salary(str(spec['min_salary']), default_country=spec_country))
-        if spec.get('exclude'):
-            items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
-        fits = None
-        if spec_skills:
-            paired = apply_fit_and_filter(
-                items,
-                spec_skills,
-                sort_by_fit=bool(spec.get('fit') or spec.get('sort') == 'fit'),
-                missing_max=spec.get('missing_max'),
+            found = await fetch_saved_search(
+                client, spec, user_skills=spec_skills, seen=seen, applied_map=applied_map, now=ref_now,
             )
-            items = [p[0] for p in paired]
-            fits = [p[1] for p in paired]
-
-        seen = set(load_seen(s_name))
+        items, fits = found.items, found.fits
         fetched_ids: list[str] = []
         new_count = 0
         ready_new = 0
@@ -868,25 +789,23 @@ async def run_digest(
 
     apps_summary: dict[str, Any] | None = None
     stale_apps: list[dict[str, Any]] = []
-    if client.is_authenticated:
-        with contextlib.suppress(ApiError):
-            apps_data = await client.list_applications(fresh=False)
-            apps_summary = dict(apps_data.get('summary') or {})
-            for app in (apps_data.get('items') or []):
-                if str(app.get('status') or '') != 'applied':
-                    continue
-                dt = parse_published_at(app.get('updated_at') or app.get('applied_at') or app.get('created_at'))
-                if dt is None:
-                    continue
-                age_days = max(0, (ref_now.date() - dt.date()).days)
-                if age_days >= stale_days:
-                    stale_apps.append({
-                        'id': str(app.get('id', ''))[:8],
-                        'title': str(app.get('title') or ''),
-                        'company': str(app.get('company') or '—'),
-                        'days': age_days,
-                    })
-            stale_apps.sort(key=lambda a: -a['days'])
+    if apps_data is not None:
+        apps_summary = dict(apps_data.get('summary') or {})
+        for app in (apps_data.get('items') or []):
+            if str(app.get('status') or '') != 'applied':
+                continue
+            dt = parse_published_at(app.get('updated_at') or app.get('applied_at') or app.get('created_at'))
+            if dt is None:
+                continue
+            age_days = max(0, (ref_now.date() - dt.date()).days)
+            if age_days >= stale_days:
+                stale_apps.append({
+                    'id': str(app.get('id', ''))[:8],
+                    'title': str(app.get('title') or ''),
+                    'company': str(app.get('company') or '—'),
+                    'days': age_days,
+                })
+        stale_apps.sort(key=lambda a: -a['days'])
 
     payload = {
         'country': eff_country.upper(),

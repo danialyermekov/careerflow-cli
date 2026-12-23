@@ -116,7 +116,7 @@ async def tool_salary_trend(
     transparency = list(raw.get('transparency') or [])
     latest_tr = transparency[-1] if transparency else {}
     comparable_days = int(raw.get('comparable_days') or 0)
-    insufficient = bool(raw.get('insufficient_history', True)) or comparable_days < clamped_days
+    insufficient = bool(raw.get('insufficient_history', True))
     currencies = []
     for item in raw.get('currencies') or []:
         row = dict(item)
@@ -174,7 +174,7 @@ async def tool_market_breakdown_trend(
         country=resolved_country,
     )
     comparable_days = int(raw.get('comparable_days') or 0)
-    insufficient = bool(raw.get('insufficient_history', True)) or comparable_days < clamped_days
+    insufficient = bool(raw.get('insufficient_history', True))
     segments = []
     for item in raw.get('segments') or []:
         row = dict(item)
@@ -221,7 +221,7 @@ async def tool_hiring_velocity(
         country=resolved_country,
     )
     comparable_days = int(raw.get('comparable_days') or 0)
-    insufficient = bool(raw.get('insufficient_history', True)) or comparable_days < clamped_days
+    insufficient = bool(raw.get('insufficient_history', True))
     summary = dict(raw.get('summary') or {})
     if insufficient and summary:
         summary['change_open'] = None
@@ -260,8 +260,7 @@ async def tool_top_companies_weekly(
         country=resolved_country,
     )
     weeks_counted = int(raw.get('weeks_counted') or 0)
-    required_weeks = max(2, clamped_weeks)
-    insufficient = bool(raw.get('insufficient_history', True)) or weeks_counted < required_weeks
+    insufficient = bool(raw.get('insufficient_history', True))
     companies = []
     for item in raw.get('companies') or []:
         row = dict(item)
@@ -551,7 +550,7 @@ async def run_companies_weekly(
 ) -> int:
     country = normalize_country(getattr(args, 'country', None) or cfg.country)
     weeks = int(getattr(args, 'weeks', 8))
-    limit = int(getattr(args, 'top', 15))
+    limit = int(args.top if getattr(args, 'top', None) is not None else args.limit)
     data = await tool_top_companies_weekly(client, weeks=weeks, limit=limit, country=country)
 
     if getattr(args, 'as_json', False):

@@ -51,6 +51,12 @@ def _normalize_optional_choice(raw: str | None, allowed: tuple[str, ...], field:
     raise ValueError(f'Invalid {field} "{raw}". Allowed: {", ".join(allowed)}.')
 
 
+def enough_history(comparable_days: int, days: int) -> bool:
+    """The server's rule (backend application/market_history.py): one missed collection in ten days, and at least one,
+    does not hide a trend; the change is always measured from `compared_from`."""
+    return comparable_days >= days - max(1, int(days * 0.1))
+
+
 def _count_comparable_days(
     days: list[str],
     reconstructed: list[bool],
@@ -153,7 +159,7 @@ async def tool_profession_trend(
         open_base = non_rec[0] if non_rec else None
 
     insufficient = (
-        comparable_days < clamped_days
+        not enough_history(comparable_days, clamped_days)
         or open_now < TREND_MIN_SAMPLE
         or open_base is None
         or open_base < TREND_MIN_SAMPLE
@@ -164,7 +170,7 @@ async def tool_profession_trend(
     note: str | None = None
     if insufficient:
         reasons: list[str] = []
-        if comparable_days < clamped_days:
+        if not enough_history(comparable_days, clamped_days):
             reasons.append(
                 f'only {comparable_days} of {clamped_days} required comparable days since {compared_from or "start"}'
             )
@@ -242,7 +248,7 @@ async def tool_skill_trend(
     compared_from = str(sh.get('compared_from') or '') or None
     days_counted, comparable_days = _count_comparable_days(dates, reconstructed, compared_from)
     open_now = totals[-1] if totals else 0
-    insufficient = comparable_days < clamped_days or open_now < TREND_MIN_SAMPLE
+    insufficient = not enough_history(comparable_days, clamped_days) or open_now < TREND_MIN_SAMPLE
 
     returned_rows = list(sh.get('skills') or [])
     returned_norms = {normalize_skill(str(r.get('skill') or '')) for r in returned_rows}
@@ -330,7 +336,7 @@ async def tool_rising_skills(
     compared_from = str(sh.get('compared_from') or '') or None
     days_counted, comparable_days = _count_comparable_days(dates, reconstructed, compared_from)
     open_now = totals[-1] if totals else 0
-    insufficient = comparable_days < clamped_days or open_now < TREND_MIN_SAMPLE
+    insufficient = not enough_history(comparable_days, clamped_days) or open_now < TREND_MIN_SAMPLE
 
     rising: list[dict[str, Any]] = []
     falling: list[dict[str, Any]] = []

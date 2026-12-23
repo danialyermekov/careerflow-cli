@@ -238,6 +238,7 @@ TEXT: dict[str, dict[str, object]] = {
             'update_skipped_version': 'Skipped {latest}. You will be notified again on the next release.',
             # network / API errors
             'err_unreachable': 'Cannot reach {url}. Check your internet connection or try again shortly.',
+            'server_slow': '{host} may be waking up, attempt {attempt} of {attempts}...',
             'err_cold_start_timeout': 'Timed out waiting for {url}. The server may be waking up from a cold start; wait 20-30 seconds and try again.',
             'err_cold_start_http': '{url} is waking up or temporarily unavailable (HTTP {status}). Wait 20-30 seconds and try again.',
             'err_invalid_response': 'Unexpected response from {url}. The server may be restarting; try again in a moment.',
@@ -397,7 +398,21 @@ TEXT: dict[str, dict[str, object]] = {
             'companies_col_salary': 'With salary',
             'companies_col_skills': 'Top skills',
             'companies_col_sources': 'Sources',
-            'companies_sampled': 'Sampled {sampled} of {total} open postings.',
+            'companies_counted': 'Counted over {total} open postings.',
+            'companies_limit_range': '--limit must be between 1 and {max_limit}.',
+            'match_unrecognized': 'Not recognised, left out of the match: {names}.',
+            'match_none_recognized': 'None of these skills was recognised, so the ranking only shows how many vacancies each profession has. Write them as vacancies do: Python, SQL, Figma.',
+            'err_unconfirmed': 'No answer from {url}: the change may have been saved. Check before you repeat the command.',
+            'sync_needs_login': 'Sign in first: careerflow login.',
+            'sync_pulled': 'From the account:',
+            'sync_pushed': 'To the account:',
+            'sync_linked': 'Already on both sides:',
+            'sync_removed': 'Deleted on the site, removed here:',
+            'sync_skipped': 'Skipped',
+            'sync_nothing': 'Saved searches are the same here and in the account.',
+            'sync_unsupported': 'the account has no filter for several professions, --missing-max or --hide-applied',
+            'sync_name_taken': 'the account has another search with this name; rename one of them',
+            'search_rm_linked': 'It is still in your account: delete it on the site, or search sync brings it back.',
             # digest
             'digest_title': 'CareerFlow daily digest',
             'digest_market_head': 'Market today',
@@ -656,6 +671,7 @@ TEXT: dict[str, dict[str, object]] = {
             'update_skipped_version': 'Версия {latest} пропущена. Напомню при следующем релизе.',
             # network / API errors
             'err_unreachable': 'Нет доступа к {url}. Проверь интернет-соединение или попробуй чуть позже.',
+            'server_slow': '{host}: сервер, похоже, просыпается, попытка {attempt} из {attempts}...',
             'err_cold_start_timeout': 'Превышено время ожидания ответа от {url}. Сервер может просыпаться после холодного старта; подожди 20-30 секунд и повтори.',
             'err_cold_start_http': 'Сервер {url} запускается или временно недоступен (HTTP {status}). Подожди 20-30 секунд и повтори.',
             'err_invalid_response': 'Неожиданный ответ от {url}. Сервер может перезапускаться; попробуй снова через несколько секунд.',
@@ -815,7 +831,21 @@ TEXT: dict[str, dict[str, object]] = {
             'companies_col_salary': 'С з/п',
             'companies_col_skills': 'Частые навыки',
             'companies_col_sources': 'Источники',
-            'companies_sampled': 'Проанализировано {sampled} из {total} открытых вакансий.',
+            'companies_counted': 'По всем открытым вакансиям: {total}.',
+            'companies_limit_range': '--limit должен быть от 1 до {max_limit}.',
+            'match_unrecognized': 'Не распознаны, в подборе не участвуют: {names}.',
+            'match_none_recognized': 'Ни один навык не распознан, поэтому рейтинг показывает только число вакансий. Напиши их так, как в вакансиях: Python, SQL, Figma.',
+            'err_unconfirmed': '{url} не ответил: изменение могло сохраниться. Проверь, прежде чем повторять команду.',
+            'sync_needs_login': 'Сначала войди: careerflow login.',
+            'sync_pulled': 'Из аккаунта:',
+            'sync_pushed': 'В аккаунт:',
+            'sync_linked': 'Уже есть с обеих сторон:',
+            'sync_removed': 'Удалены на сайте, убраны и здесь:',
+            'sync_skipped': 'Пропущен',
+            'sync_nothing': 'Поиски здесь и в аккаунте совпадают.',
+            'sync_unsupported': 'в аккаунте нет фильтров для нескольких профессий, --missing-max и --hide-applied',
+            'sync_name_taken': 'в аккаунте есть другой поиск с таким именем, переименуй один из них',
+            'search_rm_linked': 'В аккаунте он остался: удали его на сайте, иначе search sync вернёт его сюда.',
             # digest
             'digest_title': 'Ежедневная сводка CareerFlow',
             'digest_market_head': 'Рынок сегодня',
@@ -1074,6 +1104,7 @@ TEXT: dict[str, dict[str, object]] = {
             'update_skipped_version': '{latest} өткізілді. Келесі релиз шыққанда еске саламын.',
             # network / API errors
             'err_unreachable': '{url} серверіне қосылу мүмкін болмады. Интернет байланысын тексеріңіз немесе сәлден соң қайталаңыз.',
+            'server_slow': '{host}: сервер оянып жатқан сияқты, {attempts} әрекеттің {attempt}-ісі...',
             'err_cold_start_timeout': '{url} жауабын күту уақыты асып кетті. Сервер суық іске қосылудан оянып жатуы мүмкін; 20-30 секундтан кейін қайталаңыз.',
             'err_cold_start_http': '{url} сервері іске қосылып жатыр немесе уақытша қолжетімсіз (HTTP {status}). 20-30 секунд күтіп қайталаңыз.',
             'err_invalid_response': '{url} серверінен күтпеген жауап келді. Сервер қайта жүктеліп жатуы мүмкін; сәлден соң қайталаңыз.',
@@ -1233,7 +1264,21 @@ TEXT: dict[str, dict[str, object]] = {
             'companies_col_salary': 'Жалақымен',
             'companies_col_skills': 'Негізгі дағдылар',
             'companies_col_sources': 'Дереккөздер',
-            'companies_sampled': '{total} ашық бос орынның {sampled}-і талданды.',
+            'companies_counted': 'Барлық ашық бос орындар бойынша: {total}.',
+            'companies_limit_range': '--limit 1 мен {max_limit} аралығында болуы керек.',
+            'match_unrecognized': 'Танылмады, іріктеуге кірмейді: {names}.',
+            'match_none_recognized': 'Дағдылардың ешқайсысы танылмады, сондықтан рейтинг тек бос орындар санын көрсетеді. Оларды бос орындардағыдай жазыңыз: Python, SQL, Figma.',
+            'err_unconfirmed': '{url} жауап бермеді: өзгеріс сақталған болуы мүмкін. Команданы қайталамас бұрын тексеріңіз.',
+            'sync_needs_login': 'Алдымен кіріңіз: careerflow login.',
+            'sync_pulled': 'Аккаунттан:',
+            'sync_pushed': 'Аккаунтқа:',
+            'sync_linked': 'Екі жақта да бар:',
+            'sync_removed': 'Сайтта жойылған, мұнда да алынды:',
+            'sync_skipped': 'Өткізілді',
+            'sync_nothing': 'Мұндағы және аккаунттағы іздеулер бірдей.',
+            'sync_unsupported': 'аккаунтта бірнеше мамандық, --missing-max және --hide-applied сүзгілері жоқ',
+            'sync_name_taken': 'аккаунтта осы атпен басқа іздеу бар, біреуінің атын өзгертіңіз',
+            'search_rm_linked': 'Ол аккаунтта қалды: сайтта жойыңыз, әйтпесе search sync оны қайтарады.',
             # digest
             'digest_title': 'CareerFlow күнделікті шолуы',
             'digest_market_head': 'Нарық бүгін',
@@ -1287,6 +1332,8 @@ def format_api_error(error: Exception, lang: str = 'en', *, default_url: str = '
     status = getattr(error, 'status_code', None)
     if kind == 'unreachable':
         return cli['err_unreachable'].format(url=url)
+    if kind == 'unconfirmed':
+        return cli['err_unconfirmed'].format(url=url)
     if kind == 'cold_start_timeout':
         return cli['err_cold_start_timeout'].format(url=url)
     if kind == 'cold_start_http':

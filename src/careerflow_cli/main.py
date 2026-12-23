@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import sys
@@ -86,6 +87,7 @@ from careerflow_cli.export import (
     format_vacancy_salary,
     format_work_format,
     infer_export_format,
+    market_min_salary,
     parse_exclude_terms,
     parse_min_salary,
     parse_since,
@@ -247,6 +249,13 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
 
 
+def _timeout_arg(value: str) -> float:
+    seconds = float(value)
+    if not 1 <= seconds <= 600:
+        raise argparse.ArgumentTypeError('must be 1 to 600 seconds')
+    return seconds
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog='careerflow',
@@ -257,6 +266,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--lang', choices=LANGS, default=None, help='UI/recommendation language (en, ru, kk)')
     parser.add_argument('--country', type=_country_arg, default=None, metavar='kz|ru', help='target market: kz | ru (default: kz)')
     parser.add_argument('--no-cache', action='store_true', help='bypass local disk cache for public market endpoints')
+    parser.add_argument('--timeout', type=_timeout_arg, default=None, metavar='SECONDS',
+                        help='give up after this long without an answer (default: 3 attempts of 35 seconds)')
     parser.add_argument('--no-splash', action='store_true', help='skip the full-screen pixel CF logo splash')
     parser.add_argument('--no-color', action='store_true', help='disable ANSI colors (also honours NO_COLOR)')
     sub = parser.add_subparsers(dest='command')
@@ -393,8 +404,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
     p_comp.add_argument('--level', choices=VACANCY_LEVELS, default=None)
     p_comp.add_argument('--source', choices=VACANCY_SOURCES, default=None, help='filter by source: hh | freehire | himalayas | remoteok')
-    p_comp.add_argument('--limit', type=int, default=100, help=f'number of postings to sample (1-{MAX_VACANCIES_LIMIT})')
-    p_comp.add_argument('--top', type=int, default=15, help='number of top companies to display (1-50)')
+    p_comp.add_argument('--limit', type=int, default=15, help='number of companies (1-50, default 15)')
+    p_comp.add_argument('--top', type=int, default=None, help='same as --limit')
     p_comp.add_argument('--weekly', action='store_true', help='show weekly top-companies history with week-over-week change')
     p_comp.add_argument('--weeks', type=int, default=8, help='number of weeks for --weekly (1-52, default 8)')
     p_comp.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
@@ -524,6 +535,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_search_run.add_argument('--json', action='store_true', dest='as_json')
     p_search_run.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
     p_search_run.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
+    p_search_sync = search_sub.add_parser('sync', help='one list of saved searches here and in your account on careerflow.live')
+    p_search_sync.add_argument('--json', action='store_true', dest='as_json')
     p_search_rm = search_sub.add_parser('rm', help='remove a saved search and its seen history')
     p_search_rm.add_argument('name', help='saved search name to remove')
 
@@ -838,43 +851,15 @@ async def _fetch_for_search_spec(
     *,
     fresh: bool = True,
     applied_map: dict[str, str] | None = None,
+    seen: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], int, list[VacancyFit] | None]:
-    spec_country = normalize_country(spec.get('country') or 'kz')
-    pub_after = since_to_published_after(str(spec['since'])) if spec.get('since') else None
-    data = await client.market_vacancies_all(
-        profession=spec.get('profession'),
-        place=spec.get('place'),
-        level=spec.get('level'),
-        city=spec.get('city'),
-        work_format=spec.get('work_format'),
-        eligibility=spec.get('eligibility'),
-        published_after=pub_after,
-        q=spec.get('query'),
-        has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
-        source=spec.get('source'),
-        country=spec_country,
-        limit=int(spec.get('limit') or 50),
-        fresh=fresh,
-    )
-    raw_items = list(data.get('items') or [])
-    total_count = int(data.get('total', 0))
+    from careerflow_cli.search_run import fetch_saved_search
+
     user_skills = await resolve_user_skills(spec.get('skills'), client, cfg)
-    sort_mode = str(spec.get('sort') or ('fit' if spec.get('fit') else 'date'))
-    items, fits = _apply_post_filters_and_sort(
-        raw_items,
-        user_skills=user_skills,
-        sort_mode=sort_mode,
-        since=spec.get('since'),
-        missing_max=spec.get('missing_max'),
-        hide_applied=bool(spec.get('hide_applied')),
-        applied_map=applied_map or {},
-        eligibility=spec.get('eligibility'),
-        min_salary=spec.get('min_salary'),
-        exclude=spec.get('exclude'),
-        country=spec_country,
-        dedupe=bool(spec.get('dedupe')),
+    found = await fetch_saved_search(
+        client, spec, user_skills=user_skills, seen=seen, applied_map=applied_map, fresh=fresh,
     )
-    return items, total_count, fits
+    return found.items, found.total, found.fits
 
 
 def _print_export_summary(
@@ -936,10 +921,10 @@ async def run_new_searches(
         all_new: list[dict[str, Any]] = []
         all_fits_parts: list[list[VacancyFit] | None] = []
         for s_name, spec in targets:
-            items, total, fits = await _fetch_for_search_spec(
-                client, cfg, spec, fresh=True, applied_map=applied_map,
-            )
             seen = set(load_seen(s_name))
+            items, total, fits = await _fetch_for_search_spec(
+                client, cfg, spec, fresh=True, applied_map=applied_map, seen=seen,
+            )
             new_items: list[dict[str, Any]] = []
             new_fits: list[VacancyFit] | None = [] if fits is not None else None
             fetched_ids: list[str] = []
@@ -1843,11 +1828,20 @@ async def _run_subcommand(
                 applied_map=applied_map,
             )
             return 0
+        if action == 'sync':
+            from careerflow_cli.search_sync import run_search_sync
+
+            return await run_search_sync(args, console, client, lang)
         if action == 'rm':
+            account_id = load_searches().get(args.name, {}).get('account_id')
+            if account_id and client.is_authenticated:
+                await client.delete_account_search(str(account_id))
             if not remove_search(args.name):
                 console.print(f"[bold #EF4444]{cli['error']}:[/] " + cli['search_not_found'].format(name=args.name))
                 return 2
             console.print(f"[bold #16A34A]{cli['search_removed']}[/] [bold #FAFAFA]{args.name}[/].")
+            if account_id and not client.is_authenticated:
+                console.print(f"[{TEXT_MUTED}]{cli['search_rm_linked']}[/]")
             return 0
         all_searches = load_searches()
         if getattr(args, 'as_json', False):
@@ -2013,7 +2007,7 @@ async def _run_subcommand(
                     q=args.query,
                     exclude=args.exclude,
                     has_salary=True if (args.salary_only or args.min_salary) else None,
-                    min_salary=min_salary_kzt,
+                    min_salary=market_min_salary(min_salary_kzt, country),
                     source=args.source,
                     sort=server_sort,
                     missing_max=args.missing_max,
@@ -2057,6 +2051,8 @@ async def _run_subcommand(
                 published_after=pub_after,
                 q=args.query,
                 has_salary=True if (args.salary_only or args.min_salary) else None,
+                min_salary=market_min_salary(min_salary_kzt, country),
+                exclude=args.exclude,
                 source=args.source,
                 country=country,
                 limit=args.limit,
@@ -2249,9 +2245,16 @@ async def _run_subcommand(
         if args.as_json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return 0
+        cli = tr_cli(lang)
+        unknown = [str(name) for name in data.get('unrecognized_skills') or []]
         ranked = sorted((data.get('final_scores') or {}).items(), key=lambda kv: -float(kv[1]))[:8]
         items = [(local_profession(name, lang), float(score), f'{round(float(score) * 100)}%') for name, score in ranked]
         console.print(Panel(pixel_bars(items, label_width=24, accent=GREEN, max_value=1.0), title='Profession match', border_style='#27272A'))
+        if unknown:
+            console.print(f"[{AMBER}]{markup_escape(cli['match_unrecognized'].format(names=', '.join(unknown)))}[/]")
+        if unknown and len(unknown) >= len(skills):
+            console.print(cli['match_none_recognized'])
+            return 0
         top_prof = data.get('top_profession')
         gap = ((data.get('roadmaps_by_profession') or {}).get(top_prof) or {}).get('gap') or {}
         missing = [skill_label(s) for grp in gap.values() for s in (grp or [])]
@@ -2273,6 +2276,7 @@ class _SpinnerTracker:
         self._message = message
         self._active = 0
         self._status: Any = None
+        self._told = 0
 
     @contextlib.contextmanager
     def busy(self) -> Iterator[None]:
@@ -2287,6 +2291,18 @@ class _SpinnerTracker:
             if self._active == 0 and self._status is not None:
                 self._status.stop()
                 self._status = None
+
+
+    def slow(self, text: str, attempt: int, attempts: int) -> None:
+        """Say once per attempt that the server is slow: in the spinner, or as a line where there is none."""
+        if attempt <= self._told:  # several requests run at once
+            return
+        self._told = attempt
+        message = text.format(attempt=attempt, attempts=attempts)
+        if self._status is not None:
+            self._status.update(message)
+        else:
+            self._console.print(message, highlight=False)
 
 
 def _should_use_spinner(args: argparse.Namespace) -> bool:
@@ -2312,6 +2328,8 @@ def _build_relaunch_argv(args: argparse.Namespace) -> list[str]:
         relaunch.extend(['--lang', args.lang])
     if getattr(args, 'country', None):
         relaunch.extend(['--country', str(args.country)])
+    if getattr(args, 'timeout', None):
+        relaunch.extend(['--timeout', str(args.timeout)])
     if args.no_splash:
         relaunch.append('--no-splash')
     if args.no_color:
@@ -2447,14 +2465,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         if (client is None and args.command not in _PUBLIC_ONLY_COMMANDS)
         else None
     )
-    spinner_hook = None
-    if client is None and _should_use_spinner(args):
-        target_host = urlparse(api_url or DEFAULT_API_URL).netloc or (api_url or DEFAULT_API_URL)
-        spinner_console = Console(stderr=True, no_color=no_color)
-        spinner_hook = _SpinnerTracker(
-            spinner_console,
-            cli['spinner_waiting'].format(host=target_host),
-        ).busy
+    target_host = urlparse(api_url or DEFAULT_API_URL).netloc or (api_url or DEFAULT_API_URL)
+    waiting = _SpinnerTracker(Console(stderr=True, no_color=no_color), cli['spinner_waiting'].format(host=target_host))
 
     async def runner() -> int:
         update_task: asyncio.Task[str | None] | None = (
@@ -2467,7 +2479,9 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
                 async with CareerFlowClient(
                     base_url=api_url,
                     token=token,
-                    on_busy=spinner_hook,
+                    on_busy=waiting.busy if _should_use_spinner(args) else None,
+                    on_slow=functools.partial(waiting.slow, cli['server_slow'].replace('{host}', target_host)),
+                    **({'timeout': args.timeout, 'retries': 0} if getattr(args, 'timeout', None) else {}),
                     use_disk_cache=not bool(getattr(args, 'no_cache', False)),
                 ) as managed:
                     rc = await _run_subcommand(args, console, managed, cfg, lang, country=country)
@@ -2484,7 +2498,13 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         return rc
 
     try:
-        return asyncio.run(runner())
+        rc = asyncio.run(runner())
+        sys.stdout.flush()  # a closed pipe shows up here, not at exit
+        return rc
+    except BrokenPipeError:  # `careerflow vacancies --json | head -1`: the reader has enough
+        with contextlib.suppress(OSError, ValueError):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
     except KeyboardInterrupt:
         console.print(f"[{TEXT_MUTED}]{cli['err_cancelled']}[/]")
         return 130

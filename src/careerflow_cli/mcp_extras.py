@@ -311,16 +311,9 @@ async def tool_saved_searches(
 
     When `mark_seen=True`, marks ONLY the returned/shown vacancies and reports `remaining_new`.
     """
-    from careerflow_cli.export import (
-        filter_by_eligibility,
-        filter_exclude,
-        filter_min_salary,
-        filter_since,
-        parse_exclude_terms,
-        parse_min_salary,
-        parse_since,
-        since_to_published_after,
-    )
+    from careerflow_cli.export import build_applied_map
+    from careerflow_cli.fit import resolve_user_skills
+    from careerflow_cli.search_run import fetch_saved_search
 
     act = (action or 'list').strip().lower()
     if act not in {'list', 'check_new'}:
@@ -349,40 +342,20 @@ async def tool_saved_searches(
 
     clamped_limit = max(1, min(int(limit), 25))
     sem = asyncio.Semaphore(4)
+    applied_map: dict[str, str] = {}
+    if client.is_authenticated and any(spec.get('hide_applied') for _, spec in targets):
+        with contextlib.suppress(ApiError):
+            applied_map = build_applied_map(list((await client.list_applications()).get('items') or []))
 
     async def _run_one(s_name: str, spec: dict[str, Any]) -> dict[str, Any]:
         spec_country = normalize_country(spec.get('country') or 'kz')
-        pub_after = None
-        if spec.get('since'):
-            with contextlib.suppress(ValueError):
-                pub_after = since_to_published_after(str(spec['since']))
-        async with sem:
-            data = await client.market_vacancies_all(
-                profession=spec.get('profession'),
-                place=spec.get('place'),
-                level=spec.get('level'),
-                city=spec.get('city'),
-                work_format=spec.get('work_format'),
-                eligibility=spec.get('eligibility'),
-                published_after=pub_after,
-                q=spec.get('query'),
-                has_salary=True if (spec.get('salary_only') or spec.get('min_salary')) else None,
-                source=spec.get('source'),
-                country=spec_country,
-                limit=int(spec.get('limit') or 50),
-                fresh=True,
-            )
-        items = filter_by_eligibility(list(data.get('items') or []), spec.get('eligibility'))
-        if spec.get('since'):
-            with contextlib.suppress(ValueError):
-                items = filter_since(items, parse_since(str(spec['since'])))
-        if spec.get('min_salary'):
-            with contextlib.suppress(ValueError):
-                items = filter_min_salary(items, parse_min_salary(str(spec['min_salary']), default_country=spec_country))
-        if spec.get('exclude'):
-            items = filter_exclude(items, parse_exclude_terms(str(spec['exclude'])))
-
         seen = set(load_seen(s_name, path=seen_file))
+        async with sem:
+            user_skills = await resolve_user_skills(spec.get('skills'), client, load_config())
+            found = await fetch_saved_search(
+                client, spec, user_skills=user_skills, seen=seen, applied_map=applied_map, fresh=True,
+            )
+        items = found.items
         new_items: list[dict[str, Any]] = []
         for item in items:
             vid = vacancy_id(item)

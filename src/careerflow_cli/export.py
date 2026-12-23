@@ -13,6 +13,7 @@ from careerflow_cli.fit import VacancyFit
 from careerflow_cli.i18n import fmt_app_status, tr_cli
 from careerflow_cli.searches import vacancy_id
 
+MAX_SINCE_DAYS = 365
 _SINCE_RE = re.compile(r'^\s*(\d+)\s*([hdwHDW])\s*$')
 _MIN_SALARY_RE = re.compile(
     r'^\s*([$€₽])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге|руб\.?|₽)?\s*$',
@@ -260,6 +261,14 @@ def parse_min_salary(raw: str, *, default_country: str = 'kz') -> float:
     return amount * _CURRENCY_TO_KZT.get(cur, 1.0)
 
 
+def market_min_salary(threshold_kzt: float | None, country: str | None) -> int | None:
+    """A `parse_min_salary` threshold in the currency the server compares in: tenge for Kazakhstan, roubles for Russia."""
+    if threshold_kzt is None:
+        return None
+    currency = 'RUB' if str(country or 'kz').strip().lower() == 'ru' else 'KZT'
+    return min(max(1, int(threshold_kzt / _CURRENCY_TO_KZT[currency])), 100_000_000)
+
+
 def _vacancy_monthly_upper_kzt(item: dict[str, Any]) -> float | None:
     lo_raw = item.get('salary_min')
     hi_raw = item.get('salary_max')
@@ -366,11 +375,10 @@ def parse_since(raw: str) -> timedelta:
     unit = match.group(2).lower()
     if amount <= 0:
         raise ValueError(f'Invalid --since period "{raw}". Duration must be positive.')
-    if unit == 'h':
-        return timedelta(hours=amount)
-    if unit == 'd':
-        return timedelta(days=amount)
-    return timedelta(weeks=amount)
+    hours = amount * {'h': 1, 'd': 24, 'w': 24 * 7}[unit]
+    if hours > MAX_SINCE_DAYS * 24:
+        raise ValueError(f'Invalid --since period "{raw}". The longest is {MAX_SINCE_DAYS}d.')
+    return timedelta(hours=hours)
 
 
 def since_to_published_after(raw: str, *, now: datetime | None = None) -> str:

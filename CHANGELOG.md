@@ -4,6 +4,21 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `vacancies`, `search run`, `new`, `digest` and MCP `search_vacancies` / `saved_searches`: `--min-salary` and `--exclude` are applied by the server to the whole market instead of to the first page of results. Hourly rates no longer count towards `--min-salary`, as in the skill-fit commands.
+- `--country ru` with `--min-salary`: the threshold is sent in roubles. It was sent in tenge, so `200k` asked the server for 1,000,000 ₽.
+- Saved searches run the same query as `careerflow vacancies` (including skill fit), and `new`, `digest` and MCP `check_new` read back to the vacancies already seen (up to 200), so a day with more new vacancies than the search's `--limit` loses none.
+- MCP `saved_searches`: honours the search's `skills`, `missing_max`, `hide_applied` and `dedupe`.
+- `search save --missing-max 0` keeps the zero.
+- `search sync`: one list of saved searches here and in your account on careerflow.live. Search names may have spaces and any letters.
+- `companies` counts every open posting of the market. **`--limit` is now the number of companies** (1-50, like `--top`), not the number of sampled postings, and `--json` has no `sampled`.
+- `whatif` and MCP `what_if_skills`: the unlocked vacancies are only those that did not fit before the new skills.
+- Trends stay available when one collection in ten days was missed; `comparable_days` still shows how many were counted.
+- When the server is slow to answer, the CLI says so after 5 seconds and on every new attempt (on stderr, also with `--json`). `--timeout SECONDS` gives up sooner.
+- `match` names the skills it did not recognise and says so when none was.
+- A tracked application is not sent twice when the server does not answer in time.
+- A damaged `config.toml`, `searches.json` or seen list is copied to `<name>.bak` with a warning instead of being silently replaced, and files are written whole.
+- `--since` longer than 365 days and a closed pipe (`careerflow vacancies --json | head -1`) no longer end in a traceback.
+
 ## [0.5.3] - 2026-12-21
 
 - `careerflow compare-cities <city1> <city2> [...]` & MCP `compare_cities`: compare 2–6 cities side by side across KZ and/or RU (auto-detects known KZ/RU cities when `--country`/`country` is omitted, or accepts explicit `city:kz`/`city:ru` suffixes; open vacancies, country market share, office/hybrid/remote split, monthly salary medians with `min_sample=5`, top skills, top roles, and sources; `--csv`/`--md`/`--json`).
