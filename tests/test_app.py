@@ -224,7 +224,7 @@ async def test_tui_narrow_100x32_and_network_error_state():
         await pilot.pause()
         assert app.screen.has_class('-narrow')
         assert app.screen.has_class('-short')
-        assert 'upd 17 Dec' in str(app.query_one('#hud-ticker').render())
+        assert '3 439 open · 160 junior' in str(app.query_one('#hud-ticker').render())
         for key in ('2', '3', '4'):
             await pilot.press(key)
             await pilot.pause()
@@ -238,7 +238,16 @@ async def test_tui_narrow_100x32_and_network_error_state():
     async with offline_app.run_test(size=(100, 32)) as pilot:
         await pilot.pause(0.2)
         assert isinstance(offline_app.screen, SplashScreen)
-        assert 'error:' in str(offline_app.screen.query_one('#splash-status').render())
+        assert 'Cannot reach' in str(offline_app.screen.query_one('#splash-status').render())
+        # Under the splash every panel says why it is empty and what to press, instead of an endless "Loading".
+        await pilot.press('space')
+        await pilot.pause()
+        for panel in ('#market-trend-chart', '#market-skills-bars', '#market-sources-body', '#juniors-skills-bars', '#juniors-meta-body'):
+            text = str(offline_app.query_one(panel).render())
+            assert 'Cannot reach' in text and 'r: try again' in text
+        await pilot.press('3')
+        await pilot.pause(0.2)
+        assert 'r: try again' in str(offline_app.query_one('#vac-detail-body').render())
     await offline.aclose()
 
 

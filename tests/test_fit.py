@@ -149,16 +149,15 @@ async def test_tui_vacancies_fit_column_and_match_sort() -> None:
 
         table = app.query_one('#vac-table', DataTable)
         assert table.row_count == 4
-        # Column index 2 is Fit (Title, Company, Fit, Place, Source).
-        assert str(table.get_row('0')[2]) == '2/5'
-        assert str(table.get_row('2')[2]) == '3/3'
-        assert 'Fit: 2/5' in str(app.query_one('#vac-detail-body', Static).render())
+        # The key of a column is its index in i18n `tables.vac`: 3 is the skills.
+        assert str(table.get_cell('0', '3')) == '2/5'
+        assert str(table.get_cell('2', '3')) == '3/3'
+        assert 'You have 2 of 5' in str(app.query_one('#vac-detail-body', Static).render())
 
         # Cycle sort: Date -> Salary -> Match; BI Analyst (3/3) moves to row 0.
         await pilot.click('#vf-sort-btn')
         await pilot.pause(0.25)
         await pilot.click('#vf-sort-btn')
         await pilot.pause(0.25)
-        first_row = table.get_row_at(0)
-        assert str(first_row[2]) == '3/3'
+        assert str(table.get_cell_at((0, table.get_column_index('3')))) == '3/3'
     await client.aclose()

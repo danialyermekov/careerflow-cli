@@ -1,5 +1,19 @@
+import pytest
+
 from careerflow_cli.art import LOGO_BIG, render_small_logo, render_splash_logo
-from careerflow_cli.charts import fmt_count, fmt_signed, pixel_bars, pixel_line_chart, skill_label
+from careerflow_cli.charts import (
+    GREEN,
+    TEXT_SOFT,
+    axis_ticks,
+    bar_line,
+    fmt_count,
+    fmt_signed,
+    pixel_bars,
+    pixel_line_chart,
+    scale_label,
+    share_limit,
+    skill_label,
+)
 
 
 def test_splash_and_small_pixel_logos_render_expected_dimensions():
@@ -19,13 +33,38 @@ def test_pixel_line_chart_and_bars_handle_normal_and_empty_inputs():
         {'day': '2026-12-16', 'open': 950},
         {'day': '2026-12-17', 'open': 1200},
     ]
-    chart = pixel_line_chart(points, width=20, height=5)
-    assert '1 200' in chart.plain and '900' in chart.plain and '12-15' in chart.plain and '12-17' in chart.plain
+    rows = pixel_line_chart(points, width=30, height=5).plain.split('\n')
+    assert len(rows) == 6 and all(len(row) <= 30 for row in rows)
+    # Round marks that stand on their own rows, the days in words.
+    assert [row.split()[0] for row in rows if row[:5].strip()][:1] == ['1'] and rows[0].startswith('1 200')
+    assert rows[-1].split() == ['15', 'Dec', '17', 'Dec'] or rows[-1].split() == ['15', 'Dec', '16', 'Dec', '17', 'Dec']
+    assert '17 дек' in pixel_line_chart(points, width=30, height=5, lang='ru').plain
     assert 'No daily series' in pixel_line_chart([]).plain
 
     bars = pixel_bars([('Python', 0.5, '50%'), ('SQL', 0.25, '25%')], label_width=10, bar_width=10)
-    assert 'Python' in bars.plain and '█' in bars.plain and '░' in bars.plain and '50%' in bars.plain
+    python, sql = bars.plain.split('\n')
+    assert python == 'Python     ━━━━━━━━━━ 50%' and sql == 'SQL        ━━━━━━━━━━ 25%'
+    # The track has its own colour, so the length of a bar is in the styles: 10 cells of 10 and 5 of 10.
+    assert [span.end - span.start for span in bars.spans if span.style == TEXT_SOFT and '━' in bars.plain[span.start:span.end]] == [10, 5]
     assert 'No data' in pixel_bars([]).plain
+
+
+@pytest.mark.parametrize(
+    ('low', 'high', 'ticks'),
+    [(4090, 4639, [4000, 4200, 4400, 4600, 4800]), (219, 4639, [0, 2000, 4000, 6000]), (5, 5, [5, 6]), (0, 0, [0, 1])],
+)
+def test_axis_marks_are_round_and_cover_the_values(low, high, ticks):
+    assert axis_ticks(low, high) == ticks
+
+
+def test_share_bars_have_a_round_scale_and_tell_close_shares_apart():
+    assert [share_limit(shares) for shares in ([0.09], [0.1], [0.43, 0.2], [0.95], [])] == [0.1, 0.1, 0.5, 1.0, 0.1]
+    assert scale_label(0.3) == '0–30%'
+    nine, ten = (bar_line(share, 0.1, 10, 'green') for share in (0.09, 0.1))
+    assert nine.spans[0].end == 9 and ten.spans[0].end == 10
+    assert bar_line(0.001, 0.1, 10, 'green').plain[0] == '╸'
+    bars = pixel_bars([('SQL', 0.4, '40%'), ('Python', 0.3, '30%')], highlight=['Python'])
+    assert GREEN in {span.style for span in bars.spans}
 
 
 def test_formatting_helpers():

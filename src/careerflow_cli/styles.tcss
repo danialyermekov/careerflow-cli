@@ -89,7 +89,7 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
 
 #picker-hint {
     width: 100%;
-    color: #71717A;
+    color: #8E8E99;
     margin-top: 1;
 }
 
@@ -114,7 +114,7 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
 #help-hint {
     width: 100%;
     text-align: center;
-    color: #71717A;
+    color: #8E8E99;
     margin-top: 1;
 }
 
@@ -135,7 +135,7 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
 #splash-sub {
     width: 100%;
     text-align: center;
-    color: #71717A;
+    color: #8E8E99;
     margin-bottom: 1;
 }
 
@@ -148,7 +148,7 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
 /* ─── Top HUD bar ──────────────────────────────────────────────────── */
 #hud {
     dock: top;
-    height: 3;
+    height: 2;
     background: #111113;
     border-bottom: solid #27272A;
     padding: 0 1;
@@ -310,10 +310,8 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
     margin-bottom: 1;
 }
 
-.toolbar-input {
-    height: 3;
-    align-vertical: middle;
-    margin-bottom: 1;
+.-short .toolbar-tight {
+    margin-bottom: 0;
 }
 
 .pill {
@@ -334,8 +332,14 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
 }
 
 .pill.-selected, .pill.-selected:focus, .pill.-selected:hover {
-    background: #16A34A;
+    background: #FAFAFA;
     color: #0A0A0B;
+    text-style: bold;
+}
+
+.pill-primary, .pill-primary:focus {
+    color: #FAFAFA;
+    background: #3F3F46;
     text-style: bold;
 }
 
@@ -371,6 +375,8 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
     margin-right: 1;
     content-align: left middle;
     overflow: hidden;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .kpi-tile-last {
@@ -378,7 +384,9 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
 }
 
 #market-trend-zone {
-    height: 11;
+    height: 42%;
+    min-height: 9;
+    max-height: 18;
     margin-bottom: 1;
 }
 
@@ -418,6 +426,18 @@ Input:focus {
     border: solid #16A34A;
 }
 
+/* A field one row high, level with the buttons beside it */
+Input.flat, Input.flat:focus {
+    height: 1;
+    border: none;
+    padding: 0 1;
+    background: #18181B;
+}
+
+Input.flat:focus {
+    background: #27272A;
+}
+
 #vac-search, #match-input {
     width: 1fr;
     margin-right: 1;
@@ -436,17 +456,6 @@ Input:focus {
 .action-btn:hover {
     background: #27272A;
     border: solid #FAFAFA;
-}
-
-.action-btn-primary {
-    border: solid #16A34A;
-    background: #16A34A;
-    color: #0A0A0B;
-    text-style: bold;
-}
-
-.action-btn-primary:hover {
-    background: #22C55E;
 }
 
 VerticalScroll {
@@ -468,6 +477,10 @@ DataTable {
     scrollbar-size-vertical: 1;
 }
 
+DataTable:focus {
+    background-tint: transparent;
+}
+
 DataTable > .datatable--header {
     background: #18181B;
     color: #A1A1AA;
@@ -475,7 +488,7 @@ DataTable > .datatable--header {
 }
 
 DataTable > .datatable--cursor {
-    background: #27272A;
+    background: #2E2E33;
     color: #FAFAFA;
     text-style: bold;
 }

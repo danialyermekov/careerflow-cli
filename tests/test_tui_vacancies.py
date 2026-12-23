@@ -125,13 +125,13 @@ async def test_tui_vacancies_ready_filter_saved_picker_and_applied_badge(
         # Row 0 (BI Analyst) is already tracked -> prefixed with checkmark, inspector shows Tracked + salary + age.
         assert str(table.get_row('0')[0]).startswith('✓ ')
         detail_text = str(app.query_one('#vac-detail-body', Static).render())
-        assert 'Tracked: applied' in detail_text
-        assert '600–800k KZT' in detail_text
+        assert 'Application: applied' in detail_text
+        assert '600–800k ₸' in detail_text
         assert '(today)' in detail_text
 
-        # Row 1 (Global ML Engineer) shows Worldwide / World in Place column.
-        place_val = str(table.get_row('1')[3])
-        assert place_val == ('World' if size[0] < 120 else 'Worldwide')
+        # Row 1 (Global ML Engineer) shows its whole place, not a cut one, and the salary and the skills have their own columns.
+        assert table.get_cell('1', '4') == 'Worldwide'
+        assert str(table.get_cell('0', '2')) == '600–800k ₸' and str(table.get_cell('0', '3')) == '2/3'
 
         # Press `f` -> Ready <=1 gap keeps only BI Analyst (2/3, 1 missing) and drops Global ML Engineer (1/5, 4 missing).
         await pilot.press('f')
@@ -183,6 +183,13 @@ async def test_tui_language_switch_updates_headers_help_and_button_widths(
         # DataTable headers are translated without losing rows.
         prof_table = app.query_one('#market-prof-table', DataTable)
         assert str(prof_table.ordered_columns[0].label) == 'Профессия'
+
+        # Nothing of the English screen is left: panel titles, tiles, footer keys and the open day.
+        titles = [str(app.query_one(zone).border_title) for zone in ('#market-trend-zone', '#market-sources-zone', '#vac-list-zone')]
+        assert titles[0].startswith('ОТКРЫТЫЕ ВАКАНСИИ ПО ДНЯМ') and titles[1:] == ['ИСТОЧНИКИ И ЗАРПЛАТЫ', 'ВАКАНСИИ']
+        assert 'офис или гибрид' in str(app.query_one('#kpi-kz', Static).render()) or app.screen.has_class('-short')
+        footer = [binding.binding.description for binding in app.screen.active_bindings.values() if binding.binding.show]
+        assert {'Поиск', 'Аккаунт', 'Обновить', 'Выход'} <= set(footer) and not {'Search', 'Quit', 'Refresh'} & set(footer)
 
         # HUD Apps tab ("ОТКЛИКИ") and Match button ("Подбор") resized cleanly without truncation.
         apps_tab = app.query_one('#tab-applications', Button)

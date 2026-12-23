@@ -55,6 +55,8 @@ from careerflow_cli.charts import (
     fmt_signed,
     pixel_bars,
     pixel_line_chart,
+    scale_label,
+    share_limit,
     skill_label,
 )
 from careerflow_cli.cities import DEFAULT_CITIES_LIMIT, DEFAULT_CITIES_TOP, run_cities
@@ -1578,7 +1580,7 @@ async def _run_subcommand(
         skills = (history.get('skills') or [])[:10]
         if skills:
             items = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
-            console.print(Panel(pixel_bars(items, accent=GREEN), title='Top skills', border_style='#27272A'))
+            console.print(Panel(pixel_bars(items, max_value=(limit := share_limit([i[1] for i in items]))), title=f'Top skills · {scale_label(limit)}', border_style='#27272A'))
         console.print(f'Web page: [underline #A1A1AA link={url}]{url}[/]')
         return 0
 
@@ -1606,7 +1608,7 @@ async def _run_subcommand(
         if int(snap.get('open', 0)) == 0 and not (data.get('series') or []) and country != 'kz':
             console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
             return 0
-        console.print(Panel(pixel_line_chart(data.get('series') or [], width=46, height=6), title=header, border_style='#3F3F46'))
+        console.print(Panel(pixel_line_chart(data.get('series') or [], width=56, height=7, lang=lang), title=header, border_style='#3F3F46'))
         if salary and salary.get('groups'):
             g = salary['groups'][0]
             console.print(
@@ -1616,7 +1618,7 @@ async def _run_subcommand(
         skills = (data.get('skills') or [])[:8]
         if skills:
             items = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
-            console.print(Panel(pixel_bars(items, accent=GREEN), title='Top skills', border_style='#27272A'))
+            console.print(Panel(pixel_bars(items, max_value=(limit := share_limit([i[1] for i in items]))), title=f'Top skills · {scale_label(limit)}', border_style='#27272A'))
         if not profession and data.get('professions'):
             tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
             tbl.add_column('Profession')
@@ -1659,7 +1661,7 @@ async def _run_subcommand(
         skills = (data.get('skills') or [])[:8]
         if skills:
             items = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
-            console.print(Panel(pixel_bars(items, accent=GREEN), title='Junior skills', border_style='#27272A'))
+            console.print(Panel(pixel_bars(items, max_value=(limit := share_limit([i[1] for i in items]))), title=f'Junior skills · {scale_label(limit)}', border_style='#27272A'))
         groups = (data.get('salary') or {}).get('groups') or []
         for g in groups:
             console.print(
