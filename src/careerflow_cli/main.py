@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import difflib
 import functools
 import json
 import os
@@ -12,7 +13,7 @@ import sys
 import webbrowser
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn, cast
 from urllib.parse import urlparse
 
 from rich.console import Console
@@ -277,11 +278,30 @@ def _timeout_arg(value: str) -> float:
     return seconds
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse, except that a mistyped command gets a suggestion instead of the list of all of them."""
+
+    def error(self, message: str) -> NoReturn:
+        unknown = re.match(r"argument <command>: invalid choice: '(.*?)' \(choose from (.*)\)", message, re.DOTALL)
+        if unknown:
+            asked, known = unknown[1], re.findall(r"[\w-]+", unknown[2])
+            message = f'unknown command: {asked}.'
+            if close := difflib.get_close_matches(asked.lower(), known, n=3, cutoff=0.6):
+                message += f" Did you mean: {', '.join(close)}?"
+            else:
+                with contextlib.suppress(ProfessionNotFoundError):
+                    resolve_profession(asked)
+                    message += f' For a profession: careerflow profession {asked}.'
+            message += ' All commands: careerflow commands'
+        super().error(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = cast(argparse.ArgumentParser, _Parser(
         prog='careerflow',
+        usage='careerflow [options] <command> [...]',  # an error would print all fifty commands
         description='Terminal dashboard and CLI for IT vacancies in Kazakhstan and Russia (careerflow.live).',
-    )
+    ))
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--api-url', default=None, help=f'API base URL (default: {DEFAULT_API_URL})')
     parser.add_argument('--lang', choices=LANGS, default=None, help='UI/recommendation language (en, ru, kk)')
@@ -291,7 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help='give up after this long without an answer (default: 3 attempts of 35 seconds)')
     parser.add_argument('--no-splash', action='store_true', help='skip the full-screen pixel CF logo splash')
     parser.add_argument('--no-color', action='store_true', help='disable ANSI colors (also honours NO_COLOR)')
-    sub = parser.add_subparsers(dest='command')
+    sub = parser.add_subparsers(dest='command', prog='careerflow', metavar='<command>')
 
     p_market = sub.add_parser('market', help='print market snapshot, trend chart and top skills')
     p_market.add_argument('profession', nargs='?', default=None, help='profession name or alias (e.g. "Data Analyst", "da")')

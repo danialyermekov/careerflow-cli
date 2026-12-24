@@ -26,19 +26,12 @@ def _mcp_installed() -> bool:
     return importlib.util.find_spec('mcp') is not None
 
 
-def _format_doctor_skills(detail: ResolvedSkills, *, authenticated: bool) -> str:
-    cfg_part = f'config {detail.config_count}'
-    if detail.source == 'config':
-        cfg_part += ' (used for fit)'
-    if not authenticated:
-        return cfg_part
-    if detail.account_error is not None:
-        acct_part = 'account unavailable'
-    else:
-        acct_part = f'account {detail.account_count or 0}'
-        if detail.source == 'account':
-            acct_part += ' (used for fit)'
-    return f'{acct_part}, {cfg_part}'
+def _format_doctor_skills(detail: ResolvedSkills, cli: dict[str, str], *, authenticated: bool) -> str:
+    parts = [('config', cli['doctor_skills_config'].format(count=detail.config_count))]
+    if authenticated:
+        parts.insert(0, ('account', cli['doctor_skills_no_account'] if detail.account_error is not None
+                         else cli['doctor_skills_account'].format(count=detail.account_count or 0)))
+    return ', '.join(f"{text} ({cli['doctor_skills_used']})" if detail.source == source else text for source, text in parts)
 
 
 async def run_doctor(
@@ -195,9 +188,9 @@ async def run_doctor(
         country_market_label(eff_country, lang),
     )
     if api_ok:
-        feat_names = [k for k, v in api_features.items() if v]
-        feat_str = f" · fields: {', '.join(feat_names)}" if feat_names else ''
-        open_str = f' · {fmt_count(market_open)} open' if market_open is not None else ''
+        absent = [name for name, given in api_features.items() if not given]
+        feat_str = f" · {cli['doctor_no_fields'].format(fields=', '.join(absent))}" if absent else ''
+        open_str = f" · {cli['doctor_open'].format(count=fmt_count(market_open))}" if market_open is not None else ''
         upd_str = f' ({market_updated})' if market_updated else ''
         _row('ok', cli['doctor_api'], f'{client.base_url} · {api_latency_ms} ms{open_str}{upd_str}{feat_str}')
     else:
@@ -216,12 +209,12 @@ async def run_doctor(
         _row('fail', cli['doctor_auth'], auth_error or cli['doctor_auth_expired'])
 
     cfg_detail = (
-        f'{cfg_file} · lang={lang} · place={cfg.default_place or "all"} · '
-        f'searches={searches_count} · cached_vacancies={last_vac_count}'
+        f"{cfg_file} · lang={lang} · place={cfg.default_place or 'all'} · "
+        f"{cli['doctor_saved'].format(searches=searches_count, vacancies=last_vac_count)}"
     )
     _row('ok', cli['doctor_config'], cfg_detail)
-    skills_str = _format_doctor_skills(skills_detail, authenticated=client.is_authenticated)
-    _row('warn' if skills_detail.account_error else 'ok', 'Skills', skills_str)
+    skills_str = _format_doctor_skills(skills_detail, cli, authenticated=client.is_authenticated)
+    _row('warn' if skills_detail.account_error else 'ok', cli['doctor_skills'], skills_str)
 
     console.print(Panel(body, title=cli['doctor_title'], border_style='#27272A'))
     return 0 if ok else 1

@@ -73,3 +73,13 @@ def test_docs_commands_md_documents_every_primary_cli_command() -> None:
     assert '--country' in doc
     assert 'moscow' in doc
     assert 'careerflow mcp install' in doc
+
+
+@pytest.mark.parametrize(('typed', 'answer'), [
+    ('vacancy', 'Did you mean: vacancies'), ('salarys', 'Did you mean: salaries'), ('qa', 'careerflow profession qa'), ('zzzz', 'unknown command: zzzz. All commands'),
+])
+def test_a_mistyped_command_gets_a_suggestion_not_the_whole_list(typed: str, answer: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        build_parser().parse_args([typed])
+    shown = capsys.readouterr().err
+    assert stopped.value.code == 2 and answer in shown and 'velocity' not in shown and len(shown.splitlines()) == 2
