@@ -119,6 +119,7 @@ from careerflow_cli.mcp_install import MCP_CLIENTS, MCP_MODES, run_mcp_install_c
 from careerflow_cli.mcp_server import run_mcp_stdio
 from careerflow_cli.me import DEFAULT_ME_DAYS, DEFAULT_ME_LIMIT, DEFAULT_ME_MISSING_MAX, run_me
 from careerflow_cli.notify import send_notification
+from careerflow_cli.offer import parse_offer
 from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
@@ -420,6 +421,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_country_arg(p_salaries)
     p_salaries.add_argument('--place', default=None, help='filter by place: country | remote')
     p_salaries.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
+    p_salaries.add_argument('--offer', default=None, metavar='AMOUNT', help='compare a monthly sum with them, e.g. 450k, 200k₽, $2k')
     p_salaries.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
     p_salaries.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
     p_salaries.add_argument('--json', action='store_true', dest='as_json')
@@ -1519,6 +1521,16 @@ async def _run_subcommand(
         from careerflow_cli.analytics import run_city
 
         return await run_city(args, console, client, lang)
+
+    if args.command == 'salaries' and args.offer is not None:
+        if args.as_csv or args.as_md:
+            print_error(console, tr_cli(lang), tr_cli(lang)['offer_no_table'])
+            return 2
+        try:
+            parse_offer(args.offer, country)
+        except ValueError as error:
+            print_error(console, tr_cli(lang), str(error))
+            return 2
 
     if args.command == 'salaries' and args.profession is None:
         from careerflow_cli.analytics import run_salaries_overview

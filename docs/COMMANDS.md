@@ -437,6 +437,7 @@ Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optio
 careerflow salaries                    # all professions side by side
 careerflow salaries --level senior --country ru
 careerflow salaries ml
+careerflow salaries da --level middle --offer 650k   # is this offer normal?
 careerflow salaries da --place kz --level middle
 careerflow salaries da --json
 careerflow salaries be --csv
@@ -447,6 +448,7 @@ careerflow salaries ml --md
 |---|---|
 | `--place kz\|remote` | Filter salary distribution by place |
 | `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter salary distribution by seniority level |
+| `--offer AMOUNT` | Compare a monthly sum (`650k`, `200k₽`, `$2k`) with the same salaries: below, within or above their middle half. In `--json` it is `offer`; not with `--csv` and `--md` |
 | `--csv` | Output RFC 4180 CSV to stdout |
 | `--md` | Output Markdown table to stdout |
 | `--json` | Output structured JSON |

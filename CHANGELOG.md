@@ -23,6 +23,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `profession` and MCP `role_brief` name the professions closest by skills: what is in common and what is left to learn.
 - New command `city <name>`: who is wanted in a city, with which skills, in what format, and what it pays next to the whole country.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.
+- `salaries [profession] --offer 650k` says where an offer stands among them: below, within or above the middle half, and how far from the median.
 - A command the site does not know yet says so, instead of "Not Found".
 - A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `show`, `--csv` and MCP name every city, `cities` counts it in both and its shares are of vacancies.
 - A mistyped command gets a suggestion instead of the list of all commands, and a profession typed as a command the command to use. `doctor` and `breakdown` are translated in full; **`breakdown --md` prints its values in words ("no experience" for `none`)**, `--json` and `--csv` keep the names.
