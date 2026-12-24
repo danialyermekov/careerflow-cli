@@ -2323,7 +2323,8 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 1
     except OSError as error:  # a read-only folder, a missing one, a full disk
-        sys.stderr.write(f'careerflow: {error}\n')
+        path = error.filename2 or error.filename  # as it is typed: str(error) doubles the backslashes of Windows
+        sys.stderr.write(f'careerflow: {error.strerror}: {path}\n' if path and error.strerror else f'careerflow: {error}\n')
         return 1
 
 

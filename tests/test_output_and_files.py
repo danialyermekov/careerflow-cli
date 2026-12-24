@@ -61,6 +61,15 @@ def test_a_file_that_cannot_be_written_is_an_error_not_a_traceback(tmp_path: Pat
     assert str(tmp_path) in capsys.readouterr().err
 
 
+def test_a_windows_path_in_an_error_can_be_copied(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def refuse(*_: object, **__: object) -> int:
+        raise PermissionError(13, 'Permission denied', r'C:\Users\me\list.csv')
+
+    monkeypatch.setattr('careerflow_cli.main._run', refuse)
+    assert main(['vacancies']) == 1
+    assert capsys.readouterr().err == 'careerflow: Permission denied: C:\\Users\\me\\list.csv\n'
+
+
 def test_the_sign_in_goes_only_to_the_server_it_is_for(monkeypatch: pytest.MonkeyPatch) -> None:
     save_token('cf_cli_of_the_site')
     asked: list[tuple[str | None, str | None]] = []
