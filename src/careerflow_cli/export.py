@@ -139,7 +139,8 @@ _PLACES = {'en': ('Worldwide', 'Remote'), 'ru': ('Мир', 'Удалённо'), 
 
 def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en') -> str:
     """Return city + format when known (e.g. `Astana · Office`, `Moscow · Hybrid`), else country or `Worldwide`/`Remote`."""
-    city = city_label(item.get('location_city'), lang)
+    named = [str(slug) for slug in (item.get('location_city'), *(item.get('other_cities') or ())) if slug]
+    city = city_label(named[0], lang) + (f' +{len(named) - 1}' if len(named) > 1 else '') if named else ''  # one job, open in several cities
     raw_fmt = str(item.get('work_format') or '').strip().lower()
     loc_country = str(item.get('location_country') or '').strip().upper()
     if item.get('is_remote') and item.get('worldwide'):

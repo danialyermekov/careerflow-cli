@@ -127,3 +127,9 @@ def test_cli_cities_json_csv_md_and_ru_table(
     assert 'Срез по городам и удалёнке' in out_ru
     assert 'Алматы' in out_ru
     assert 'Астана' in out_ru
+
+
+def test_a_job_open_in_two_cities_counts_in_both() -> None:
+    job = {'title': 'DevOps', 'location_city': 'astana', 'other_cities': ['almaty'], 'work_format': 'office', 'skills': ['docker']}
+    rows = compute_city_breakdown([job], counts={'astana': 1, 'almaty': 1})
+    assert {row['key']: (row['open'], row['sampled']) for row in rows} == {'astana': (1, 1), 'almaty': (1, 1)}
