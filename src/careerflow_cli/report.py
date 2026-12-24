@@ -19,6 +19,7 @@ from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.i18n import country_market_label, country_short
 from careerflow_cli.me import MIN_SALARY_SAMPLE
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import local_profession, normalize_place, resolve_professions
 
 TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that accept this country.'
@@ -125,7 +126,7 @@ def _text_sparkline(values: list[int]) -> str:
     return ''.join(chars)
 
 
-def _render_svg_trend(series: list[dict[str, Any]], *, grad_id: str = 'cfArea') -> str:
+def _render_svg_trend(series: list[dict[str, Any]], *, grad_id: str = 'cfArea', label: str = 'Open vacancies') -> str:
     """Build a self-contained inline SVG area + polyline chart for daily open vacancies."""
     points = [
         (str(row.get('day') or ''), int(row.get('open') or 0))
@@ -162,7 +163,7 @@ def _render_svg_trend(series: list[dict[str, Any]], *, grad_id: str = 'cfArea') 
     lo_lbl = html.escape(fmt_count(lo), quote=True)
     end_x, end_y = coords[-1]
     return (
-        f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Open vacancies trend" class="trend-svg">'
+        f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(label, quote=True)}" class="trend-svg">'
         '<defs>'
         f'<linearGradient id="{safe_gid}" x1="0" y1="0" x2="0" y2="1">'
         '<stop offset="0%" stop-color="#16a34a" stop-opacity="0.32"/>'
@@ -207,25 +208,26 @@ def _render_single_body_markdown(
 ) -> list[str]:
     eff_country = str(payload['country']).lower()
     c_short = country_short(eff_country, lang)
+    say = phrases(lang)
     lines: list[str] = []
 
-    lines.append(f'{heading_prefix} Overview')
+    lines.append(f'{heading_prefix} {say("Overview")}')
     lines.append('')
-    lines.append('| Metric | Value |')
+    lines.append('| ' + ' | '.join((say('Metric'), say('Value'))) + ' |')
     lines.append('| --- | ---: |')
     lines.append(
-        f"| Open vacancies | **{fmt_count(payload['open'])}** "
-        f"({c_short}: {fmt_count(payload['in_country'])}, remote: {fmt_count(payload['remote'])}) |"
+        f"| {say('Open vacancies')} | **{fmt_count(payload['open'])}** "
+        f"({c_short}: {fmt_count(payload['in_country'])}, {say('remote')}: {fmt_count(payload['remote'])}) |"
     )
     new_7d = payload.get('new_7d')
     if new_7d is not None:
-        lines.append(f"| New (7 days) | +{fmt_count(new_7d)} |")
+        lines.append(f"| {say('New (7 days)')} | +{fmt_count(new_7d)} |")
     if payload.get('with_salary') is not None:
-        lines.append(f"| With stated salary (incl. hourly) | {fmt_count(payload['with_salary'])} |")
+        lines.append(f"| {say('With stated salary (incl. hourly)')} | {fmt_count(payload['with_salary'])} |")
     juniors = payload.get('juniors')
     if isinstance(juniors, dict):
         j_pct = round(float(juniors.get('share') or 0.0) * 100, 1)
-        lines.append(f"| Junior openings | {fmt_count(juniors.get('open', 0))} ({j_pct}%) |")
+        lines.append(f"| {say('Junior openings')} | {fmt_count(juniors.get('open', 0))} ({j_pct}%) |")
 
     series = payload.get('series') or []
     if len(series) >= 2:
@@ -233,7 +235,7 @@ def _render_single_body_markdown(
         delta = vals[-1] - vals[0]
         sign = '+' if delta > 0 else ''
         lines.append(
-            f"| Trend ({series[0]['day']} -> {series[-1]['day']}) | "
+            f"| {say('Trend')} ({series[0]['day']} -> {series[-1]['day']}) | "
             f"`{_text_sparkline(vals)}` ({sign}{fmt_count(delta)}) |"
         )
     lines.append('')
@@ -241,17 +243,17 @@ def _render_single_body_markdown(
     sources = payload.get('sources') or []
     if sources:
         src_str = ', '.join(f"{s['source']} ({fmt_count(s['count'])})" for s in sources)
-        lines.append(f'**Sources:** {src_str}')
+        lines.append(f'**{say("Sources")}:** {src_str}')
         lines.append('')
 
     sal = payload.get('salaries')
     if isinstance(sal, dict):
-        lines.append(f'{heading_prefix} Salaries')
+        lines.append(f'{heading_prefix} {say("Salaries")}')
         lines.append('')
         groups = sal.get('groups') or []
         min_n = sal.get('min_sample_per_currency', MIN_SALARY_SAMPLE)
         if groups:
-            lines.append('| Currency | Sample (n) | P25 | Median | P75 |')
+            lines.append('| ' + ' | '.join((say('Currency'), say('Sample (n)'), 'P25', say('Median'), 'P75')) + ' |')
             lines.append('| --- | ---: | ---: | ---: | ---: |')
             for g in groups:
                 cur = str(g.get('currency') or '')
@@ -261,26 +263,30 @@ def _render_single_body_markdown(
                 )
             lines.append('')
             lines.append(
-                f'_Monthly and annual postings only (`with_salary={sal.get("with_salary", 0)}`, '
-                f'`min_sample_per_currency={min_n}`)._'
+                '_' + say(
+                    'Monthly and annual postings only (`with_salary={count}`, `min_sample_per_currency={n}`).',
+                    count=sal.get('with_salary', 0), n=min_n,
+                ) + '_'
             )
         else:
             lines.append(
-                f'_No currency group reached `min_sample_per_currency={min_n}` '
-                f'(`with_salary={sal.get("with_salary", 0)}`)._'
+                '_' + say(
+                    'No currency group reached `min_sample_per_currency={n}` (`with_salary={count}`).',
+                    count=sal.get('with_salary', 0), n=min_n,
+                ) + '_'
             )
         lines.append('')
 
     profs = payload.get('top_professions') or []
     if profs:
         show_change = any(int(r.get('change') or 0) != 0 for r in profs)
-        lines.append(f'{heading_prefix} Top Professions')
+        lines.append(f'{heading_prefix} {say("Top Professions")}')
         lines.append('')
         if show_change:
-            lines.append('| Profession | Open | Change |')
+            lines.append('| ' + ' | '.join((say('Profession'), say('Open'), say('Change'))) + ' |')
             lines.append('| --- | ---: | ---: |')
         else:
-            lines.append('| Profession | Open |')
+            lines.append('| ' + ' | '.join((say('Profession'), say('Open'))) + ' |')
             lines.append('| --- | ---: |')
         for row in profs:
             name = local_profession(str(row['profession']), lang)
@@ -294,9 +300,9 @@ def _render_single_body_markdown(
 
     skills = (payload.get('top_skills') or [])[:skills_limit]
     if skills:
-        lines.append(f'{heading_prefix} Top Skills in Demand')
+        lines.append(f'{heading_prefix} {say("Top Skills in Demand")}')
         lines.append('')
-        lines.append('| Skill | Share | Bar |')
+        lines.append('| ' + ' | '.join((say('Skill'), say('Share'), say('Bar'))) + ' |')
         lines.append('| --- | ---: | --- |')
         max_share = max((float(s['share']) for s in skills), default=1.0) or 1.0
         for row in skills:
@@ -307,15 +313,15 @@ def _render_single_body_markdown(
 
     cities = (payload.get('top_cities') or [])[:cities_limit]
     if cities:
-        lines.append(f'{heading_prefix} Top Cities')
+        lines.append(f'{heading_prefix} {say("Top Cities")}')
         lines.append('')
-        lines.append('| City | Open |')
+        lines.append('| ' + ' | '.join((say('City'), say('Open'))) + ' |')
         lines.append('| --- | ---: |')
         for row in cities:
             lines.append(f"| {row['label']} | {fmt_count(row['count'])} |")
         lines.append('')
         if include_cities_note:
-            lines.append(f'_{payload["top_cities_note"]}_')
+            lines.append(f'_{say(payload["top_cities_note"])}_')
             lines.append('')
 
     return lines
@@ -323,37 +329,38 @@ def _render_single_body_markdown(
 
 def render_report_markdown(payload: dict[str, Any], *, lang: str = 'en') -> str:
     """Render structured report payload (whole-market, single-role, multi-role, or multi-market) into Markdown."""
+    say = phrases(lang)
     if payload.get('mode') == 'markets':
         reports: list[dict[str, Any]] = list(payload.get('reports') or [])
         market_names = ' vs '.join(country_market_label(str(r['country']).lower(), lang) for r in reports)
         prof = payload.get('profession')
         prefix = f'{local_profession(str(prof), lang)} · ' if prof else ''
-        lines: list[str] = [f'# {prefix}IT Market Report · {market_names}', '']
+        lines: list[str] = [f'# {prefix}{say("IT Market Report")} · {market_names}', '']
         meta_parts: list[str] = []
         if payload.get('updated'):
-            meta_parts.append(f"Updated: **{payload['updated']}**")
-        meta_parts.append(f"Window: **{payload['days']}d**")
+            meta_parts.append(f"{say('Updated')}: **{payload['updated']}**")
+        meta_parts.append(f"{say('Window')}: **{say('{n}d', n=payload['days'])}**")
         if payload.get('filters'):
             f_txt = ', '.join(f'{k}={v}' for k, v in payload['filters'].items() if v)
             if f_txt:
-                meta_parts.append(f'Filters: `{f_txt}`')
-        meta_parts.append('Source: [careerflow.live](https://careerflow.live)')
+                meta_parts.append(f'{say("Filters")}: `{f_txt}`')
+        meta_parts.append(f"{say('Source')}: [careerflow.live](https://careerflow.live)")
         lines.append(' · '.join(meta_parts))
         lines.append('')
 
-        lines.append('## Market Comparison')
+        lines.append(f"## {say('Market Comparison')}")
         lines.append('')
         show_jun = any(isinstance(r.get('juniors'), dict) for r in reports)
         show_sal = any(isinstance(r.get('salaries'), dict) for r in reports)
-        headers = ['Market', 'Open (local / remote)', 'New (7d)']
+        headers = [say('Market'), say('Open (local / remote)'), say('New (7d)')]
         aligns = ['---', '---:', '---:']
         if show_jun:
-            headers.append('Junior')
+            headers.append(say('Junior'))
             aligns.append('---:')
         if show_sal:
-            headers.append('Median Salary')
+            headers.append(say('Median Salary'))
             aligns.append('---:')
-        headers.append('Top Skills')
+        headers.append(say('Top Skills'))
         aligns.append('---')
         lines.append('| ' + ' | '.join(headers) + ' |')
         lines.append('| ' + ' | '.join(aligns) + ' |')
@@ -389,7 +396,7 @@ def render_report_markdown(payload: dict[str, Any], *, lang: str = 'en') -> str:
                     include_cities_note=False,
                 )
             )
-        lines.append(f'_{payload["top_cities_note"]}_')
+        lines.append(f'_{say(payload["top_cities_note"])}_')
         lines.append('')
         return '\n'.join(lines)
 
@@ -400,28 +407,28 @@ def render_report_markdown(payload: dict[str, Any], *, lang: str = 'en') -> str:
     if payload.get('mode') == 'multi':
         reports: list[dict[str, Any]] = list(payload.get('reports') or [])
         role_names = ' vs '.join(local_profession(str(r['profession']), lang) for r in reports)
-        lines: list[str] = [f'# {role_names} · IT Market Report · {market_lbl}', '']
+        lines: list[str] = [f'# {role_names} · {say("IT Market Report")} · {market_lbl}', '']
         meta_parts: list[str] = []
         if payload.get('updated'):
-            meta_parts.append(f"Updated: **{payload['updated']}**")
-        meta_parts.append(f"Window: **{payload['days']}d**")
+            meta_parts.append(f"{say('Updated')}: **{payload['updated']}**")
+        meta_parts.append(f"{say('Window')}: **{say('{n}d', n=payload['days'])}**")
         if payload.get('filters'):
             f_txt = ', '.join(f'{k}={v}' for k, v in payload['filters'].items() if v)
             if f_txt:
-                meta_parts.append(f'Filters: `{f_txt}`')
-        meta_parts.append('Source: [careerflow.live](https://careerflow.live)')
+                meta_parts.append(f'{say("Filters")}: `{f_txt}`')
+        meta_parts.append(f"{say('Source')}: [careerflow.live](https://careerflow.live)")
         lines.append(' · '.join(meta_parts))
         lines.append('')
 
-        lines.append('## Comparison')
+        lines.append(f"## {say('Comparison')}")
         lines.append('')
         show_jun = any(isinstance(r.get('juniors'), dict) for r in reports)
-        headers = ['Role', f'Open ({c_short} / remote)', 'New (7d)']
+        headers = [say('Role'), say('Open ({market} / remote)', market=c_short), say('New (7d)')]
         aligns = ['---', '---:', '---:']
         if show_jun:
-            headers.append('Junior')
+            headers.append(say('Junior'))
             aligns.append('---:')
-        headers.extend(['Median Salary', 'Top Skills'])
+        headers.extend([say('Median Salary'), say('Top Skills')])
         aligns.extend(['---:', '---'])
         lines.append('| ' + ' | '.join(headers) + ' |')
         lines.append('| ' + ' | '.join(aligns) + ' |')
@@ -456,27 +463,27 @@ def render_report_markdown(payload: dict[str, Any], *, lang: str = 'en') -> str:
                     include_cities_note=False,
                 )
             )
-        lines.append(f'_{payload["top_cities_note"]}_')
+        lines.append(f'_{say(payload["top_cities_note"])}_')
         lines.append('')
         return '\n'.join(lines)
 
     prof = payload.get('profession')
     title = (
-        f'{local_profession(str(prof), lang)} · IT Market Report · {market_lbl}'
+        f'{local_profession(str(prof), lang)} · {say("IT Market Report")} · {market_lbl}'
         if prof
-        else f'IT Market Report · {market_lbl}'
+        else f'{say("IT Market Report")} · {market_lbl}'
     )
     lines = [f'# {title}', '']
 
     meta_parts = []
     if payload.get('updated'):
-        meta_parts.append(f"Updated: **{payload['updated']}**")
-    meta_parts.append(f"Window: **{payload['days']}d**")
+        meta_parts.append(f"{say('Updated')}: **{payload['updated']}**")
+    meta_parts.append(f"{say('Window')}: **{say('{n}d', n=payload['days'])}**")
     if payload.get('filters'):
         f_txt = ', '.join(f'{k}={v}' for k, v in payload['filters'].items() if v)
         if f_txt:
-            meta_parts.append(f'Filters: `{f_txt}`')
-    meta_parts.append('Source: [careerflow.live](https://careerflow.live)')
+            meta_parts.append(f'{say("Filters")}: `{f_txt}`')
+    meta_parts.append(f"{say('Source')}: [careerflow.live](https://careerflow.live)")
     lines.append(' · '.join(meta_parts))
     lines.append('')
     lines.extend(_render_single_body_markdown(payload, lang=lang))
@@ -495,21 +502,22 @@ def _render_single_sections_html(
     eff_country = str(payload['country']).lower()
     c_short = country_short(eff_country, lang)
 
+    say = phrases(lang)
     kpis: list[tuple[str, str, str]] = [
         (
-            'Open vacancies',
+            say('Open vacancies'),
             fmt_count(payload['open']),
-            f"{c_short}: {fmt_count(payload['in_country'])} · Remote: {fmt_count(payload['remote'])}",
+            f"{c_short}: {fmt_count(payload['in_country'])} · {say('Remote')}: {fmt_count(payload['remote'])}",
         ),
     ]
     if payload.get('new_7d') is not None:
-        kpis.append(('New (7 days)', f"+{fmt_count(payload['new_7d'])}", 'Fresh postings this week'))
+        kpis.append((say('New (7 days)'), f"+{fmt_count(payload['new_7d'])}", say('Fresh postings this week')))
     if payload.get('with_salary') is not None:
-        kpis.append(('With salary', fmt_count(payload['with_salary']), 'Includes hourly where stated'))
+        kpis.append((say('With salary'), fmt_count(payload['with_salary']), say('Includes hourly where stated')))
     juniors = payload.get('juniors')
     if isinstance(juniors, dict):
         j_pct = round(float(juniors.get('share') or 0.0) * 100, 1)
-        kpis.append(('Junior open', fmt_count(juniors.get('open', 0)), f'{j_pct}% of open'))
+        kpis.append((say('Junior open'), fmt_count(juniors.get('open', 0)), say('{pct}% of open', pct=j_pct)))
 
     kpi_html = ''.join(
         f'<div class="card kpi"><div class="kpi-label">{html.escape(lbl)}</div>'
@@ -518,9 +526,9 @@ def _render_single_sections_html(
         for lbl, val, sub in kpis
     )
 
-    svg_trend = _render_svg_trend(payload.get('series') or [], grad_id=grad_id)
+    svg_trend = _render_svg_trend(payload.get('series') or [], grad_id=grad_id, label=say('Vacancy trend'))
     trend_section = (
-        '<section class="card"><h2>Vacancy trend</h2>'
+        f'<section class="card"><h2>{say("Vacancy trend")}</h2>'
         f'<div class="chart-wrap">{svg_trend}</div></section>'
         if svg_trend
         else ''
@@ -534,7 +542,7 @@ def _render_single_sections_html(
             f'{html.escape(fmt_count(s["count"]))}</span>'
             for s in sources
         )
-        sources_html = f'<section class="card"><h2>Sources</h2><div class="pill-row">{pills}</div></section>'
+        sources_html = f'<section class="card"><h2>{say("Sources")}</h2><div class="pill-row">{pills}</div></section>'
 
     sal_html = ''
     sal = payload.get('salaries')
@@ -553,20 +561,25 @@ def _render_single_sections_html(
                 for g in groups
             )
             sal_body = (
-                '<table><thead><tr><th>Currency</th><th class="num">Sample</th>'
-                '<th class="num">P25</th><th class="num">Median</th><th class="num">P75</th></tr></thead>'
+                f'<table><thead><tr><th>{say("Currency")}</th><th class="num">{say("Sample")}</th>'
+                f'<th class="num">P25</th><th class="num">{say("Median")}</th><th class="num">P75</th></tr></thead>'
                 f'<tbody>{rows_html}</tbody></table>'
             )
         else:
             sal_body = (
-                f'<p class="muted">No currency reached min_sample={min_n} '
-                f'(with_salary={int(sal.get("with_salary") or 0)}).</p>'
+                '<p class="muted">'
+                + say(
+                    'No currency reached min_sample={n} (with_salary={count}).',
+                    n=min_n, count=int(sal.get('with_salary') or 0),
+                )
+                + '</p>'
             )
         sal_html = (
-            '<section class="card"><h2>Monthly salary spread</h2>'
+            f'<section class="card"><h2>{say("Monthly salary spread")}</h2>'
             f'{sal_body}'
-            f'<p class="note">Monthly &amp; annual salaries only · min_sample={min_n} per currency.</p>'
-            '</section>'
+            '<p class="note">'
+            + html.escape(say('Monthly & annual salaries only · min_sample={n} per currency.', n=min_n))
+            + '</p></section>'
         )
 
     profs = payload.get('top_professions') or []
@@ -586,10 +599,10 @@ def _render_single_sections_html(
                 f'{ch_cell}'
                 '</tr>'
             )
-        ch_hdr = '<th class="num">Change</th>' if show_change else ''
+        ch_hdr = f'<th class="num">{say("Change")}</th>' if show_change else ''
         profs_html = (
-            '<section class="card"><h2>Top professions</h2>'
-            f'<table><thead><tr><th>Profession</th><th class="num">Open</th>{ch_hdr}</tr></thead>'
+            f'<section class="card"><h2>{say("Top professions")}</h2>'
+            f'<table><thead><tr><th>{say("Profession")}</th><th class="num">{say("Open")}</th>{ch_hdr}</tr></thead>'
             f'<tbody>{"".join(p_rows)}</tbody></table></section>'
         )
 
@@ -608,7 +621,7 @@ def _render_single_sections_html(
                 f'<span class="bar-val">{pct:.1f}%</span>'
                 '</div>'
             )
-        skills_html = f'<section class="card"><h2>Top skills in demand</h2>{"".join(s_rows)}</section>'
+        skills_html = f'<section class="card"><h2>{say("Top skills in demand")}</h2>{"".join(s_rows)}</section>'
 
     cities = (payload.get('top_cities') or [])[:cities_limit]
     cities_html = ''
@@ -620,10 +633,10 @@ def _render_single_sections_html(
             '</tr>'
             for row in cities
         )
-        note_html = f'<p class="note">{html.escape(str(payload["top_cities_note"]))}</p>' if include_cities_note else ''
+        note_html = f'<p class="note">{html.escape(say(payload["top_cities_note"]))}</p>' if include_cities_note else ''
         cities_html = (
-            '<section class="card"><h2>Top cities</h2>'
-            '<table><thead><tr><th>City</th><th class="num">Open</th></tr></thead>'
+            f'<section class="card"><h2>{say("Top cities")}</h2>'
+            f'<table><thead><tr><th>{say("City")}</th><th class="num">{say("Open")}</th></tr></thead>'
             f'<tbody>{c_rows}</tbody></table>'
             f'{note_html}'
             '</section>'
@@ -641,6 +654,7 @@ def _render_single_sections_html(
 
 def _wrap_html_document(*, title: str, lang: str, badges_html: str, body_html: str) -> str:
     esc_title = html.escape(title, quote=True)
+    say = phrases(lang)
     return f"""<!DOCTYPE html>
 <html lang="{html.escape(lang, quote=True)}">
 <head>
@@ -656,7 +670,7 @@ def _wrap_html_document(*, title: str, lang: str, badges_html: str, body_html: s
     <div class="pill-row">{badges_html}</div>
   </header>
   {body_html}
-  <footer>Generated with <code>careerflow report</code> · Data updated daily on <a href="https://careerflow.live">careerflow.live</a></footer>
+  <footer>{say('Generated with')} <code>careerflow report</code> · {say('Data updated daily on')} <a href="https://careerflow.live">careerflow.live</a></footer>
 </main>
 </body>
 </html>
@@ -665,17 +679,18 @@ def _wrap_html_document(*, title: str, lang: str, badges_html: str, body_html: s
 
 def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
     """Render a self-contained single-file HTML report (zero external JS/CSS/fonts)."""
-    upd = html.escape(str(payload.get('updated') or 'n/a'), quote=True)
+    say = phrases(lang)
+    upd = html.escape(str(payload.get('updated') or say('n/a')), quote=True)
 
     if payload.get('mode') == 'markets':
         reports: list[dict[str, Any]] = list(payload.get('reports') or [])
         market_names = ' vs '.join(country_market_label(str(r['country']).lower(), lang) for r in reports)
         prof = payload.get('profession')
-        raw_title = f'{local_profession(str(prof), lang)} · {market_names}' if prof else f'IT Market Report · {market_names}'
+        raw_title = f'{local_profession(str(prof), lang)} · {market_names}' if prof else f'{say("IT Market Report")} · {market_names}'
         badges: list[str] = [
             f'<span class="pill">{html.escape(" vs ".join(payload.get("countries") or []))}</span>',
-            f'<span class="pill">Updated {upd}</span>',
-            f'<span class="pill">{int(payload["days"])}d window</span>',
+            f'<span class="pill">{say("Updated")} {upd}</span>',
+            f'<span class="pill">{say("{n}d window", n=int(payload["days"]))}</span>',
         ]
         for fk, fv in (payload.get('filters') or {}).items():
             if fv:
@@ -683,8 +698,8 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
 
         show_jun = any(isinstance(r.get('juniors'), dict) for r in reports)
         show_sal = any(isinstance(r.get('salaries'), dict) for r in reports)
-        jun_hdr = '<th class="num">Junior</th>' if show_jun else ''
-        sal_hdr = '<th class="num">Median salary</th>' if show_sal else ''
+        jun_hdr = f'<th class="num">{say("Junior")}</th>' if show_jun else ''
+        sal_hdr = f'<th class="num">{say("Median salary")}</th>' if show_sal else ''
         comp_rows = []
         for rep in reports:
             m_lbl = html.escape(country_market_label(str(rep['country']).lower(), lang))
@@ -707,9 +722,9 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
                 f'<td class="num">{new_txt}</td>{jun_cell}{sal_cell}<td>{top_sk}</td></tr>'
             )
         comp_html = (
-            '<section class="card"><h2>Market comparison</h2>'
-            f'<table><thead><tr><th>Market</th><th class="num">Open (local / remote)</th>'
-            f'<th class="num">New (7d)</th>{jun_hdr}{sal_hdr}<th>Top skills</th></tr></thead>'
+            f'<section class="card"><h2>{say("Market comparison")}</h2>'
+            f'<table><thead><tr><th>{say("Market")}</th><th class="num">{say("Open (local / remote)")}</th>'
+            f'<th class="num">{say("New (7d)")}</th>{jun_hdr}{sal_hdr}<th>{say("Top skills")}</th></tr></thead>'
             f'<tbody>{"".join(comp_rows)}</tbody></table></section>'
         )
         market_blocks = []
@@ -724,7 +739,7 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
                 include_cities_note=False,
             )
             market_blocks.append(f'<section class="role-block"><h3>{m_title}</h3>{inner}</section>')
-        note_html = f'<p class="note">{html.escape(str(payload["top_cities_note"]))}</p>'
+        note_html = f'<p class="note">{html.escape(say(payload["top_cities_note"]))}</p>'
         return _wrap_html_document(
             title=raw_title,
             lang=lang,
@@ -737,8 +752,8 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
     c_short = country_short(eff_country, lang)
 
     filter_badges: list[str] = [f'<span class="pill">{html.escape(c_short)}</span>']
-    filter_badges.append(f'<span class="pill">Updated {upd}</span>')
-    filter_badges.append(f'<span class="pill">{int(payload["days"])}d window</span>')
+    filter_badges.append(f'<span class="pill">{say("Updated")} {upd}</span>')
+    filter_badges.append(f'<span class="pill">{say("{n}d window", n=int(payload["days"]))}</span>')
     for fk, fv in (payload.get('filters') or {}).items():
         if fv:
             filter_badges.append(f'<span class="pill">{html.escape(f"{fk}: {fv}")}</span>')
@@ -748,7 +763,7 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
         role_names = ' vs '.join(local_profession(str(r['profession']), lang) for r in reports)
         raw_title = f'{role_names} · {market_lbl}'
         show_jun = any(isinstance(r.get('juniors'), dict) for r in reports)
-        jun_hdr = '<th class="num">Junior</th>' if show_jun else ''
+        jun_hdr = f'<th class="num">{say("Junior")}</th>' if show_jun else ''
         comp_rows = []
         for rep in reports:
             role_lbl = html.escape(local_profession(str(rep['profession']), lang))
@@ -771,9 +786,9 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
                 f'<td class="num">{new_txt}</td>{jun_cell}<td class="num">{sal_txt}</td><td>{top_sk}</td></tr>'
             )
         comp_html = (
-            '<section class="card"><h2>Comparison</h2>'
-            f'<table><thead><tr><th>Role</th><th class="num">Open ({html.escape(c_short)} / remote)</th>'
-            f'<th class="num">New (7d)</th>{jun_hdr}<th class="num">Median salary</th><th>Top skills</th></tr></thead>'
+            f'<section class="card"><h2>{say("Comparison")}</h2>'
+            f'<table><thead><tr><th>{say("Role")}</th><th class="num">{say("Open ({market} / remote)", market=html.escape(c_short))}</th>'
+            f'<th class="num">{say("New (7d)")}</th>{jun_hdr}<th class="num">{say("Median salary")}</th><th>{say("Top skills")}</th></tr></thead>'
             f'<tbody>{"".join(comp_rows)}</tbody></table></section>'
         )
         role_blocks = []
@@ -788,7 +803,7 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
                 include_cities_note=False,
             )
             role_blocks.append(f'<section class="role-block"><h3>{r_title}</h3>{inner}</section>')
-        note_html = f'<p class="note">{html.escape(str(payload["top_cities_note"]))}</p>'
+        note_html = f'<p class="note">{html.escape(say(payload["top_cities_note"]))}</p>'
         return _wrap_html_document(
             title=raw_title,
             lang=lang,
@@ -800,7 +815,7 @@ def render_report_html(payload: dict[str, Any], *, lang: str = 'en') -> str:
     raw_title = (
         f'{local_profession(str(prof), lang)} · {market_lbl}'
         if prof
-        else f'IT Market Report · {market_lbl}'
+        else f'{say("IT Market Report")} · {market_lbl}'
     )
     body_html = _render_single_sections_html(payload, lang=lang, grad_id='cfArea')
     return _wrap_html_document(

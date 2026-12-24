@@ -13,6 +13,7 @@ from careerflow_cli.fit import VacancyFit
 from careerflow_cli.i18n import fmt_app_status, tr_cli
 from careerflow_cli.searches import vacancy_id
 
+MAX_SINCE_DAYS = 365
 _SINCE_RE = re.compile(r'^\s*(\d+)\s*([hdwHDW])\s*$')
 _MIN_SALARY_RE = re.compile(
     r'^\s*([$€₽])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге|руб\.?|₽)?\s*$',
@@ -260,6 +261,14 @@ def parse_min_salary(raw: str, *, default_country: str = 'kz') -> float:
     return amount * _CURRENCY_TO_KZT.get(cur, 1.0)
 
 
+def market_min_salary(threshold_kzt: float | None, country: str | None) -> int | None:
+    """A `parse_min_salary` threshold in the currency the server compares in: tenge for Kazakhstan, roubles for Russia."""
+    if threshold_kzt is None:
+        return None
+    currency = 'RUB' if str(country or 'kz').strip().lower() == 'ru' else 'KZT'
+    return min(max(1, int(threshold_kzt / _CURRENCY_TO_KZT[currency])), 100_000_000)
+
+
 def _vacancy_monthly_upper_kzt(item: dict[str, Any]) -> float | None:
     lo_raw = item.get('salary_min')
     hi_raw = item.get('salary_max')
@@ -366,11 +375,10 @@ def parse_since(raw: str) -> timedelta:
     unit = match.group(2).lower()
     if amount <= 0:
         raise ValueError(f'Invalid --since period "{raw}". Duration must be positive.')
-    if unit == 'h':
-        return timedelta(hours=amount)
-    if unit == 'd':
-        return timedelta(days=amount)
-    return timedelta(weeks=amount)
+    hours = amount * {'h': 1, 'd': 24, 'w': 24 * 7}[unit]
+    if hours > MAX_SINCE_DAYS * 24:
+        raise ValueError(f'Invalid --since period "{raw}". The longest is {MAX_SINCE_DAYS}d.')
+    return timedelta(hours=hours)
 
 
 def since_to_published_after(raw: str, *, now: datetime | None = None) -> str:
@@ -588,17 +596,17 @@ def format_vacancies_markdown(
     cli = tr_cli(lang)
     include_fit = fits is not None
     include_eligibility = any(bool(format_vacancy_eligibility(i, lang)) for i in items)
-    headers = ['#', 'Title', 'Company', 'Place']
+    headers = ['#', cli['col_title'], cli['col_company'], cli['col_place']]
     aligns = ['---:', '---', '---', '---']
     if include_eligibility:
         headers.append(cli['vac_col_eligibility'])
         aligns.append('---')
-    headers.extend(['Salary', 'Age'])
+    headers.extend([cli['vac_col_salary'], cli['vac_col_age']])
     aligns.extend(['---:', '---:'])
     if include_fit:
         headers.extend([cli['vac_col_fit'], cli['vac_col_missing']])
         aligns.extend(['---:', '---'])
-    headers.append('Source')
+    headers.append(cli['col_source'])
     aligns.append('---')
     lines = [
         '| ' + ' | '.join(headers) + ' |',
@@ -991,11 +999,10 @@ def dedupe_vacancies(
     result: list[dict[str, Any]] = []
     merged_count = 0
     for marker in order:
-        if len(marker) == 2 and marker[0] == '__single__':
-            result.append(singles[int(marker[1])])
+        if len(marker) == 2:
+            result.append(singles[marker[1]])
             continue
-        group_key = (str(marker[0]), str(marker[1]), str(marker[2]), str(marker[3]))
-        group = groups[group_key]
+        group = groups[marker]
         if len(group) == 1:
             result.append(group[0])
             continue

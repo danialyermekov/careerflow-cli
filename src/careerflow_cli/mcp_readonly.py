@@ -4,6 +4,8 @@ Keeping every public market tool registered in one place prevents the local stdi
 (`careerflow mcp`) and the hosted streamable-HTTP endpoint (`https://careerflow.live/mcp`)
 from drifting apart.
 """
+# pyright: reportInvalidTypeForm=false
+# The parameters below take their JSON Schema hints from tables, which a type checker cannot follow.
 from __future__ import annotations
 
 from collections.abc import Callable

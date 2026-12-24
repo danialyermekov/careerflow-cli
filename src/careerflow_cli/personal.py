@@ -112,9 +112,11 @@ async def run_login(
     args: argparse.Namespace,
     console: Console,
     client: CareerFlowClient,
+    lang: str = 'en',
     *,
     poll_sleep: Any = asyncio.sleep,
 ) -> int:
+    cli = tr_cli(lang)
     device_name = args.device_name or default_device_name()
     started = await client.cli_auth_start(device_name)
     user_code = str(started['user_code'])
@@ -124,10 +126,10 @@ async def run_login(
     expires_in = max(30, int(started.get('expires_in') or 600))
 
     console.print(Panel(
-        f'Code: [bold #FAFAFA]{user_code}[/]\n'
-        f'Link: [underline #16A34A link={url}]{url}[/]\n'
-        f'[{TEXT_MUTED}]Confirm sign-in in your browser. Waiting up to {expires_in // 60} min (Ctrl+C to cancel)...[/]',
-        title='CareerFlow CLI sign-in',
+        f"{cli['login_code']}: [bold #FAFAFA]{user_code}[/]\n"
+        f"{cli['login_link']}: [underline #16A34A link={url}]{url}[/]\n"
+        f"[{TEXT_MUTED}]{cli['login_wait'].format(minutes=expires_in // 60)}[/]",
+        title=cli['login_title'],
         border_style='#3F3F46',
     ))
 
@@ -148,32 +150,33 @@ async def run_login(
                 token = str(polled['token'])
                 break
             if status == 'denied':
-                console.print(f'[bold {RED}]Sign-in was declined in the browser.[/]')
+                console.print(f"[bold {RED}]{cli['login_denied']}[/]")
                 return 1
-            console.print(f'[bold {RED}]Sign-in code expired. Run `careerflow login` again.[/]')
+            console.print(f"[bold {RED}]{cli['login_expired']}[/]")
             return 1
     except KeyboardInterrupt:
-        console.print(f'[{TEXT_MUTED}]Sign-in cancelled.[/]')
+        console.print(f"[{TEXT_MUTED}]{cli['login_cancelled']}[/]")
         return 130
 
     if not token:
-        console.print(f'[bold {RED}]Timed out waiting for browser confirmation.[/]')
+        console.print(f"[bold {RED}]{cli['login_timeout']}[/]")
         return 1
 
     storage = save_token(token, client.base_url)
     client.set_token(token)
-    display_name = 'CareerFlow user'
+    display_name = cli['login_user']
     try:
         acct = await client.account()
         display_name = str(acct.get('display_name') or display_name)
     except ApiError:
         pass
-    where = 'OS keyring' if storage == 'keyring' else 'owner-only credentials file'
-    console.print(f'[bold {GREEN}]Signed in[/] as [bold #FAFAFA]{display_name}[/] ({where}).')
+    where = cli['login_keyring'] if storage == 'keyring' else cli['login_file']
+    as_who = cli['login_as'].format(name=f'[bold #FAFAFA]{markup_escape(display_name)}[/]', where=where)
+    console.print(f"[bold {GREEN}]{cli['login_done']}[/] {as_who}")
     return 0
 
 
-async def run_logout(console: Console, client: CareerFlowClient) -> int:
+async def run_logout(console: Console, client: CareerFlowClient, lang: str = 'en') -> int:
     if client.is_authenticated:
         try:
             await client.cli_auth_logout()
@@ -182,7 +185,9 @@ async def run_logout(console: Console, client: CareerFlowClient) -> int:
                 raise
     clear_token(client.base_url)
     client.set_token(None)
-    console.print(f'[bold {GREEN}]Signed out[/] and removed local credentials.')
+    cli = tr_cli(lang)
+    rest = cli['logout_rest']
+    console.print(f"[bold {GREEN}]{cli['logout_done']}[/]{'' if rest.startswith(',') else ' '}{rest}")
     return 0
 
 
@@ -353,7 +358,7 @@ async def run_applications(
 
     missing = (summary.get('missing_in_rejections') or [])[:5]
     if missing:
-        gaps = ', '.join(f"{skill_label(m['skill'])} ({m['rejections']})" for m in missing)
+        gaps = ', '.join(f"{markup_escape(skill_label(m['skill']))} ({m['rejections']})" for m in missing)
         console.print(f"[{AMBER}]{cli['apps_missing_rejections']}[/] {gaps}")
     return 0
 
@@ -611,7 +616,7 @@ async def run_history(
             local_profession(str(prof), lang),
             score_str,
             str(done),
-            ', '.join(str(s) for s in skills[:6]) + ('…' if len(skills) > 6 else ''),
+            Text(', '.join(str(s) for s in skills[:6]) + ('…' if len(skills) > 6 else '')),
         )
     console.print(tbl)
     return 0
@@ -777,12 +782,12 @@ async def run_roadmap(
     if open_steps:
         first = open_steps[0]
         lines.append(f"\n[bold {GREEN}]{str(strings['plan_next_step']).format(total=len(open_steps))}[/]")
-        lines.append(f'  [bold #FAFAFA]{skill_label(first["skill"])}[/]{meta(first)}')
+        lines.append(f'  [bold #FAFAFA]{markup_escape(skill_label(first["skill"]))}[/]{meta(first)}')
         course = main_course(first['info'])
         if course:
-            title = str(course.get('title') or '')[:60]
-            url = str(course.get('course_url') or '')
-            platform_name = str(course.get('platform') or '')
+            title = markup_escape(str(course.get('title') or '')[:60])
+            url = str(course.get('course_url') or '').replace('[', '%5B').replace(']', '%5D')
+            platform_name = markup_escape(str(course.get('platform') or ''))
             link = f'[underline #A1A1AA link={url}]{title}[/]' if url else title
             lines.append(f'  [{TEXT_MUTED}]→[/] {link} [{TEXT_MUTED}]{platform_name}[/]')
         else:
@@ -790,7 +795,7 @@ async def run_roadmap(
         if len(open_steps) > 1:
             lines.append(f"\n[bold #A1A1AA]{strings['plan_then']}[/]")
             for number, step in enumerate(open_steps[1:], start=2):
-                lines.append(f'  [{TEXT_MUTED}]{number:>2}.[/] {skill_label(step["skill"])}{meta(step)}')
+                lines.append(f'  [{TEXT_MUTED}]{number:>2}.[/] {markup_escape(skill_label(step["skill"]))}{meta(step)}')
     elif total_steps:
         lines.append(
             f"\n[bold {GREEN}]{cli['roadmap_all_done_head']}[/] "
@@ -800,7 +805,7 @@ async def run_roadmap(
     if learned:
         lines.append(
             f"\n[bold #A1A1AA]{strings['plan_learned']}[/]  "
-            + ', '.join(f'[{GREEN}]✓[/] {skill_label(step["skill"])}' for step in learned)
+            + ', '.join(f'[{GREEN}]✓[/] {markup_escape(skill_label(step["skill"]))}' for step in learned)
         )
     reminder = cli['roadmap_remind_on'] if progress.get('remindWeekly') else cli['roadmap_remind_off']
     pace_str = cli['roadmap_pace_val'].format(weekly=weekly) if weekly else cli['roadmap_pace_unset']
@@ -896,7 +901,7 @@ async def run_courses(
         cell = Text(title, style=f'link {url}') if url else Text(title)
         price = fmt_course_price(course.get('price_type'), lang)
         rating = f"{float(course['rating']):.1f}" if course.get('rating') else '—'
-        tbl.add_row(cell, str(course.get('platform') or '—'), price, rating)
+        tbl.add_row(cell, Text(str(course.get('platform') or '—')), price, rating)
     console.print(tbl)
     return 0
 
@@ -949,7 +954,7 @@ async def run_ask(
     if args.as_json:
         print(json.dumps({'provider': provider, 'session_id': session_id, 'response': answer}, ensure_ascii=False, indent=2))
         return 0
-    console.print(Panel(answer or '(empty response)', title=f'CareerFlow Assistant ({provider})', border_style='#3F3F46'))
+    console.print(Panel(Text(answer or '(empty response)'), title=f'CareerFlow Assistant ({provider})', border_style='#3F3F46'))
     return 0
 
 

@@ -85,6 +85,9 @@ def test_vacancies_me_companies_and_search_save_eligibility(
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests_seen.append(request)
+        if request.url.path == '/market/companies':
+            return httpx.Response(200, json={'country': 'KZ', 'total': 1, 'items': [
+                {'company': 'GlobalCo', 'open': 1, 'with_salary': 0, 'top_skills': [], 'sources': ['himalayas']}]})
         if request.url.path == '/market/vacancies':
             # Simulate server returning all items (tests client-side guarantee + query param forwarding)
             return httpx.Response(200, json={'total': len(SAMPLE_ITEMS), 'items': SAMPLE_ITEMS})
@@ -102,6 +105,7 @@ def test_vacancies_me_companies_and_search_save_eligibility(
     assert main(['companies', '--eligibility', 'worldwide', '--json'], client=client_c) == 0
     comp_out = json.loads(capsys.readouterr().out)
     assert [c['company'] for c in comp_out['companies']] == ['GlobalCo']
+    assert requests_seen[-1].url.params.get('eligibility') == 'worldwide'
 
     # me --eligibility kz
     client_m = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)

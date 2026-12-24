@@ -1,7 +1,6 @@
 """Bucketed local store for vacancies already shown/seen by an agent or CLI user."""
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -10,6 +9,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from careerflow_cli.config import config_path
+from careerflow_cli.storage import read_json_dict, write_json
 
 DEFAULT_SEEN_BUCKET = 'default'
 MAX_SEEN_PER_BUCKET = 2000
@@ -73,15 +73,7 @@ def normalize_seen_key(value: str | dict[str, Any]) -> str:
 
 
 def load_seen_buckets(path: Path | None = None) -> dict[str, list[dict[str, str]]]:
-    target = path or seen_store_path()
-    if not target.is_file():
-        return {}
-    try:
-        raw = json.loads(target.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(raw, dict):
-        return {}
+    raw = read_json_dict(path or seen_store_path())
     out: dict[str, list[dict[str, str]]] = {}
     for bucket_name, entries in raw.items():
         if not isinstance(bucket_name, str) or not isinstance(entries, list):
@@ -107,13 +99,12 @@ def load_seen_buckets(path: Path | None = None) -> dict[str, list[dict[str, str]
 
 def save_seen_buckets(data: dict[str, list[dict[str, str]]], path: Path | None = None) -> Path:
     target = path or seen_store_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
     pruned = {
         k: v[-MAX_SEEN_PER_BUCKET:]
         for k, v in data.items()
         if isinstance(k, str) and v
     }
-    target.write_text(json.dumps(pruned, ensure_ascii=False, indent=2), encoding='utf-8')
+    write_json(target, pruned)
     return target
 
 

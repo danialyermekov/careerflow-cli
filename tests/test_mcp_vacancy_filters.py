@@ -181,7 +181,7 @@ async def test_mcp_match_forwards_since_min_salary_exclude_and_supports_dedupe(t
     body = bodies[0]
     assert body.get('published_after')
     assert body.get('has_salary') is True
-    assert body.get('min_salary') == 1_000_000  # 200k RUB * 5 KZT/RUB
+    assert body.get('min_salary') == 200_000  # roubles: the server compares in the market's currency
     assert body.get('exclude') == '1c, php'
 
     assert len(res['items']) == 1

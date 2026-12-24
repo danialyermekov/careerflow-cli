@@ -9,6 +9,8 @@ signed in with `careerflow login`, application tracking tools (`track_applicatio
 compact and never carry vacancy descriptions; every source, hh included, returns the
 same extracted fields (place, work format, level, salary, date, skills and fit).
 """
+# pyright: reportInvalidTypeForm=false
+# The parameters below take their JSON Schema hints from tables, which a type checker cannot follow.
 from __future__ import annotations
 
 import asyncio
@@ -28,6 +30,7 @@ from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
     normalize_city,
+    server_exclude,
     source_name,
     validate_eligibility_for_country,
 )
@@ -38,20 +41,13 @@ from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
     dedupe_vacancies,
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
     format_vacancy_eligibility,
     format_vacancy_place,
     format_vacancy_salary,
     normalize_vacancy_level,
     parse_exclude_terms,
-    parse_min_salary,
-    parse_since,
-    since_to_published_after,
 )
-from careerflow_cli.fit import canonicalize_skills, fit_from_match_item
+from careerflow_cli.fit import canonicalize_skills, count_or, fit_from_match_item
 from careerflow_cli.mcp_extras import (
     tool_get_my_profile,
     tool_saved_searches,
@@ -78,6 +74,7 @@ from careerflow_cli.seen_store import (
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+from careerflow_cli.vacancy_filter import VacancyFilter
 
 MCP_COUNTRIES: tuple[str, ...] = tuple(c.upper() for c in COUNTRIES)
 APPLICATION_STATUSES: tuple[str, ...] = ('applied', 'interview', 'offer', 'rejected', 'no_response')
@@ -351,16 +348,20 @@ async def tool_search_vacancies(
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped = max(1, min(int(limit), 50))
     clean_q = query.strip()[:100] if query and query.strip() else None
-    clean_since = since.strip() if since and since.strip() else None
-    since_delta = parse_since(clean_since) if clean_since else None
-    pub_after = since_to_published_after(clean_since) if clean_since else None
-    clean_min_sal = min_salary.strip() if min_salary and min_salary.strip() else None
-    min_salary_kzt = parse_min_salary(clean_min_sal, default_country=resolved_country) if clean_min_sal else None
-    exclude_terms = parse_exclude_terms(exclude)
+    wanted = VacancyFilter.parse(
+        resolved_country,
+        eligibility=resolved_elig,
+        since=since,
+        min_salary=min_salary,
+        exclude=exclude,
+        salary_only=salary_only,
+    )
 
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
     seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
-    has_client_filter = bool(min_salary_kzt is not None or exclude_terms or dedupe)
+    # The server filters by salary and exclusions; only a list longer than it accepts is finished here.
+    unsent_exclude = parse_exclude_terms(server_exclude(exclude)) != parse_exclude_terms(exclude)
+    has_client_filter = bool(dedupe or unsent_exclude)
     extra = (
         (min(seen_count, 50) if exclude_seen else 0)
         + (min(len(applied_map), 30) if hide_applied else 0)
@@ -374,21 +375,12 @@ async def tool_search_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
-        eligibility=resolved_elig,
-        published_after=pub_after,
         q=clean_q,
-        has_salary=True if (salary_only or min_salary_kzt is not None) else None,
         source=resolved_src,
-        country=resolved_country,
+        **wanted.query(),
         limit=fetch_limit,
     )
-    items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
-    if since_delta is not None:
-        items = filter_since(items, since_delta)
-    if min_salary_kzt is not None:
-        items = filter_min_salary(items, min_salary_kzt)
-    if exclude_terms:
-        items = filter_exclude(items, exclude_terms)
+    items = wanted.apply(list(data.get('items') or []))
     deduped_skipped = 0
     if dedupe:
         items, deduped_skipped = dedupe_vacancies(items, country=resolved_country)
@@ -669,13 +661,9 @@ async def tool_match_skills_to_vacancies(
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     validate_eligibility_for_country(resolved_elig, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
-    clean_since = since.strip() if since and since.strip() else None
-    since_delta = parse_since(clean_since) if clean_since else None
-    pub_after = since_to_published_after(clean_since) if clean_since else None
-    clean_min_sal = min_salary.strip() if min_salary and min_salary.strip() else None
-    min_salary_kzt = parse_min_salary(clean_min_sal, default_country=resolved_country) if clean_min_sal else None
-    clean_exclude = exclude.strip()[:200] if exclude and exclude.strip() else None
-    exclude_terms = parse_exclude_terms(clean_exclude)
+    wanted = VacancyFilter.parse(
+        resolved_country, eligibility=resolved_elig, since=since, min_salary=min_salary, exclude=exclude
+    )
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped_limit = max(1, min(int(limit), 25))
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
@@ -686,13 +674,7 @@ async def tool_match_skills_to_vacancies(
 
     def _keep_item(item: dict[str, Any]) -> bool:
         nonlocal seen_skipped, applied_skipped
-        if since_delta is not None and not filter_since([item], since_delta):
-            return False
-        if resolved_elig and not filter_by_eligibility([item], resolved_elig):
-            return False
-        if min_salary_kzt is not None and not filter_min_salary([item], min_salary_kzt):
-            return False
-        if exclude_terms and not filter_exclude([item], exclude_terms):
+        if not wanted.apply([item]):
             return False
         if exclude_seen and seen_keys:
             key = normalize_seen_key(item)
@@ -705,10 +687,7 @@ async def tool_match_skills_to_vacancies(
         return True
 
     use_filter = bool(
-        since_delta is not None
-        or resolved_elig
-        or min_salary_kzt is not None
-        or exclude_terms
+        wanted.active
         or (exclude_seen and seen_keys)
         or (hide_applied and applied_map)
     )
@@ -720,12 +699,7 @@ async def tool_match_skills_to_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
-        eligibility=resolved_elig,
-        published_after=pub_after,
-        has_salary=True if min_salary_kzt is not None else None,
-        min_salary=round(min_salary_kzt) if min_salary_kzt is not None else None,
-        exclude=clean_exclude,
-        country=resolved_country,
+        **wanted.query(),
         missing_max=missing_max,
         sort='fit',
         limit=fetch_target,
@@ -743,7 +717,7 @@ async def tool_match_skills_to_vacancies(
     missing_2_3 = int(counts.get('almost') or 0)
     ready_count = missing_0 + missing_1
     total_open = int(counts.get('all') or data.get('total') or len(items))
-    matched_count = int(data.get('total') if data.get('total') is not None else len(items))
+    matched_count = count_or(data, 'total', len(items))
 
     marked_seen = 0
     if mark_seen and items:
@@ -973,7 +947,7 @@ def _load_mcp_server_class() -> Any:
     except ImportError:
         pass
     try:
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.fastmcp import FastMCP  # pyright: ignore[reportAttributeAccessIssue]
         return FastMCP
     except ImportError as error:
         raise ImportError(MCP_INSTALL_HINT) from error

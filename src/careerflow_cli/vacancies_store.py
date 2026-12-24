@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from careerflow_cli.config import config_path
+from careerflow_cli.storage import write_json
 
 
 def last_vacancies_path() -> Path:
@@ -34,8 +35,7 @@ def save_last_vacancies(items: list[dict[str, Any]], *, path: Path | None = None
         for item in items
     ]
     with contextlib.suppress(OSError):
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(compact, ensure_ascii=False, indent=2), encoding='utf8')
+        write_json(target, compact)
 
 
 def load_last_vacancies(*, path: Path | None = None) -> list[dict[str, Any]]:

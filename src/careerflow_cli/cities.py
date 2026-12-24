@@ -8,6 +8,7 @@ from collections import Counter
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.table import Table
 from rich.text import Text
 
@@ -22,6 +23,7 @@ from careerflow_cli.me import (
     is_hourly_salary,
     is_monthly_or_annual_salary,
 )
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import format_professions, profession_value, resolve_professions
 
 DEFAULT_CITIES_LIMIT = 200
@@ -238,9 +240,11 @@ async def run_cities(
         sys.stdout.write(buf.getvalue())
         return 0
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f"| # | {cli['cities_col_location']} | Open | Share | O / H / R | {cli['cities_col_salary']} | Top skills |",
+            (f"| # | {cli['cities_col_location']} | {say('Open')} | {say('Share')} | {say('O / H / R')} "
+            f"| {cli['cities_col_salary']} | {say('Top skills')} |"),
             '| ---: | --- | ---: | ---: | ---: | --- | --- |',
         ]
         for idx, r in enumerate(rows, start=1):
@@ -275,23 +279,23 @@ async def run_cities(
     tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['cities_col_location'], style='bold #FAFAFA')
-    tbl.add_column('Open', justify='right')
-    tbl.add_column('Share', justify='right', style=TEXT_MUTED)
-    tbl.add_column('O / H / R', justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['col_open'], justify='right')
+    tbl.add_column(cli['col_share'], justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['col_formats'], justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['cities_col_salary'])
-    tbl.add_column('Top skills', max_width=28, style=TEXT_MUTED)
+    tbl.add_column(cli['col_skills'], max_width=28, style=TEXT_MUTED)
 
     for idx, r in enumerate(rows, start=1):
         sal_str = _format_medians(r['medians'])
         sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
         tbl.add_row(
             str(idx),
-            r['location'],
+            markup_escape(r['location']),
             fmt_count(r['open']),
             f"{r['share_pct']}%",
             f"{r['office']} / {r['hybrid']} / {r['remote']}",
             sal_cell,
-            ', '.join(r['top_skills']) or '—',
+            markup_escape(', '.join(r['top_skills'])) or '—',
         )
 
     console.print(tbl)

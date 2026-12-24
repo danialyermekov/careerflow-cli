@@ -127,6 +127,15 @@ ALIASES: dict[str, str] = {
     'dev': 'Software Engineer',
     'developer': 'Software Engineer',
     'разработчик': 'Software Engineer',
+    'devops engineer': 'Cloud Engineer',
+    'devops / cloud engineer': 'Cloud Engineer',
+    'cybersecurity': 'Security Engineer',
+    'cybersecurity engineer': 'Security Engineer',
+    'it support / helpdesk': 'IT Support Specialist',
+    'аналитик данных': 'Data Analyst',
+    'дата саентист': 'Data Scientist',
+    'дата инженер': 'Data Engineer',
+    'бизнес аналитик': 'Business Analyst',
 }
 
 

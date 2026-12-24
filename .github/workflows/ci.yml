@@ -19,24 +19,27 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ['3.11', '3.13']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked --extra dev
       - run: uv run --locked --extra dev ruff check .
-      - run: uv run --locked --extra dev pytest -q
+      - name: Types
+        if: matrix.os == 'ubuntu-latest'
+        run: uv run --locked --extra dev --extra mcp pyright
+      - run: uv run --locked --extra dev pytest -q --cov --cov-report=term:skip-covered
       - name: MCP server with the real SDK
         run: uv run --locked --extra dev --extra mcp pytest -q tests/test_integration_combined.py
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           python-version: '3.12'
       - name: Versions match

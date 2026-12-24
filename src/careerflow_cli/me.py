@@ -3,12 +3,12 @@ import argparse
 import json
 import statistics
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import (
@@ -23,29 +23,23 @@ from careerflow_cli.api import (
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.export import (
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
-    format_vacancy_age,
     format_vacancy_eligibility,
-    format_vacancy_level,
     format_vacancy_place,
     format_vacancy_salary,
     format_work_format,
-    parse_exclude_terms,
-    parse_min_salary,
     parse_published_at,
 )
 from careerflow_cli.fit import (
     VacancyFit,
     compute_fit,
+    count_or,
     fit_from_match_item,
     fit_sort_key,
     resolve_user_skills,
     top_missing_skills,
 )
 from careerflow_cli.i18n import country_market_label, country_short, tr_cli
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     format_professions,
     normalize_place,
@@ -54,6 +48,8 @@ from careerflow_cli.professions import (
 )
 from careerflow_cli.searches import vacancy_id
 from careerflow_cli.vacancies_store import save_last_vacancies
+from careerflow_cli.vacancy_filter import VacancyFilter
+from careerflow_cli.vacancy_table import fit_style, print_vacancy_rows
 
 DEFAULT_ME_DAYS = 7
 DEFAULT_ME_MISSING_MAX = 1
@@ -207,6 +203,7 @@ def _build_scope_label(
 
 def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
     cli = tr_cli(lang)
+    say = phrases(lang)
     lines: list[str] = [f"## {cli['me_title'].format(days=payload['days'])}"]
     skills_str = ', '.join(skill_label(s) for s in payload['skills'])
     lines.append(f"- **{cli['me_skills_label']}:** {skills_str}")
@@ -217,9 +214,9 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
     if payload['medians']:
         sample_sz = int(payload.get('salary_sample_size') or 0)
         med_str = ', '.join(
-            f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in payload['medians']
+            f"{fmt_money(m['median'], m['currency'])}/{cli['per_month']} (n={m['count']})" for m in payload['medians']
         )
-        sample_suffix = f' [sample of {sample_sz}]' if sample_sz > 0 else ''
+        sample_suffix = f" [{say('sample of {n}', n=sample_sz)}]" if sample_sz > 0 else ''
         lines.append(f"- **{cli['me_salary_label']}:** {med_str}{sample_suffix}")
     if payload['top_missing']:
         gaps = ', '.join(f"{g['skill']} ({g['count']})" for g in payload['top_missing'])
@@ -228,7 +225,8 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
     if top_new:
         lines.append('')
         lines.append(f"### {cli['me_top_new_title'].format(count=len(top_new), days=payload['days'])}")
-        lines.append(f"| # | Title | Company | Place | Salary | {cli['vac_col_fit']} | {cli['vac_col_missing']} | Source |")
+        lines.append(f"| # | {say('Title')} | {say('Company')} | {say('Place')} | {say('Salary')} "
+                     f"| {cli['vac_col_fit']} | {cli['vac_col_missing']} | {say('Source')} |")
         lines.append('| ---: | --- | --- | --- | ---: | ---: | --- | --- |')
         for idx, entry in enumerate(top_new, start=1):
             title = str(entry.get('title') or '').replace('|', '\\|')
@@ -286,15 +284,17 @@ async def run_me(
     work_format = getattr(args, 'work_format', None)
     eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
     level = getattr(args, 'level', None)
-    min_salary_raw = getattr(args, 'min_salary', None)
-    min_salary_kzt = parse_min_salary(min_salary_raw, default_country=eff_country) if min_salary_raw else None
-    exclude_raw = getattr(args, 'exclude', None)
-    exclude_terms = parse_exclude_terms(exclude_raw)
+    filters = VacancyFilter.parse(
+        eff_country,
+        eligibility=eligibility,
+        min_salary=getattr(args, 'min_salary', None),
+        exclude=getattr(args, 'exclude', None),
+    )
 
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
     window = timedelta(days=days)
     cutoff = ref_now - window
-    cutoff_iso = cutoff.isoformat()
+    recent = replace(filters, since=window)
 
     # Prefer server-side POST /market/vacancies/match for full-market accuracy (fallback to GET on 404/405).
     used_server_match = False
@@ -317,11 +317,7 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
-            min_salary=min_salary_kzt,
-            exclude=exclude_raw,
+            **filters.query(),
             missing_max=missing_max,
             sort='fit',
             limit=limit,
@@ -335,12 +331,7 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
-            min_salary=min_salary_kzt,
-            exclude=exclude_raw,
-            published_after=cutoff_iso,
+            **recent.query(now=ref_now),
             missing_max=missing_max,
             sort='fit',
             limit=min(limit, 50),
@@ -348,24 +339,15 @@ async def run_me(
             fresh=False,
         )
         used_server_match = True
-        cur_items = filter_by_eligibility(list(current_match.get('items') or []), eligibility)
-        rec_items = filter_by_eligibility(
-            filter_since(list(recent_match.get('items') or []), window, now=ref_now),
-            eligibility,
-        )
-        if min_salary_kzt is not None:
-            cur_items = filter_min_salary(cur_items, min_salary_kzt)
-            rec_items = filter_min_salary(rec_items, min_salary_kzt)
-        if exclude_terms:
-            cur_items = filter_exclude(cur_items, exclude_terms)
-            rec_items = filter_exclude(rec_items, exclude_terms)
+        cur_items = filters.apply(list(current_match.get('items') or []))
+        rec_items = recent.apply(list(recent_match.get('items') or []), now=ref_now)
 
         cur_counts = dict(current_match.get('counts') or {})
         rec_counts = dict(recent_match.get('counts') or {})
         total_open = int(cur_counts.get('all') or current_match.get('total') or len(cur_items))
         scanned_count = total_open
-        matching_now = int(current_match.get('total') if current_match.get('total') is not None else len(cur_items))
-        new_matching = int(recent_match.get('total') if recent_match.get('total') is not None else len(rec_items))
+        matching_now = count_or(current_match, 'total', len(cur_items))
+        new_matching = count_or(recent_match, 'total', len(rec_items))
         new_total = int(rec_counts.get('all') or new_matching)
         matching_before = max(0, matching_now - new_matching)
 
@@ -403,9 +385,7 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
+            **filters.query(),
             limit=limit,
             fresh=False,
         )
@@ -415,25 +395,13 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
-            published_after=cutoff_iso,
+            **recent.query(now=ref_now),
             limit=min(limit, 100),
             fresh=False,
         )
 
-        current_raw = filter_by_eligibility(list(current_data.get('items') or []), eligibility)
-        recent_raw = filter_by_eligibility(
-            filter_since(list(recent_data.get('items') or []), window, now=ref_now),
-            eligibility,
-        )
-        if min_salary_kzt is not None:
-            current_raw = filter_min_salary(current_raw, min_salary_kzt)
-            recent_raw = filter_min_salary(recent_raw, min_salary_kzt)
-        if exclude_terms:
-            current_raw = filter_exclude(current_raw, exclude_terms)
-            recent_raw = filter_exclude(recent_raw, exclude_terms)
+        current_raw = filters.apply(list(current_data.get('items') or []))
+        recent_raw = recent.apply(list(recent_data.get('items') or []), now=ref_now)
         total_open = int(current_data.get('total') or len(current_raw))
         all_items = _merge_dedup(current_raw, recent_raw)
         scanned_count = len(all_items)
@@ -548,10 +516,10 @@ async def run_me(
 
     summary.append(f"{cli['me_salary_label']}: ", style=TEXT_MUTED)
     if medians:
-        med_parts = [f"{fmt_money(m['median'], m['currency'])}/mo (n={m['count']})" for m in medians]
+        med_parts = [f"{fmt_money(m['median'], m['currency'])}/{cli['per_month']} (n={m['count']})" for m in medians]
         summary.append(' · '.join(med_parts), style=f'bold {GREEN}')
         if salary_sample_size > 0:
-            summary.append(f'  (sample of {fmt_count(salary_sample_size)})', style=TEXT_MUTED)
+            summary.append(f"  ({cli['sample_of'].format(count=fmt_count(salary_sample_size))})", style=TEXT_MUTED)
         summary.append('\n')
     else:
         summary.append(f"{cli['me_no_salary']}\n", style=TEXT_MUTED)
@@ -573,53 +541,16 @@ async def run_me(
         console.print(f"[{TEXT_MUTED}]{cli['me_no_new'].format(days=days)}[/]")
         return 0
 
-    has_eligibility = any(bool(format_vacancy_eligibility(item, lang)) for item, _ in top_new_pairs)
-    tbl = Table(
+    print_vacancy_rows(
+        console,
+        [item for item, _ in top_new_pairs],
         title=cli['me_top_new_title'].format(count=len(top_new_pairs), days=days),
-        border_style='#27272A',
-        header_style='bold #A1A1AA',
+        lang=lang,
+        fits=[fit for _, fit in top_new_pairs],
+        country=eff_country,
+        now=ref_now,
+        missing_limit=3,
+        style_of_fit=lambda fit: fit_style(fit, missing_max),
     )
-    tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Title', max_width=36)
-    tbl.add_column('Company', max_width=18)
-    tbl.add_column(cli['vac_col_level'], style=TEXT_MUTED)
-    tbl.add_column('Place')
-    if has_eligibility:
-        tbl.add_column(cli['vac_col_eligibility'], style=TEXT_MUTED)
-    tbl.add_column(cli['vac_col_salary'], justify='right')
-    tbl.add_column(cli['vac_col_age'], justify='right', style=TEXT_MUTED)
-    tbl.add_column(cli['vac_col_fit'], justify='right')
-    tbl.add_column(cli['vac_col_missing'], max_width=22, style=TEXT_MUTED)
-    tbl.add_column('Source')
-
-    for idx, (item, fit) in enumerate(top_new_pairs, start=1):
-        url = str(item.get('url') or '')
-        title_str = str(item.get('title') or '')
-        title_cell = Text(title_str, style=f'link {url}') if url else Text(title_str)
-        sal_str = format_vacancy_salary(item)
-        sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
-        fit_style = f'bold {GREEN}' if (fit.total > 0 and len(fit.missing) <= missing_max) else (AMBER if fit.matched > 0 else TEXT_MUTED)
-        missing_str = ', '.join(skill_label(s) for s in fit.missing[:3])
-        if len(fit.missing) > 3:
-            missing_str += f' +{len(fit.missing) - 3}'
-        row: list[Any] = [
-            str(idx),
-            title_cell,
-            str(item.get('company') or '—'),
-            format_vacancy_level(item),
-            format_vacancy_place(item, lang=lang),
-        ]
-        if has_eligibility:
-            row.append(format_vacancy_eligibility(item, lang) or '—')
-        row.extend([
-            sal_cell,
-            format_vacancy_age(item.get('published_at'), lang, now=ref_now),
-            Text(fit.label, style=fit_style),
-            missing_str or '—',
-            source_name(item.get('source'), url=item.get('url'), country=eff_country),
-        ])
-        tbl.add_row(*row)
-
-    console.print(tbl)
     console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")
     return 0

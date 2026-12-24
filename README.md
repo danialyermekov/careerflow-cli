@@ -127,11 +127,11 @@ careerflow compare da ds de             # open vacancies, juniors, salaries, top
 careerflow compare-cities almaty astana moscow --profession ds   # cross-country city comparison
 careerflow whatif airflow docker --profession de                 # simulate adding skills to your stack
 careerflow trend ml --days 30           # daily demand trend (also: rising, salary-trend, velocity)
-careerflow report ds ml --country all -o report.html --open      # shareable HTML / Markdown market report
+careerflow report ds ml -o report.html --open                    # shareable HTML / Markdown market report
 careerflow salaries ml --country ru     # p25, median, p75 with sample size
 careerflow match "python, sql, excel"   # which professions fit you
 careerflow roadmap                      # what to learn next, with free courses (after careerflow login)
-careerflow search save da-astana --profession da --city astana
+careerflow search save da-astana --profession da --city astana   # search sync shares it with your account
 careerflow new da-astana --watch 300 --notify
 ```
 
@@ -152,9 +152,9 @@ Measured on a pre-release build of 0.5.1. Web search can open hh postings and re
 
 ## Privacy
 
-- No telemetry. Requests to careerflow.live carry your search or skills and the app version; a daily check asks PyPI for updates.
+- No telemetry: the app reports nothing about how you use it. Requests to careerflow.live carry your search or skills and the app version, and the server counts how many different users each version has a day, by a hash of the IP address. A daily check asks PyPI for updates.
 - Signing in (`careerflow login`) is optional, for tracking applications and learning progress. The token stays in the OS keyring, or in an owner-only file if there is none.
-- Settings and caches stay in `~/.config/careerflow/` (`%APPDATA%\careerflow\` on Windows).
+- Settings and saved searches stay in `~/.config/careerflow/` (`%APPDATA%\careerflow\` on Windows), cached market data in `~/.cache/careerflow/` (`%LOCALAPPDATA%\careerflow\`).
 
 ## По-русски
 

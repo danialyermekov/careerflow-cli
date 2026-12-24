@@ -32,11 +32,13 @@ from careerflow_cli.export import (
 )
 from careerflow_cli.fit import (
     canonicalize_skill,
+    count_or,
     fit_from_match_item,
     normalize_skill,
     resolve_user_skills,
 )
 from careerflow_cli.i18n import country_market_label, tr_cli
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
@@ -70,12 +72,13 @@ def parse_added_skills(raw_tokens: Sequence[str]) -> list[str]:
 
 
 def _extract_counts(match_data: dict[str, Any]) -> dict[str, int]:
-    raw = match_data.get('counts') if isinstance(match_data.get('counts'), dict) else {}
+    counts = match_data.get('counts')
+    raw: dict[str, Any] = counts if isinstance(counts, dict) else {}
     exact = int(raw.get('exact') or 0)
     one = int(raw.get('one') or 0)
     almost = int(raw.get('almost') or 0)
     total_open = int(raw.get('all') or match_data.get('total') or 0)
-    matched = int(match_data.get('total') if match_data.get('total') is not None else (exact + one))
+    matched = count_or(match_data, 'total', exact + one)
     return {
         'all': total_open,
         'exact': exact,
@@ -174,6 +177,7 @@ async def tool_what_if_skills(
         ),
         client.market_vacancies_match_all(
             skills=combined,
+            unlocked_by=added_skills,
             profession=prof_param,
             place=resolved_place,
             level=resolved_level,
@@ -196,6 +200,7 @@ async def tool_what_if_skills(
         'ready': after_counts['ready'] - before_counts['ready'],
         'matched': after_counts['matched'] - before_counts['matched'],
     }
+    # The server lists only what the new skills unlock; the comparison is for one that does not know `unlocked_by` yet.
     before_ids = {vacancy_id(item) for item in (before_data.get('items') or []) if vacancy_id(item)}
     unlocked_raw = [
         item for item in (after_data.get('items') or [])
@@ -238,34 +243,35 @@ async def tool_what_if_skills(
 def _render_whatif_markdown(payload: dict[str, Any], *, lang: str) -> str:
     market_lbl = country_market_label(str(payload['country']).lower(), lang)
     added_str = ', '.join(f'+{s}' for s in payload['added_skills'])
+    say = phrases(lang)
     lines: list[str] = [
-        f'# What-if: {added_str} · {market_lbl}',
+        f'# {say("What-if")}: {added_str} · {market_lbl}',
         '',
-        f"- **Current skills ({len(payload['base_skills'])}):** {', '.join(payload['base_skills'])}",
-        f"- **Added:** {', '.join(payload['added_skills'])}",
+        f"- **{say('Current skills ({n})', n=len(payload['base_skills']))}:** {', '.join(payload['base_skills'])}",
+        f"- **{say('Added')}:** {', '.join(payload['added_skills'])}",
     ]
     if payload.get('professions'):
-        lines.append(f"- **Roles:** {format_professions(payload['professions'], lang)}")
+        lines.append(f"- **{say('Roles')}:** {format_professions(payload['professions'], lang)}")
     if payload.get('updated'):
-        lines.append(f"- **Updated:** {payload['updated']}")
+        lines.append(f"- **{say('Updated')}:** {payload['updated']}")
     lines.append('')
-    lines.append('| Metric | Before | After | Delta |')
+    lines.append('| ' + ' | '.join((say('Metric'), say('Before'), say('After'), say('Delta'))) + ' |')
     lines.append('| --- | ---: | ---: | ---: |')
     b, a, d = payload['before'], payload['after'], payload['delta']
-    lines.append(f"| Exact (0 missing) | {b['exact']} | **{a['exact']}** | +{d['exact']} |")
-    lines.append(f"| Ready (<=1 missing) | {b['ready']} | **{a['ready']}** | **+{d['ready']}** |")
+    lines.append(f"| {say('Exact (0 missing)')} | {b['exact']} | **{a['exact']}** | +{d['exact']} |")
+    lines.append(f"| {say('Ready (<=1 missing)')} | {b['ready']} | **{a['ready']}** | **+{d['ready']}** |")
     if payload['missing_max'] != 1:
         lines.append(
-            f"| Matched (<={payload['missing_max']} missing) | {b['matched']} | **{a['matched']}** | +{d['matched']} |"
+            f"| {say('Matched (<={n} missing)', n=payload['missing_max'])} | {b['matched']} | **{a['matched']}** | +{d['matched']} |"
         )
-    lines.append(f"| Total open | {a['all']} | {a['all']} | 0 |")
+    lines.append(f"| {say('Total open')} | {a['all']} | {a['all']} | 0 |")
     lines.append('')
 
     unlocked = payload.get('unlocked_vacancies') or []
     if unlocked:
-        lines.append(f'## Newly Unlocked Vacancies ({len(unlocked)})')
+        lines.append(f'## {say("Newly Unlocked Vacancies")} ({len(unlocked)})')
         lines.append('')
-        lines.append('| # | Title | Company | Place | Fit | Missing | Source |')
+        lines.append('| ' + ' | '.join(('#', say('Title'), say('Company'), say('Place'), say('Fit'), say('Missing'), say('Source'))) + ' |')
         lines.append('| ---: | --- | --- | --- | ---: | --- | --- |')
         for idx, item in enumerate(unlocked, start=1):
             title = str(item.get('title') or '').replace('|', '\\|')
@@ -293,18 +299,25 @@ async def run_whatif(
 ) -> int:
     """Execute `careerflow whatif <skills...>`."""
     cli = tr_cli(lang)
+    say = phrases(lang)
     eff_country = normalize_country(country or cfg.country)
     base_skills = await resolve_user_skills(getattr(args, 'skills', None), client, cfg)
     if not base_skills:
         console.print(
-            f"[bold #EF4444]{cli['error']}:[/] No baseline skills configured. "
-            'Pass `--skills "python, sql"`, save them with `careerflow config --skills ...`, or run `careerflow login`.'
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + say(
+                'No baseline skills configured. Pass `--skills "python, sql"`, save them with '
+                '`careerflow config --skills ...`, or run `careerflow login`.'
+            )
         )
         return 2
 
     requested = parse_added_skills(getattr(args, 'add_skills', None) or ())
     if not requested:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] Provide at least one skill to add, e.g. `careerflow whatif +pytorch +airflow`.")
+        console.print(
+            f"[bold #EF4444]{cli['error']}:[/] "
+            + say('Provide at least one skill to add, e.g. `careerflow whatif +pytorch +airflow`.')
+        )
         return 2
 
     base_norms = {normalize_skill(canonicalize_skill(s)) for s in base_skills}
@@ -318,7 +331,7 @@ async def run_whatif(
 
     if not added_skills:
         console.print(
-            f"[bold #EF4444]{cli['error']}:[/] You already have all specified skills ({', '.join(already_have)})."
+            f"[bold #EF4444]{cli['error']}:[/] {say('You already have all specified skills ({skills}).', skills=', '.join(already_have))}"
         )
         return 2
 
@@ -354,6 +367,7 @@ async def run_whatif(
         ),
         client.market_vacancies_match_all(
             skills=combined_skills,
+            unlocked_by=added_skills,
             profession=profession,
             place=place,
             level=level,
@@ -377,6 +391,7 @@ async def run_whatif(
         'matched': after_counts['matched'] - before_counts['matched'],
     }
 
+    # The server lists only what the new skills unlock; the comparison is for one that does not know `unlocked_by` yet.
     before_ids = {vacancy_id(item) for item in (before_data.get('items') or []) if vacancy_id(item)}
     unlocked_items = [
         item for item in (after_data.get('items') or [])
@@ -414,47 +429,47 @@ async def run_whatif(
         return 0
 
     summary = Text()
-    summary.append('Adding: ', style=TEXT_MUTED)
+    summary.append(say('Adding') + ': ', style=TEXT_MUTED)
     summary.append(', '.join(f'+{s}' for s in added_skills) + '\n', style=f'bold {GREEN}')
     if already_have:
-        summary.append('Already in stack (skipped): ', style=TEXT_MUTED)
+        summary.append(say('Already in stack (skipped)') + ': ', style=TEXT_MUTED)
         summary.append(', '.join(already_have) + '\n', style=AMBER)
     if professions:
-        summary.append('Roles: ', style=TEXT_MUTED)
+        summary.append(say('Roles') + ': ', style=TEXT_MUTED)
         summary.append(format_professions(professions, lang) + '\n', style='bold #FAFAFA')
-    summary.append('Exact (0 missing): ', style=TEXT_MUTED)
+    summary.append(say('Exact (0 missing)') + ': ', style=TEXT_MUTED)
     summary.append(f"{fmt_count(before_counts['exact'])} -> {fmt_count(after_counts['exact'])} ", style='bold #FAFAFA')
     summary.append(f"(+{fmt_count(delta['exact'])})\n", style=f'bold {GREEN}' if delta['exact'] > 0 else TEXT_MUTED)
-    summary.append('Ready (<=1 missing): ', style=TEXT_MUTED)
+    summary.append(say('Ready (<=1 missing)') + ': ', style=TEXT_MUTED)
     summary.append(f"{fmt_count(before_counts['ready'])} -> {fmt_count(after_counts['ready'])} ", style='bold #FAFAFA')
     summary.append(f"(+{fmt_count(delta['ready'])})", style=f'bold {GREEN}' if delta['ready'] > 0 else TEXT_MUTED)
-    summary.append(f"  of {fmt_count(after_counts['all'])} open", style=TEXT_MUTED)
+    summary.append('  ' + say('of {n} open', n=fmt_count(after_counts['all'])), style=TEXT_MUTED)
     if missing_max != 1:
         summary.append(
-            f"\nMatched (<={missing_max} missing): {fmt_count(before_counts['matched'])} -> "
+            f"\n{say('Matched (<={n} missing)', n=missing_max)}: {fmt_count(before_counts['matched'])} -> "
             f"{fmt_count(after_counts['matched'])} (+{fmt_count(delta['matched'])})",
             style=TEXT_MUTED,
         )
 
-    title = f"What-if · {', '.join(f'+{s}' for s in added_skills)} · {country_market_label(eff_country, lang)}"
+    title = f"{say('What-if')} · {', '.join(f'+{s}' for s in added_skills)} · {country_market_label(eff_country, lang)}"
     console.print(Panel(summary, title=title, border_style='#27272A'))
 
     if unlocked_items:
         tbl = Table(
-            title=f'Newly unlocked vacancies ({len(unlocked_items)})',
+            title=f"{say('Newly unlocked vacancies')} ({len(unlocked_items)})",
             border_style='#27272A',
             header_style='bold #A1A1AA',
         )
         tbl.add_column('#', justify='right', style=TEXT_MUTED)
-        tbl.add_column('Title', max_width=36)
-        tbl.add_column('Company', max_width=18)
-        tbl.add_column('Lvl', style=TEXT_MUTED)
-        tbl.add_column('Place')
-        tbl.add_column('Salary', justify='right')
-        tbl.add_column('Age', justify='right', style=TEXT_MUTED)
-        tbl.add_column('Fit', justify='right')
-        tbl.add_column('Missing', max_width=22, style=TEXT_MUTED)
-        tbl.add_column('Source')
+        tbl.add_column(say('Title'), max_width=36)
+        tbl.add_column(say('Company'), max_width=18)
+        tbl.add_column(say('Lvl'), style=TEXT_MUTED)
+        tbl.add_column(say('Place'))
+        tbl.add_column(say('Salary'), justify='right')
+        tbl.add_column(say('Age'), justify='right', style=TEXT_MUTED)
+        tbl.add_column(say('Fit'), justify='right')
+        tbl.add_column(say('Missing'), max_width=22, style=TEXT_MUTED)
+        tbl.add_column(say('Source'))
         for idx, (item, fit) in enumerate(zip(unlocked_items, unlocked_fits, strict=True), start=1):
             url = str(item.get('url') or '')
             title_str = str(item.get('title') or '')
@@ -468,12 +483,12 @@ async def run_whatif(
                 tcell,
                 Text(str(item.get('company') or '—')),
                 format_vacancy_level(item),
-                format_vacancy_place(item, lang=lang),
+                Text(format_vacancy_place(item, lang=lang)),
                 scell,
                 format_vacancy_age(item.get('published_at'), lang),
                 Text(fit.label, style=fstyle),
-                miss_str,
-                source_name(item.get('source'), url=url, country=eff_country),
+                Text(miss_str),
+                Text(source_name(item.get('source'), url=url, country=eff_country)),
             )
         console.print(tbl)
         console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")

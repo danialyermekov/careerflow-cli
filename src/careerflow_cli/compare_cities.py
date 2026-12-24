@@ -28,13 +28,14 @@ from careerflow_cli.api import (
 from careerflow_cli.charts import TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import COUNTRIES, UserConfig, normalize_country
 from careerflow_cli.fit import normalize_skill
-from careerflow_cli.i18n import country_market_label
+from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.me import (
     MIN_SALARY_SAMPLE,
     compute_salary_medians,
     is_hourly_salary,
     is_monthly_or_annual_salary,
 )
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
@@ -307,7 +308,7 @@ async def run_compare_cities(
             default_country=cfg.country,
         )
     except ValueError as err:
-        console.print(f'[bold #EF4444]Error:[/] {escape(str(err))}')
+        console.print(f"[bold #EF4444]{tr_cli(lang)['error']}:[/] {escape(str(err))}")
         return 2
 
     if getattr(args, 'as_json', False):
@@ -357,16 +358,17 @@ async def run_compare_cities(
     else:
         scope = market_lbl
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f'# City comparison: {scope}',
+            f"# {tr_cli(lang)['cities_compare_title'].format(scope=scope)}",
             '',
             (
-                f'Updated: `{data["updated"] or "n/a"}` | Market open: `{data["total_open"]}` '
-                f'| Min salary sample: `{data["min_sample_per_currency"]}`'
+                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Market open")}: `{data["total_open"]}` '
+                f'| {say("Min salary sample")}: `{data["min_sample_per_currency"]}`'
             ),
             '',
-            '| City | Open | Share | Office / Hybrid / Remote | Median salary | Top skills |',
+            '| ' + ' | '.join((say('City'), say('Open'), say('Share'), say('Office / Hybrid / Remote'), say('Median salary'), say('Top skills'))) + ' |',
             '| --- | ---: | ---: | --- | --- | --- |',
         ]
         for row in data['cities']:
@@ -382,19 +384,20 @@ async def run_compare_cities(
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
 
-    subtitle = (
-        f'Updated {data["updated"] or "n/a"}  ·  Market open: {fmt_count(int(data["total_open"]))}  ·  '
-        f'Min salary sample: n >= {data["min_sample_per_currency"]}'
+    cli = tr_cli(lang)
+    subtitle = cli['compare_line'].format(
+        day=fmt_short_day(data['updated'], lang) or '—', open=fmt_count(int(data['total_open'])), sample=data['min_sample_per_currency']
     )
-    console.print(Panel(Text(subtitle, style=TEXT_MUTED), title=f'City comparison: {escape(scope)}', border_style='#6B7280'))
+    title = cli['cities_compare_title'].format(scope=escape(scope))
+    console.print(Panel(Text(subtitle, style=TEXT_MUTED), title=title, border_style='#6B7280'))
 
     table = Table(show_header=True, header_style='bold', box=None, pad_edge=False)
-    table.add_column('City')
-    table.add_column('Open', justify='right')
-    table.add_column('Share', justify='right')
-    table.add_column('Off / Hyb / Rem', justify='right')
-    table.add_column('Median salary', justify='right')
-    table.add_column('Top skills')
+    table.add_column(cli['col_city'])
+    table.add_column(cli['col_open'], justify='right')
+    table.add_column(cli['col_share'], justify='right')
+    table.add_column(cli['col_formats'], justify='right')
+    table.add_column(cli['col_median'], justify='right')
+    table.add_column(cli['col_skills'])
     for row in data['cities']:
         lbl = city_label(row['city'], lang) or row['label']
         if multi_country:

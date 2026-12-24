@@ -559,13 +559,13 @@ async def test_tui_market_left_panel_updates_on_filter_and_login_handles_405() -
     async with app.run_test(size=(120, 32)) as pilot:
         await pilot.pause(0.25)
         table = app.query_one('#market-prof-table', DataTable)
-        assert table.get_row('Data Analyst')[1] == '285'
+        assert str(table.get_row('Data Analyst')[1]) == '285'
 
         # Click Junior filter -> left professions table updates to filtered counts (18, 14)
         await pilot.click('#mf-level-junior')
         await pilot.pause(0.25)
-        assert table.get_row('Data Analyst')[1] == '18'
-        assert table.get_row('__all__')[1] == '32'
+        assert str(table.get_row('Data Analyst')[1]) == '18'
+        assert str(table.get_row('__all__')[1]) == '32'
 
         # Press `u` when backend returns 405 -> shows clear undeployed explanation and hides Open browser button
         await pilot.press('u')

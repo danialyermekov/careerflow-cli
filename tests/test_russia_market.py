@@ -284,6 +284,9 @@ def test_country_query_param_sent_only_for_ru_and_omitted_for_kz(
             return httpx.Response(200, json=RU_JUNIORS)
         if path == '/market/salaries':
             return httpx.Response(200, json=RU_SALARIES)
+        if path == '/market/companies':
+            return httpx.Response(200, json={'country': 'RU', 'total': 1, 'items': [
+                {'company': 'Yandex', 'open': 1, 'with_salary': 1, 'top_skills': ['python'], 'sources': ['hh']}]})
         if path == '/market/vacancies':
             return httpx.Response(200, json={'total': len(vacancies), 'items': vacancies, 'cities': RU_CITIES_META})
         if path == '/market/vacancies/match' and request.method == 'POST':

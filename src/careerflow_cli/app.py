@@ -1,6 +1,7 @@
 """CareerFlow multi-zone pixel TUI powered by Textual and careerflow.live."""
 import asyncio
 import contextlib
+import dataclasses
 import time
 import webbrowser
 from typing import Any, ClassVar
@@ -8,7 +9,7 @@ from typing import Any, ClassVar
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.events import Click, Key, Resize
@@ -35,11 +36,14 @@ from careerflow_cli.charts import (
     TEXT,
     TEXT_MUTED,
     TEXT_SOFT,
+    bar_line,
     fmt_count,
     fmt_money,
     fmt_signed,
     pixel_bars,
     pixel_line_chart,
+    scale_label,
+    share_limit,
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, load_config, normalize_country, save_config
@@ -65,6 +69,7 @@ from careerflow_cli.i18n import (
     format_api_error,
     tr,
     tr_cli,
+    tr_ui,
 )
 from careerflow_cli.personal import (
     STATUS_STYLES,
@@ -97,11 +102,40 @@ TUI_CITIES_BY_COUNTRY: dict[str, tuple[str, ...]] = {
 
 def _kpi_markup(label: str, value: str, sub: str = '', *, accent: str = TEXT, compact: bool = False) -> Text:
     out = Text()
-    out.append(label.upper() + '\n', style=TEXT_MUTED)
+    out.append(label + '\n', style=TEXT_MUTED)
     out.append(value, style=f'bold {accent}')
     if sub and not compact:
         out.append('\n' + sub, style=TEXT_SOFT)
     return out
+
+
+def _money(amount: float, currency: str) -> str:
+    return fmt_money(amount, currency).replace('KZT', '₸')
+
+
+def _clip(text: str, width: int) -> Text:
+    """A table cell cut to the width. Text, because a table reads square brackets in a plain string as markup."""
+    return Text(text if len(text) <= width else text[:max(1, width - 1)].rstrip() + '…')
+
+
+def _number(text: str, style: str = '') -> Text:
+    """A table cell with a number: right-aligned, so that digits of the same rank stand under each other."""
+    return Text(text, style=style, justify='right')
+
+
+# The columns of i18n `tables` that hold numbers.
+_NUMBER_COLUMNS = {'market_prof': (1, 2), 'juniors_prof': (1, 2), 'vac': (2, 3), 'match': (0, 2)}
+
+# The footer shows the keys in the language of the screen (action -> key in i18n `keys`).
+_FOOTER_KEYS = {
+    'focus_search': 'search', 'open_selected': 'open', 'pick_profession': 'role', 'cycle_city': 'city', 'cycle_format': 'format',
+    'cycle_source': 'source', 'toggle_ready_only': 'ready', 'pick_saved_search': 'saved', 'view_vacancies': 'vacancies',
+    'track_vacancy': 'track', 'mark_step_done': 'done', 'unmark_step_done': 'undo', 'toggle_experience': 'exp',
+    'open_telegram': 'telegram', 'open_account': 'login', 'run_update': 'update', 'toggle_country': 'country',
+    'cycle_lang': 'lang', 'show_help': 'help', 'refresh_data': 'refresh', 'quit': 'quit',
+}
+
+SPLASH_SECONDS = 0.85  # how long the logo stays once the numbers are here; any key closes it earlier
 
 
 class SplashScreen(Screen[None]):
@@ -326,7 +360,7 @@ class SavedSearchPickerScreen(ModalScreen[str | None]):
         assert isinstance(tables, dict)
         table.add_columns(*tables['saved_picker'])
         for name, spec in self._searches.items():
-            table.add_row(name, _format_saved_search_summary(spec, self._lang), key=name)
+            table.add_row(Text(name), Text(_format_saved_search_summary(spec, self._lang)), key=name)
             self._row_keys.append(name)
         table.focus()
         if self._row_keys:
@@ -416,7 +450,7 @@ class LoginScreen(ModalScreen[bool]):
             try:
                 polled = await self._client.cli_auth_poll(device_code)
             except ApiError as error:
-                self.query_one('#login-status', Static).update(f'[{RED}]{error}[/]')
+                self.query_one('#login-status', Static).update(Text(str(error), style=RED))
                 return
             status = polled.get('status')
             if status == 'pending':
@@ -449,12 +483,12 @@ class LoginScreen(ModalScreen[bool]):
             self.dismiss(False)
 
 
-class CareerFlowApp(App[None]):
+class CareerFlowApp(App[tuple[str, str] | None]):
     """Multi-zone CareerFlow terminal dashboard."""
 
     CSS_PATH = 'styles.tcss'
     TITLE = 'CareerFlow Terminal'
-    BINDINGS: ClassVar[list[Binding]] = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding('1', 'switch_tab("pane-market")', 'Market', show=False),
         Binding('2', 'switch_tab("pane-juniors")', 'Juniors', show=False),
         Binding('3', 'switch_tab("pane-vacancies")', 'Vacancies', show=False),
@@ -625,7 +659,7 @@ class CareerFlowApp(App[None]):
                 yield Button('[3] VACANCIES', id='tab-vacancies', classes='tab-btn')
                 yield Button('[4] MATCH', id='tab-match', classes='tab-btn')
                 yield Button('[5] APPS', id='tab-applications', classes='tab-btn')
-            yield Static('loading...', id='hud-ticker')
+            yield Static(id='hud-ticker')
 
         with ContentSwitcher(initial=self._initial_tab, id='switcher'):
             # ─── TAB 1: MARKET ────────────────────────────────────────
@@ -633,7 +667,7 @@ class CareerFlowApp(App[None]):
                 with Horizontal(classes='split-h'):
                     with Vertical(id='market-prof-zone', classes='zone col-left-narrow') as prof_zone:
                         prof_zone.border_title = 'PROFESSIONS'
-                        yield Input(placeholder='Filter professions... (Esc to leave)', id='market-prof-search')
+                        yield Input(placeholder='Filter professions... (Esc to leave)', id='market-prof-search', classes='flat')
                         yield DataTable(id='market-prof-table', cursor_type='row')
                     with Vertical(classes='col-right-wide'):
                         with Horizontal(classes='toolbar'):
@@ -647,15 +681,15 @@ class CareerFlowApp(App[None]):
                             yield Static(_kpi_markup('Remote', '—'), id='kpi-remote', classes='kpi-tile')
                             yield Static(_kpi_markup('Median / mo', '—'), id='kpi-salary', classes='kpi-tile kpi-tile-last')
                         with Container(id='market-trend-zone', classes='zone') as trend_zone:
-                            trend_zone.border_title = 'DAILY OPEN VACANCIES (30D)'
-                            yield Static('Loading chart...', id='market-trend-chart')
+                            trend_zone.border_title = tr_ui(self._lang)['chart']
+                            yield Static(id='market-trend-chart')
                         with Horizontal(id='market-bottom'):
                             with VerticalScroll(id='market-skills-zone', classes='zone col-half-l') as skills_zone:
                                 skills_zone.border_title = 'TOP SKILLS'
-                                yield Static('Loading skills...', id='market-skills-bars')
+                                yield Static(id='market-skills-bars')
                             with VerticalScroll(id='market-sources-zone', classes='zone col-half-r') as src_zone:
                                 src_zone.border_title = 'SOURCES & SALARIES'
-                                yield Static('Loading breakdown...', id='market-sources-body')
+                                yield Static(id='market-sources-body')
 
             # ─── TAB 2: JUNIORS ───────────────────────────────────────
             with Container(id='pane-juniors', classes='tab-pane'):
@@ -675,21 +709,24 @@ class CareerFlowApp(App[None]):
                     with Vertical(classes='col-half-r'):
                         with VerticalScroll(id='juniors-skills-zone', classes='zone') as jskills_zone:
                             jskills_zone.border_title = 'JUNIOR SKILLS'
-                            yield Static('Loading junior skills...', id='juniors-skills-bars')
+                            yield Static(id='juniors-skills-bars')
                         with VerticalScroll(id='juniors-meta-zone', classes='zone') as jmeta_zone:
                             jmeta_zone.border_title = 'SALARIES & EMPLOYERS'
-                            yield Static('Loading salaries...', id='juniors-meta-body')
+                            yield Static(id='juniors-meta-body')
 
             # ─── TAB 3: VACANCIES ─────────────────────────────────────
             with Container(id='pane-vacancies', classes='tab-pane'):
-                with Horizontal(classes='toolbar-input'):
-                    yield Input(placeholder='Search vacancies via server... (Enter / Esc)', id='vac-search')
+                with Horizontal(classes='toolbar toolbar-tight'):
+                    yield Input(placeholder='Search vacancies via server... (Enter / Esc)', id='vac-search', classes='flat')
+                    yield Button('Load more', id='vac-more-btn', classes='pill')
+                with Horizontal(classes='toolbar toolbar-tight'):
                     yield Button('Role: All (p)', id='vf-prof-clear', classes='pill pill-muted')
                     yield Button('✕', id='vf-prof-reset', classes='pill -hidden')
                     yield Button('City: All (c)', id='vf-city-btn', classes='pill pill-muted')
                     yield Button('Format: All (w)', id='vf-format-btn', classes='pill pill-muted')
+                    yield Button('Source: All (s)', id='vf-source-btn', classes='pill pill-muted')
+                    yield Button('Sort: Date', id='vf-sort-btn', classes='pill pill-muted')
                     yield Button('Saved (S)', id='vf-saved-btn', classes='pill pill-muted')
-                    yield Button('Load more', id='vac-more-btn', classes='pill')
                 with Horizontal(classes='toolbar'):
                     yield Button('All', id='vf-place-all', classes='pill -selected')
                     yield Button('KZ', id='vf-place-kz', classes='pill')
@@ -697,27 +734,26 @@ class CareerFlowApp(App[None]):
                     yield Button('Junior', id='vf-level-junior', classes='pill')
                     yield Button('With salary', id='vf-salary-only', classes='pill')
                     yield Button('Ready ≤1 (f)', id='vf-ready-only', classes='pill')
-                    yield Button('Source: All (s)', id='vf-source-btn', classes='pill pill-muted')
-                    yield Button('Sort: Date', id='vf-sort-btn', classes='pill pill-muted')
                 with Horizontal(classes='split-h'):
                     with Vertical(id='vac-list-zone', classes='zone col-vac-list') as vlist_zone:
                         vlist_zone.border_title = 'OPEN VACANCIES'
                         yield DataTable(id='vac-table', cursor_type='row')
                     with VerticalScroll(id='vac-detail-zone', classes='zone col-vac-detail') as vdet_zone:
                         vdet_zone.border_title = 'POSTING INSPECTOR'
-                        yield Static('Select a vacancy to inspect.', id='vac-detail-body')
+                        yield Static(id='vac-detail-body')
                         yield Button('Add to applications (a)', id='vac-track-btn', classes='action-btn action-btn-primary')
                         yield Button('Open original posting (o)', id='vac-open-btn', classes='action-btn')
 
             # ─── TAB 4: MATCH ─────────────────────────────────────────
             with Container(id='pane-match', classes='tab-pane'):
-                with Horizontal(classes='toolbar-input'):
+                with Horizontal(classes='toolbar'):
                     yield Input(
                         value=', '.join(self._saved_skills),
                         placeholder='Your skills, comma-separated... (Esc to leave)',
                         id='match-input',
+                        classes='flat',
                     )
-                    yield Button('Match', id='match-run-btn', classes='action-btn action-btn-primary')
+                    yield Button('Match', id='match-run-btn', classes='pill pill-primary')
                     yield Button('Data', id='preset-data', classes='pill')
                     yield Button('Backend', id='preset-backend', classes='pill')
                     yield Button('Frontend', id='preset-frontend', classes='pill')
@@ -766,7 +802,7 @@ class CareerFlowApp(App[None]):
                         yield Button('Open original posting (o)', id='apps-open-btn', classes='action-btn -hidden')
 
         yield Static('', id='update-banner', classes='-hidden')
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self._init_tables()
@@ -790,7 +826,6 @@ class CareerFlowApp(App[None]):
         return self.screen_stack[0]
 
     def _apply_responsive(self, width: int, height: int) -> None:
-        was_narrow, was_short = self._narrow, self._short
         self._narrow = width < 120
         self._short = height < 36
         base = self._base()
@@ -798,19 +833,39 @@ class CareerFlowApp(App[None]):
         base.set_class(self._short, '-short')
         if self.is_mounted:
             self._update_hud_chrome()
-            if was_narrow != self._narrow or was_short != self._short:
-                if self._all_professions:
-                    self._populate_professions_table()
-                if self._latest_history is not None:
-                    self._render_market_data(self._latest_history, self._latest_salary)
-                if self._latest_juniors is not None:
-                    self._render_juniors_data(self._latest_juniors)
-                if self._vac_items:
-                    self._render_vacancies_table()
-                if self._match_result is not None:
-                    self._populate_match_table()
-                    if self._match_selected_prof:
-                        self._render_match_plan(self._match_selected_prof)
+            self._update_vac_filter_pills()
+            # The charts and the tables are drawn to the size of their panels, which is known after the layout.
+            self.call_after_refresh(self._redraw_pane)
+
+    def _redraw_pane(self) -> None:
+        """Draw the open tab again from the data it already has: after a resize, a tab switch or a change of language."""
+        pane = self._base().query_one('#switcher', ContentSwitcher).current
+        if pane == 'pane-market':
+            if self._all_professions:
+                self._populate_professions_table()
+            if self._latest_history is not None:
+                self._render_market_data(self._latest_history, self._latest_salary)
+        elif pane == 'pane-juniors' and self._latest_juniors is not None:
+            self._render_juniors_data(self._latest_juniors)
+        elif pane == 'pane-vacancies' and self._vac_items:
+            self._render_vacancies_table()
+        elif pane == 'pane-match' and self._match_result is not None:
+            self._populate_match_table()
+            if self._match_selected_prof:
+                self._render_match_plan(self._match_selected_prof)
+        elif pane == 'pane-applications' and self._apps_loaded:
+            self._render_applications()
+
+    def _zone_size(self, selector: str, width: float, height: float) -> tuple[int, int]:
+        """The room inside a panel, in cells; for a tab that has not been laid out yet, a share of the window."""
+        size = self._base().query_one(selector).scrollable_content_region.size
+        if size.width > 0 and size.height > 0:
+            return size.width, size.height
+        return max(16, int(self.size.width * width) - 4), max(4, int(self.size.height * height) - 2)
+
+    def _table_room(self, selector: str, width: float, columns: int) -> int:
+        """The cells left for the text of a table: its panel without the padding of the columns and the scrollbar."""
+        return self._zone_size(selector, width, 0.6)[0] - columns * 2 - 1
 
     def _update_hud_chrome(self) -> None:
         base = self._base()
@@ -841,24 +896,68 @@ class CareerFlowApp(App[None]):
         open_n, jun_n, updated = self._ticker_counts
         if not open_n and not updated:
             return
+        ui = tr_ui(self._lang)
         day = fmt_short_day(updated, self._lang)
-        upd_tpl = str(tr(self._lang)['updated'])
-        upd = upd_tpl.format(day=day) if day else ''
-        ticker = self._base().query_one('#hud-ticker', Static)
-        if self._narrow or self.size.width < 142:
-            ticker.update(
-                f'[bold #16A34A]{fmt_count(open_n)}[/]·[bold #FAFAFA]{fmt_count(jun_n)}[/] · {upd}'
-            )
-        else:
-            ticker.update(
-                f'[bold #16A34A]{fmt_count(open_n)}[/] OPEN · [bold #FAFAFA]{fmt_count(jun_n)}[/] JUNIOR · {upd}'
-            )
+        parts = [f'[bold #FAFAFA]{fmt_count(open_n)}[/] {ui["hud_open"]}']
+        if self.size.width >= 96:
+            parts.append(f'[bold #FAFAFA]{fmt_count(jun_n)}[/] {ui["hud_junior"]}')
+        if day and (self.size.width >= 150 or 112 <= self.size.width < 120):
+            parts.append(day)
+        self._base().query_one('#hud-ticker', Static).update(' · '.join(parts))
+
+    def _apply_footer_labels(self) -> None:
+        keys = tr(self._lang)['keys']
+        assert isinstance(keys, dict)
+        bindings = self._bindings.key_to_bindings
+        for key, bound in bindings.items():
+            bindings[key] = [
+                dataclasses.replace(item, description=str(keys[_FOOTER_KEYS[item.action]])) if item.action in _FOOTER_KEYS else item
+                for item in bound
+            ]
+        self.refresh_bindings()
+
+    def notify(self, message: str, *, markup: bool = False, **options: Any) -> None:
+        # Messages carry names, links and server errors, where a square bracket is not markup.
+        super().notify(message, markup=markup, **options)
+
+    def _load_error_text(self, error: ApiError) -> Text:
+        message = format_api_error(error, self._lang, default_url=self.client.base_url)
+        return Text(message, style=RED).append('\n' + tr_ui(self._lang)['retry'], style=TEXT_SOFT)
+
+    def _show_load_error(self, error: ApiError) -> None:
+        self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+        self._show_loading(self._load_error_text(error))
+
+    def _show_loading(self, text: Text | None = None) -> None:
+        """Say in every empty panel that the data is on its way, or why it is not there."""
+        text = text or Text(tr_ui(self._lang)['loading'], style=TEXT_MUTED)
+        base = self._base()
+        empty = []
+        if self._latest_history is None:
+            empty += ['#market-trend-chart', '#market-skills-bars', '#market-sources-body']
+        if self._latest_juniors is None:
+            empty += ['#juniors-skills-bars', '#juniors-meta-body']
+        for selector in empty:
+            base.query_one(selector, Static).update(text)
+        strings = tr(self._lang)
+        in_country = country_in_short(self._country, self._lang)
+        if self._latest_history is None:
+            for tile, name in (('open', strings['open_now']), ('kz', in_country), ('remote', strings['remote']), ('salary', strings['professions'])):
+                base.query_one(f'#kpi-{tile}', Static).update(_kpi_markup(str(name), '—'))
+        if self._latest_juniors is None:
+            for tile, name in (('open', strings['open_juniors']), ('kz', in_country), ('remote', strings['remote']), ('1-3', strings['one_to_three'])):
+                base.query_one(f'#jkpi-{tile}', Static).update(_kpi_markup(str(name), '—'))
 
     def _apply_language_labels(self) -> None:
         strings = tr(self._lang)
         zones = strings['zones']
         assert isinstance(zones, dict)
         self._update_hud_chrome()
+        self._apply_footer_labels()
+        self._show_loading()
+        if self._vac_selected is None:
+            self.query_one('#vac-detail-body', Static).update(Text(tr_ui(self._lang)['pick'], style=TEXT_MUTED))
+            self.query_one('#vac-list-zone', Vertical).border_title = tr_ui(self._lang)['vacancies']
         self.query_one('#market-prof-zone', Vertical).border_title = str(zones['professions'])
         self.query_one('#market-skills-zone', VerticalScroll).border_title = str(zones['skills'])
         self.query_one('#market-sources-zone', VerticalScroll).border_title = str(zones['sources'])
@@ -981,13 +1080,26 @@ class CareerFlowApp(App[None]):
             self.query_one(f'#{pid}', Button).set_class(pid == vp, '-selected')
 
     def _init_tables(self) -> None:
+        for selector, key in (
+            ('#market-prof-table', 'market_prof'),
+            ('#juniors-prof-table', 'juniors_prof'),
+            ('#vac-table', 'vac'),
+            ('#match-table', 'match'),
+            ('#apps-table', 'apps'),
+        ):
+            table = self.query_one(selector, DataTable)
+            table.cursor_foreground_priority = 'renderable'  # the row under the cursor keeps the colours of its bars
+            self._start_table(table, key)
+
+    def _start_table(self, table: DataTable[Any], key: str, columns: tuple[int, ...] | None = None) -> None:
+        """Empty a table and give it the columns to show (indexes into i18n `tables`), numbers aligned to the right."""
         tables = tr(self._lang)['tables']
         assert isinstance(tables, dict)
-        self.query_one('#market-prof-table', DataTable).add_columns(*tables['market_prof'])
-        self.query_one('#juniors-prof-table', DataTable).add_columns(*tables['juniors_prof'])
-        self.query_one('#vac-table', DataTable).add_columns(*tables['vac'])
-        self.query_one('#match-table', DataTable).add_columns(*tables['match'])
-        self.query_one('#apps-table', DataTable).add_columns(*tables['apps'])
+        names = tables[key]
+        table.clear(columns=True)
+        for index in range(len(names)) if columns is None else columns:
+            right = index in _NUMBER_COLUMNS.get(key, ())
+            table.add_column(Text(str(names[index]), justify='right' if right else 'left'), key=str(index))
 
     def _update_table_headers(self) -> None:
         tables = tr(self._lang)['tables']
@@ -1003,9 +1115,10 @@ class CareerFlowApp(App[None]):
                 tbl = self._base().query_one(table_id, DataTable)
                 labels = tables[key]
                 changed = False
-                for col, label in zip(tbl.ordered_columns, labels, strict=False):
-                    if str(col.label) != str(label):
-                        col.label = Text(str(label))
+                for col in tbl.ordered_columns:
+                    label = str(labels[int(str(col.key.value))])
+                    if str(col.label) != label:
+                        col.label = Text(label, justify=col.label.justify)
                         changed = True
                 if changed:
                     tbl.refresh(layout=True)
@@ -1018,7 +1131,7 @@ class CareerFlowApp(App[None]):
             'pane-vacancies': '#vac-table',
             'pane-match': '#match-table',
             'pane-applications': '#apps-table',
-        }.get(pane, '#market-prof-table')
+        }.get(pane or '', '#market-prof-table')
         return self.query_one(table_id, DataTable)
 
     # ─── Key handling (Esc leaves Input cleanly!) ─────────────────────
@@ -1056,6 +1169,7 @@ class CareerFlowApp(App[None]):
         if pane_id == 'pane-applications':
             self._load_applications(fresh=not self._apps_loaded)
         self._active_table().focus()
+        self.call_after_refresh(self._redraw_pane)
 
     def action_cursor_down(self) -> None:
         if isinstance(self.focused, Input):
@@ -1073,7 +1187,7 @@ class CareerFlowApp(App[None]):
             'pane-market': '#market-prof-search',
             'pane-vacancies': '#vac-search',
             'pane-match': '#match-input',
-        }.get(pane)
+        }.get(pane or '')
         if target:
             self.query_one(target, Input).focus()
 
@@ -1128,23 +1242,14 @@ class CareerFlowApp(App[None]):
         except OSError:
             pass
         self._apply_language_labels()
-        if self._all_professions:
-            self._populate_professions_table()
-        if self._latest_history is not None:
-            self._render_market_data(self._latest_history, self._latest_salary)
-        if self._latest_juniors is not None:
-            self._render_juniors_data(self._latest_juniors)
-        if self._vac_items:
-            self._render_vacancies_table()
-        if self._match_result is not None:
-            self._populate_match_table()
-            if self._match_selected_prof:
-                self._select_match_profession(self._match_selected_prof)
-        self.notify(f'Language: {self._lang.upper()}')
+        self._redraw_pane()
+        if self._match_result is not None and self._match_selected_prof:
+            self._select_match_profession(self._match_selected_prof)
+        self.notify(tr_ui(self._lang)['n_language'].format(lang=self._lang.upper()))
 
     def action_refresh_data(self) -> None:
         self.client.clear_cache()
-        self.notify('Refreshing live data from careerflow.live...')
+        self.notify(tr_ui(self._lang)['n_refresh'])
         self._load_initial(fresh=True)
         pane = self.query_one('#switcher', ContentSwitcher).current
         if pane == 'pane-vacancies':
@@ -1158,7 +1263,7 @@ class CareerFlowApp(App[None]):
         if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
             return
         if not self._vac_selected:
-            self.notify('Select a vacancy first.', severity='warning')
+            self.notify(tr_ui(self._lang)['n_select'], severity='warning')
             return
         self._track_selected_vacancy(self._vac_selected)
 
@@ -1299,7 +1404,7 @@ class CareerFlowApp(App[None]):
         pane = self.query_one('#switcher', ContentSwitcher).current
         if pane == 'pane-match':
             if not self._match_selected_prof:
-                self.notify('Run a skill match first.', severity='warning')
+                self.notify(tr_ui(self._lang)['n_match_first'], severity='warning')
                 return
             self._open_vacancies_for(self._match_selected_prof)
         elif pane == 'pane-market':
@@ -1318,7 +1423,7 @@ class CareerFlowApp(App[None]):
 
     def action_open_telegram(self) -> None:
         webbrowser.open(TELEGRAM_JUNIORS_URL)
-        self.notify(f'Opened {TELEGRAM_JUNIORS_URL}')
+        self.notify(tr_ui(self._lang)['n_opened'].format(url=TELEGRAM_JUNIORS_URL))
 
     def action_open_account(self) -> None:
         if isinstance(self.focused, Input):
@@ -1335,7 +1440,7 @@ class CareerFlowApp(App[None]):
             self._apps_loaded = False
             self._profile_skills_checked = False
             self._sync_apps_auth_ui()
-            self.notify('Signed in to CareerFlow.')
+            self.notify(tr_ui(self._lang)['n_signed_in'])
             self._load_applications(fresh=True)
             if self._match_result is not None and self._match_selected_prof:
                 self._render_match_plan(self._match_selected_prof)
@@ -1361,7 +1466,7 @@ class CareerFlowApp(App[None]):
         self._load_applications(fresh=True)
         if self._match_result is not None and self._match_selected_prof:
             self._render_match_plan(self._match_selected_prof)
-        self.notify('Signed out.')
+        self.notify(tr_ui(self._lang)['n_signed_out'])
 
     def _sync_apps_auth_ui(self) -> None:
         base = self._base()
@@ -1392,7 +1497,7 @@ class CareerFlowApp(App[None]):
                 url = f'{self.client.base_url}/market'
         if url:
             webbrowser.open(url)
-            self.notify(f'Opened {url}')
+            self.notify(tr_ui(self._lang)['n_opened'].format(url=url))
 
     # ─── Initial & Market loading ─────────────────────────────────────
     @work(exclusive=True, group='init')
@@ -1414,8 +1519,8 @@ class CareerFlowApp(App[None]):
         except ApiError as error:
             err_text = format_api_error(error, self._lang, default_url=self.client.base_url)
             if self._splash:
-                self._splash.set_status(f'error: {err_text} [press any key]')
-            self._base().query_one('#hud-ticker', Static).update(f'[#EF4444]{err_text}[/]')
+                self._splash.set_status(f'{err_text} · {tr_ui(self._lang)["splash"]}')
+            self._show_loading(self._load_error_text(error))
             return
 
         self._all_professions = list(history.get('professions') or [])
@@ -1432,9 +1537,9 @@ class CareerFlowApp(App[None]):
 
         if self._splash:
             self._splash.set_status(
-                f'{fmt_count(open_total)} open · {fmt_count(jun_total)} junior · {self._country.upper()}  [press any key]'
+                f'{fmt_count(open_total)} open · {fmt_count(jun_total)} junior · {self._country.upper()} · {tr_ui(self._lang)["splash"]}'
             )
-            self.set_timer(0.85, self._dismiss_splash)
+            self.set_timer(SPLASH_SECONDS, self._dismiss_splash)
 
     def _dismiss_splash(self) -> None:
         if self._splash and self._splash.is_current:
@@ -1446,28 +1551,28 @@ class CareerFlowApp(App[None]):
     def _populate_professions_table(self) -> None:
         self._populating_profs = True
         table = self._base().query_one('#market-prof-table', DataTable)
-        table.clear()
         needle = self._prof_filter.strip().lower()
         strings = tr(self._lang)
         all_label = str(strings['all_professions'])
-        max_name = max(12, min(22, int(self.size.width * 0.30) - 18))
         rows = self._market_professions or self._all_professions
+        has_changes = any(int(row.get('change', 0)) for row in rows)
+        self._start_table(table, 'market_prof', None if has_changes else (0, 1))
+        max_name = max(10, self._table_room('#market-prof-table', 0.3, 3 if has_changes else 2) - (12 if has_changes else 6))
         total_open = sum(int(row.get('open', 0)) for row in rows)
         row_keys: list[str] = []
         if not needle or all_label.lower().startswith(needle) or 'all professions'.startswith(needle):
-            table.add_row(all_label[:max_name], fmt_count(total_open), '', key=ALL_PROFESSIONS)
+            table.add_row(_clip(all_label, max_name), _number(fmt_count(total_open)), *([''] if has_changes else []), key=ALL_PROFESSIONS)
             row_keys.append(ALL_PROFESSIONS)
         for row in rows:
             canonical = str(row['profession'])
             display = local_profession(canonical, self._lang)
             if needle and needle not in canonical.lower() and needle not in display.lower():
                 continue
-            trimmed = display if len(display) <= max_name else display[:max_name - 1] + '…'
             delta_str, delta_color = fmt_signed(int(row.get('change', 0)))
             table.add_row(
-                trimmed,
-                fmt_count(row.get('open', 0)),
-                Text(delta_str, style=delta_color),
+                _clip(display, max_name),
+                _number(fmt_count(row.get('open', 0))),
+                *([_number(delta_str, delta_color)] if has_changes else []),
                 key=canonical,
             )
             row_keys.append(canonical)
@@ -1529,9 +1634,44 @@ class CareerFlowApp(App[None]):
                     self._market_professions = list(history.get('professions') or [])
                     self._populate_professions_table()
         except ApiError as error:
-            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+            self._show_load_error(error)
             return
         self._render_market_data(history, salary=salary)
+
+    def _render_skill_bars(self, zone_id: str, body_id: str, title_key: str, rows: list[dict[str, Any]]) -> None:
+        """As many of the most wanted skills as the panel holds, on a round scale that its title states."""
+        base = self._base()
+        ui = tr_ui(self._lang)
+        zones = tr(self._lang)['zones']
+        assert isinstance(zones, dict)
+        width, height = self._zone_size(zone_id, 0.33, 0.35)
+        shown = rows[:max(5, height)]
+        shares = [float(row.get('share', 0.0)) for row in shown]
+        limit = share_limit(shares)
+        own = {normalize_skill(skill) for skill in self._saved_skills}
+        items = [(skill_label(row['skill']), share, f'{round(share * 100)}%') for row, share in zip(shown, shares, strict=True)]
+        owned = [skill_label(row['skill']) for row in shown if normalize_skill(str(row['skill'])) in own]
+        label_w = min(max((len(label) for label, _, _ in items), default=8), max(8, width // 2 - 3))
+        zone = base.query_one(zone_id)
+        zone.border_title = f'{zones[title_key]} · {scale_label(limit)}' if items else str(zones[title_key])
+        zone.border_subtitle = ui['yours'] if owned else None
+        base.query_one(body_id, Static).update(
+            pixel_bars(items, label_width=label_w, bar_width=max(4, width - label_w - 6), max_value=limit, highlight=owned, empty=ui['no_data'])
+        )
+
+    def _count_bars(self, zone_id: str, items: list[tuple[str, float, str]]) -> Text:
+        """Bars of plain counts (sources, employers) across the whole width of a panel."""
+        width = self._zone_size(zone_id, 0.33, 0.35)[0]
+        label_w = min(max((len(label) for label, _, _ in items), default=8), max(8, width // 2 - 3))
+        value_w = max((len(display) for _, _, display in items), default=1)
+        return pixel_bars(items, label_width=label_w, bar_width=max(4, width - label_w - value_w - 3), empty=tr_ui(self._lang)['no_data'])
+
+    def _salary_lines(self, groups: list[dict[str, Any]]) -> Text:
+        out = Text()
+        for group in groups:
+            out.append(_money(group['median'], group['currency']), style=f'bold {TEXT}')
+            out.append(f"  {fmt_count(group['p25'])}–{fmt_count(group['p75'])} · n={group['count']}\n", style=TEXT_SOFT)
+        return out
 
     def _render_market_data(self, history: dict[str, Any], salary: dict[str, Any] | None) -> None:
         self._latest_history = history
@@ -1542,19 +1682,20 @@ class CareerFlowApp(App[None]):
         series = history.get('series') or []
         label = local_profession(self._selected_profession, self._lang) if self._selected_profession else str(strings['all_professions'])
 
-        trend_zone = base.query_one('#market-trend-zone', Container)
-        trend_zone.border_title = f'DAILY OPEN VACANCIES · {label.upper()}'
+        ui = tr_ui(self._lang)
+        base.query_one('#market-trend-zone', Container).border_title = f'{ui["chart"]} · {label.upper()}'
 
         compact_kpi = self._short or self._narrow
         upd_day = fmt_short_day(history.get('updated'), self._lang)
+        open_for = ui['open_for'].format(country=country_short(self._country, self._lang))
         base.query_one('#kpi-open', Static).update(
-            _kpi_markup(str(strings['open_now']), fmt_count(snap.get('open', 0)), upd_day, accent=GREEN, compact=compact_kpi)
+            _kpi_markup(str(strings['open_now']), fmt_count(snap.get('open', 0)), upd_day, compact=compact_kpi)
         )
         base.query_one('#kpi-kz', Static).update(
-            _kpi_markup(country_in_short(self._country, self._lang), fmt_count(snap.get('country', 0)), 'on-site / hybrid', compact=compact_kpi)
+            _kpi_markup(country_in_short(self._country, self._lang), fmt_count(snap.get('country', 0)), ui['on_site'], compact=compact_kpi)
         )
         base.query_one('#kpi-remote', Static).update(
-            _kpi_markup(str(strings['remote']), fmt_count(snap.get('remote', 0)), f'open to {self._country.upper()}', compact=compact_kpi)
+            _kpi_markup(str(strings['remote']), fmt_count(snap.get('remote', 0)), open_for, compact=compact_kpi)
         )
 
         groups = (salary or {}).get('groups') or []
@@ -1563,8 +1704,8 @@ class CareerFlowApp(App[None]):
             base.query_one('#kpi-salary', Static).update(
                 _kpi_markup(
                     str(strings['median_salary']),
-                    fmt_money(top['median'], top['currency']),
-                    f"n={top['count']} · {fmt_count(top['p25'])}–{fmt_count(top['p75'])}",
+                    _money(top['median'], top['currency']),
+                    f"{fmt_count(top['p25'])}–{fmt_count(top['p75'])}",
                     compact=compact_kpi,
                 )
             )
@@ -1572,8 +1713,8 @@ class CareerFlowApp(App[None]):
             base.query_one('#kpi-salary', Static).update(
                 _kpi_markup(
                     str(strings['median_salary']),
-                    'n/a',
-                    f"{(salary or {}).get('with_salary', 0)} w/ salary",
+                    ui['few'],
+                    ui['with_salary'].format(count=(salary or {}).get('with_salary', 0)),
                     accent=TEXT_MUTED,
                     compact=compact_kpi,
                 )
@@ -1588,20 +1729,11 @@ class CareerFlowApp(App[None]):
                 )
             )
 
-        chart_w = max(24, min(56, int(self.size.width * 0.42)))
-        chart_h = 5 if self._short else 6
-        base.query_one('#market-trend-chart', Static).update(pixel_line_chart(series, width=chart_w, height=chart_h))
-
-        skills = (history.get('skills') or [])[:12]
-        skill_items = [
-            (skill_label(row['skill']), float(row.get('share', 0.0)), f"{round(float(row.get('share', 0.0)) * 100):>2}%")
-            for row in skills
-        ]
-        s_lbl = 10 if self._narrow else 13
-        s_bar = 9 if self._narrow else 14
-        base.query_one('#market-skills-bars', Static).update(
-            pixel_bars(skill_items, label_width=s_lbl, bar_width=s_bar, accent=GREEN)
+        chart_w, chart_h = self._zone_size('#market-trend-zone', 0.65, 0.3)
+        base.query_one('#market-trend-chart', Static).update(
+            pixel_line_chart(series, width=chart_w, height=max(3, chart_h - 1), lang=self._lang, empty=ui['no_series'])
         )
+        self._render_skill_bars('#market-skills-zone', '#market-skills-bars', 'skills', history.get('skills') or [])
 
         # Sources & salaries panel (dynamic from snapshot['sources']!)
         sources = snap.get('sources') or {}
@@ -1615,24 +1747,13 @@ class CareerFlowApp(App[None]):
             )
             base.query_one('#market-sources-body', Static).update(body)
             return
-        body.append('Sources\n', style='bold #A1A1AA')
-        body.append_text(pixel_bars(src_items, label_width=10 if self._narrow else 12, bar_width=8 if self._narrow else 12, accent='#A1A1AA'))
+        body.append(ui['sources'] + '\n', style='bold #A1A1AA')
+        body.append_text(self._count_bars('#market-sources-zone', src_items))
         if groups:
-            body.append('\n\nSalaries (monthly)\n', style='bold #A1A1AA')
-            for g in groups:
-                body.append(
-                    f"  {fmt_money(g['median'], g['currency'])}  "
-                    f"({fmt_count(g['p25'])}–{fmt_count(g['p75'])}, n={g['count']})\n",
-                    style=TEXT,
-                )
+            body.append(f"\n\n{ui['salaries']}\n", style='bold #A1A1AA')
+            body.append_text(self._salary_lines(groups))
         elif self._selected_profession:
-            body.append(
-                f"\n\nToo few postings state a salary ({(salary or {}).get('with_salary', 0)}).\n",
-                style=TEXT_MUTED,
-            )
-        if ordered_sources:
-            active_names = ', '.join(source_name(src, country=self._country) for src, _ in ordered_sources)
-            body.append(f'\nActive: {active_names}.', style=TEXT_MUTED)
+            body.append('\n\n' + ui['few_salaries'].format(count=(salary or {}).get('with_salary', 0)), style=TEXT_MUTED)
         base.query_one('#market-sources-body', Static).update(body)
 
     # ─── Juniors tab ──────────────────────────────────────────────────
@@ -1644,7 +1765,7 @@ class CareerFlowApp(App[None]):
                 country=self._country,
             )
         except ApiError as error:
-            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+            self._show_load_error(error)
             return
         self._render_juniors_data(data)
 
@@ -1654,45 +1775,45 @@ class CareerFlowApp(App[None]):
         strings = tr(self._lang)
         exp = data.get('experience') or {}
         compact_kpi = self._short or self._narrow
+        ui = tr_ui(self._lang)
         title_lbl = str(strings['open_juniors_plus'] if self._juniors_experience == '1-3' else strings['open_juniors'])
         base.query_one('#jkpi-open', Static).update(
-            _kpi_markup(title_lbl, fmt_count(data.get('junior', 0)), f"of {fmt_count(data.get('open', 0))} open", accent=GREEN, compact=compact_kpi)
+            _kpi_markup(title_lbl, fmt_count(data.get('junior', 0)), ui['of_open'].format(count=fmt_count(data.get('open', 0))), compact=compact_kpi)
         )
         base.query_one('#jkpi-kz', Static).update(
-            _kpi_markup(country_in_short(self._country, self._lang), fmt_count(data.get('in_country', 0)), f"hh 'no exp': {fmt_count(exp.get('none', 0))}", compact=compact_kpi)
+            _kpi_markup(
+                country_in_short(self._country, self._lang),
+                fmt_count(data.get('in_country', 0)),
+                ui['no_experience'].format(count=fmt_count(exp.get('none', 0))),
+                compact=compact_kpi,
+            )
         )
+        open_for = ui['open_for'].format(country=country_short(self._country, self._lang))
         base.query_one('#jkpi-remote', Static).update(
-            _kpi_markup(str(strings['remote']), fmt_count(data.get('remote', 0)), f'open to {self._country.upper()}', compact=compact_kpi)
+            _kpi_markup(str(strings['remote']), fmt_count(data.get('remote', 0)), open_for, compact=compact_kpi)
         )
         base.query_one('#jkpi-1-3', Static).update(
-            _kpi_markup(str(strings['one_to_three']), fmt_count(exp.get('one_to_three', 0)), 'press e to toggle', compact=compact_kpi)
+            _kpi_markup(str(strings['one_to_three']), fmt_count(exp.get('one_to_three', 0)), ui['toggle'], compact=compact_kpi)
         )
 
         table = base.query_one('#juniors-prof-table', DataTable)
-        table.clear()
+        self._start_table(table, 'juniors_prof')
         profs = data.get('professions') or []
-        top_share = max((float(p.get('share', 0.0)) for p in profs), default=0.01) or 0.01
-        max_name = 17 if self._narrow else (20 if self.size.width < 136 else 26)
-        bar_cells = 5 if self._narrow else (7 if self.size.width < 136 else 10)
-        for row in profs:
-            canonical = str(row['profession'])
-            display = local_profession(canonical, self._lang)
-            trimmed = display if len(display) <= max_name else display[:max_name - 1] + '…'
+        limit = share_limit([float(p.get('share', 0.0)) for p in profs])
+        room = self._table_room('#juniors-prof-table', 0.5, 4) - 12  # without the two columns of counts
+        names = [local_profession(str(row['profession']), self._lang) for row in profs]
+        max_name = max(12, min(max((len(name) for name in names), default=12), max(20, room // 2), room - 10))
+        bar_cells = max(4, min(24, room - max_name - 5))
+        for row, name in zip(profs, names, strict=True):
             share = float(row.get('share', 0.0))
-            bars = max(1, round((share / top_share) * bar_cells))
-            bar_text = Text('█' * bars + '░' * (bar_cells - bars) + f' {round(share * 100):>2}%', style=GREEN)
-            table.add_row(trimmed, fmt_count(row['junior']), fmt_count(row['open']), bar_text, key=canonical)
+            bar = bar_line(share, limit, bar_cells, TEXT_SOFT).append(f' {round(share * 100):>3}%', style=TEXT)
+            table.add_row(
+                _clip(name, max_name), _number(fmt_count(row['junior'])), _number(fmt_count(row['open'])), bar, key=str(row['profession'])
+            )
         if profs and self._juniors_selected_prof is None:
             self._juniors_selected_prof = str(profs[0]['profession'])
 
-        skills = (data.get('skills') or [])[:10]
-        skill_items = [
-            (skill_label(s['skill']), float(s.get('share', 0.0)), f"{round(float(s.get('share', 0.0)) * 100):>2}%")
-            for s in skills
-        ]
-        base.query_one('#juniors-skills-bars', Static).update(
-            pixel_bars(skill_items, label_width=12 if self._narrow else 14, bar_width=12 if self._narrow else 18, accent=GREEN)
-        )
+        self._render_skill_bars('#juniors-skills-zone', '#juniors-skills-bars', 'juniors_skills', data.get('skills') or [])
 
         meta = Text()
         if int(data.get('open') or 0) == 0 and not profs and self._country != 'kz':
@@ -1703,27 +1824,35 @@ class CareerFlowApp(App[None]):
             base.query_one('#juniors-meta-body', Static).update(meta)
             return
         groups = (data.get('salary') or {}).get('groups') or []
-        meta.append('Junior salaries (monthly)\n', style='bold #A1A1AA')
+        meta.append(ui['junior_salaries'] + '\n', style='bold #A1A1AA')
         if groups:
-            for g in groups:
-                meta.append(
-                    f"  {fmt_money(g['median'], g['currency'])}  "
-                    f"({fmt_count(g['p25'])}–{fmt_count(g['p75'])}, n={g['count']})\n",
-                    style=TEXT,
-                )
+            meta.append_text(self._salary_lines(groups))
         else:
-            meta.append('  Too few postings state a salary.\n', style=TEXT_MUTED)
+            meta.append(ui['few_salaries'].format(count=(data.get('salary') or {}).get('with_salary', 0)) + '\n', style=TEXT_MUTED)
 
-        companies = (data.get('companies') or [])[:6]
+        meta_h = self._zone_size('#juniors-meta-zone', 0.5, 0.3)[1]
+        companies = (data.get('companies') or [])[:max(5, meta_h - len(groups) - 6)]
         if companies:
-            meta.append('\nTop employers hiring juniors\n', style='bold #A1A1AA')
+            meta.append('\n' + ui['employers'] + '\n', style='bold #A1A1AA')
             comp_items = [(str(c['company']), float(c['open']), fmt_count(c['open'])) for c in companies]
-            meta.append_text(pixel_bars(comp_items, label_width=15 if self._narrow else 18, bar_width=8 if self._narrow else 10, accent='#A1A1AA'))
-        meta.append('\n\nTelegram digest (press t): ', style=TEXT_MUTED)
-        meta.append('t.me/careerflow_live_bot?start=juniors', style=f'underline {GREEN} link {TELEGRAM_JUNIORS_URL}')
+            meta.append_text(self._count_bars('#juniors-meta-zone', comp_items))
+        meta.append(f"\n\n{ui['digest']}: ", style=TEXT_MUTED)
+        meta.append('t.me/careerflow_live_bot', style=f'underline {TEXT_SOFT} link {TELEGRAM_JUNIORS_URL}')
         base.query_one('#juniors-meta-body', Static).update(meta)
 
     # ─── Vacancies tab ────────────────────────────────────────────────
+    def _pill_label(self, key: str) -> str:
+        """The label of a filter that is not set: on a narrow screen only its name, so that the whole row fits."""
+        label = str(tr(self._lang)[key])
+        return label.split(':')[0].split(' (')[0] if self._narrow else label
+
+    def _update_vac_filter_pills(self) -> None:
+        self._update_vac_prof_pill()
+        self._update_vac_city_pill()
+        self._update_vac_format_pill()
+        self._update_vac_source_pill()
+        self._update_vac_ready_pill()
+
     def _update_vac_prof_pill(self) -> None:
         btn = self.query_one('#vf-prof-clear', Button)
         reset_btn = self.query_one('#vf-prof-reset', Button)
@@ -1732,7 +1861,7 @@ class CareerFlowApp(App[None]):
             btn.add_class('-selected')
             reset_btn.remove_class('-hidden')
         else:
-            btn.label = str(tr(self._lang)['clear_prof'])
+            btn.label = self._pill_label('clear_prof')
             btn.remove_class('-selected')
             reset_btn.add_class('-hidden')
         btn.refresh(layout=True)
@@ -1768,7 +1897,7 @@ class CareerFlowApp(App[None]):
                 new_label = str(strings['city_btn']).format(city=city_label(self._vac_city, self._lang))
                 btn.add_class('-selected')
             else:
-                new_label = str(strings['city_all'])
+                new_label = self._pill_label('city_all')
                 btn.remove_class('-selected')
             if str(btn.label) != new_label:
                 btn.label = new_label
@@ -1782,7 +1911,7 @@ class CareerFlowApp(App[None]):
                 new_label = str(strings['format_btn']).format(fmt=format_work_format(self._vac_format, self._lang))
                 btn.add_class('-selected')
             else:
-                new_label = str(strings['format_all'])
+                new_label = self._pill_label('format_all')
                 btn.remove_class('-selected')
             if str(btn.label) != new_label:
                 btn.label = new_label
@@ -1812,7 +1941,7 @@ class CareerFlowApp(App[None]):
             btn.label = str(strings['source_btn']).format(src=source_name(self._vac_source, country=self._country))
             btn.add_class('-selected')
         else:
-            btn.label = str(strings['source_all'])
+            btn.label = self._pill_label('source_all')
             btn.remove_class('-selected')
         btn.refresh(layout=True)
 
@@ -1861,7 +1990,9 @@ class CareerFlowApp(App[None]):
                 fresh=fresh,
             )
         except ApiError as error:
-            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+            self._show_load_error(error)
+            if not self._vac_items:
+                self.query_one('#vac-detail-body', Static).update(self._load_error_text(error))
             return
         raw_cities = data.get('cities')
         if isinstance(raw_cities, list) and (not self._vac_city or not self._vac_api_cities):
@@ -1877,9 +2008,30 @@ class CareerFlowApp(App[None]):
         self._vac_items = items if reset else [*self._vac_items, *items]
         self._render_vacancies_table()
 
+    def _vacancy_cells(self, item: dict[str, Any]) -> list[Text | str]:
+        """One posting in the order of i18n `tables.vac`: title, company, salary, skills, place, format, source."""
+        title = str(item.get('title') or '')
+        if applied_status_for(item, self._applied_map):
+            title = f'✓ {title}'
+        salary = format_vacancy_salary(item).replace('KZT', '₸')
+        fit = compute_fit(item.get('skills'), self._saved_skills)
+        if not self._saved_skills or fit.total == 0:
+            fit_cell = _number('—', TEXT_MUTED)
+        elif len(fit.missing) <= 1:
+            fit_cell = _number(fit.label, f'bold {GREEN}')
+        else:
+            fit_cell = _number(fit.label, TEXT if fit.matched else TEXT_MUTED)
+        place, _, work_format = format_vacancy_place(item, lang=self._lang).partition(' · ')
+        eligibility = format_vacancy_eligibility(item, lang=self._lang)
+        raw_eligibility = str(item.get('eligibility') or '').strip().lower()
+        country_only = place in {'KZ', 'RU', 'Kazakhstan', 'Russia', 'Казахстан', 'Россия', 'Қазақстан', 'Ресей'}
+        if eligibility and (raw_eligibility in {'worldwide', 'kz_listed', 'ru_listed'} or (raw_eligibility in {'kz', 'ru'} and country_only)):
+            place = eligibility
+        source = source_name(item.get('source'), url=item.get('url'), country=item.get('location_country') or self._country)
+        return [title, str(item.get('company') or '—'), _number(salary, TEXT if salary != '—' else TEXT_MUTED), fit_cell, place, work_format, source]
+
     def _render_vacancies_table(self) -> None:
         table = self.query_one('#vac-table', DataTable)
-        table.clear()
         indexed: list[tuple[int, dict[str, Any]]] = list(enumerate(self._vac_items))
 
         if self._vac_ready_only and self._saved_skills:
@@ -1896,64 +2048,35 @@ class CareerFlowApp(App[None]):
                 reverse=True,
             )
 
-        # Compute column widths dynamically from terminal size so Fit, Place & Source stay visible at 100x32!
-        avail = max(40, int(self.size.width * 0.56) - 6)
-        fit_w, place_w, src_w = 5, 6 if self._narrow else 9, 11
-        rest = max(18, avail - fit_w - place_w - src_w - 10)
-        title_w = max(12, int(rest * 0.66))
-        comp_w = max(8, rest - title_w)
+        rows = [self._vacancy_cells(item) for _, item in indexed]
+        # The title and the salary are always there; the other columns join in this order while the title keeps its room.
+        # The inspector next to the table shows the whole posting.
+        room = self._zone_size('#vac-table', 0.6, 0.6)[0] - 1
+        columns, widths = [0], {0: 0}
+        used = 0
+        for index, cap, enough in ((2, 14, 14), (3, 6, 14), (4, 14, 18), (1, 16, 20), (5, 10, 24), (6, 12, 28)):
+            if index == 3 and not self._saved_skills:
+                continue
+            width = min(cap, max((len(str(row[index])) for row in rows), default=6))
+            width = max(width, 7)  # the column headers
+            if index != 2 and room - used - width - 4 < enough:
+                break
+            columns.append(index)
+            widths[index] = width
+            used += width + 2
+        widths[0] = max(12, room - used - 2)
+        columns.sort()
+        self._start_table(table, 'vac', tuple(columns))
+        for (idx, _), row in zip(indexed, rows, strict=True):
+            cells = [cell if isinstance(cell, Text) else _clip(cell, widths[index]) for index, cell in enumerate(row) if index in widths]
+            table.add_row(*cells, key=str(idx))
+        first_item = indexed[0][1] if indexed else None
 
-        first_item: dict[str, Any] | None = None
-        for idx, item in indexed:
-            raw_title = str(item.get('title') or '')
-            raw_comp = str(item.get('company') or '—')
-            title = raw_title if len(raw_title) <= title_w else raw_title[:title_w - 1] + '…'
-            comp = raw_comp if len(raw_comp) <= comp_w else raw_comp[:comp_w - 1] + '…'
-            raw_place = format_vacancy_place(item, lang=self._lang)
-            elig_label = format_vacancy_eligibility(item, lang=self._lang)
-            if elig_label:
-                raw_elig = str(item.get('eligibility') or '').strip().lower()
-                if (
-                    raw_elig in {'worldwide', 'kz_listed', 'ru_listed'}
-                    or (raw_elig == 'kz' and raw_place == 'KZ')
-                    or (raw_elig == 'ru' and raw_place in {'RU', 'Russia', 'Россия', 'Ресей'})
-                ):
-                    raw_place = elig_label
-            if self._narrow:
-                place = {'Remote': 'Rem', 'Worldwide': 'World'}.get(raw_place, raw_place[:11])
-            else:
-                place = raw_place[:14]
-            src = source_name(
-                item.get('source'),
-                url=item.get('url'),
-                country=item.get('location_country') or self._country,
-            )
-            prefix = ''
-            if applied_status_for(item, self._applied_map):
-                prefix += '✓ '
-            if item.get('salary_min') or item.get('salary_max'):
-                prefix += '$ '
-            if prefix:
-                title = f'{prefix}{title}'
-            if self._saved_skills:
-                fit = compute_fit(item.get('skills'), self._saved_skills)
-                if fit.total == 0:
-                    fit_cell = Text('—', style=TEXT_MUTED)
-                elif len(fit.missing) <= 1:
-                    fit_cell = Text(fit.label, style=f'bold {GREEN}')
-                elif fit.matched > 0:
-                    fit_cell = Text(fit.label, style=AMBER)
-                else:
-                    fit_cell = Text(fit.label, style=TEXT_MUTED)
-            else:
-                fit_cell = Text('—', style=TEXT_MUTED)
-            table.add_row(title, comp, fit_cell, place, src[:src_w], key=str(idx))
-            if first_item is None:
-                first_item = item
-
+        ui = tr_ui(self._lang)
         zone = self.query_one('#vac-list-zone', Vertical)
         scope = local_profession(self._vac_profession, self._lang) if self._vac_profession else str(tr(self._lang)['all_professions'])
-        zone.border_title = f'VACANCIES · {scope.upper()} ({len(indexed)}/{len(self._vac_items)} loaded · {fmt_count(self._vac_total)} total)'
+        shown = ui['shown'].format(shown=len(indexed), total=fmt_count(self._vac_total))
+        zone.border_title = f'{ui["vacancies"]} · {shown} · {scope.upper()}'
         if first_item:
             self._show_vacancy_detail(first_item)
         else:
@@ -1975,10 +2098,11 @@ class CareerFlowApp(App[None]):
                 )
             else:
                 empty_msg = str(tr(self._lang)['no_vacancies'])
-            self.query_one('#vac-detail-body', Static).update(empty_msg)
+            self.query_one('#vac-detail-body', Static).update(Text(empty_msg, style=TEXT_SOFT))
 
     def _show_vacancy_detail(self, item: dict[str, Any]) -> None:
         self._vac_selected = item
+        ui = tr_ui(self._lang)
         out = Text()
         out.append(str(item.get('title') or '') + '\n', style='bold #FAFAFA')
         place_label = format_vacancy_place(item, lang=self._lang)
@@ -1994,39 +2118,35 @@ class CareerFlowApp(App[None]):
         elig_label = format_vacancy_eligibility(item, lang=self._lang)
         if elig_label:
             out.append(f"{tr_cli(self._lang)['vac_detail_eligibility']} ", style=TEXT_MUTED)
-            out.append(f'{elig_label}\n', style=f'bold {GREEN}')
+            out.append(f'{elig_label}\n', style=TEXT)
         app_status = applied_status_for(item, self._applied_map)
         if app_status:
             st_style = STATUS_STYLES.get(app_status, TEXT_MUTED)
-            out.append('Tracked: ', style=TEXT_MUTED)
+            out.append(f"{ui['tracked']}: ", style=TEXT_MUTED)
             out.append(f'{fmt_app_status(app_status, self._lang)}\n', style=f'bold {st_style}')
-        out.append('\n')
 
-        sal_compact = format_vacancy_salary(item)
-        period = item.get('salary_period') or ''
+        sal_compact = format_vacancy_salary(item).replace('KZT', '₸')
         if sal_compact != '—':
-            out.append('Salary: ', style=TEXT_MUTED)
-            out.append(sal_compact + (f' / {period}' if period else '') + '\n', style=f'bold {GREEN}')
+            out.append(f"{ui['salary']}: ", style=TEXT_MUTED)
+            out.append(sal_compact + '\n', style=f'bold {TEXT}')
 
         skills = item.get('skills') or []
         if skills:
-            if self._saved_skills:
-                fit = compute_fit(skills, self._saved_skills)
-                fit_color = GREEN if len(fit.missing) <= 1 else (AMBER if fit.matched > 0 else TEXT_MUTED)
-                out.append('\nFit: ', style=TEXT_MUTED)
-                out.append(f'{fit.label}\n', style=f'bold {fit_color}')
             user_set = {normalize_skill(s) for s in self._saved_skills}
-            out.append('\nDetected skills:\n', style=TEXT_MUTED)
             if user_set:
-                for i, raw in enumerate(skills):
-                    has = normalize_skill(str(raw)) in user_set
-                    marker = '✓ ' if has else '● '
-                    out.append(marker + skill_label(str(raw)), style=GREEN if has else AMBER)
-                    if i + 1 < len(skills):
-                        out.append(', ', style=TEXT_MUTED)
-                out.append('\n')
+                fit = compute_fit(skills, self._saved_skills)
+                have = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) in user_set]
+                missing = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) not in user_set]
+                out.append('\n' + ui['skills_have'].format(matched=fit.matched, total=fit.total) + '\n', style=f'bold {TEXT}')
+                if have:
+                    out.append(f"{ui['have']}: ", style=TEXT_MUTED)
+                    out.append(', '.join(have) + '\n', style=GREEN)
+                if missing:
+                    out.append(f"{ui['missing']}: ", style=TEXT_MUTED)
+                    out.append(', '.join(missing) + '\n', style=TEXT)
             else:
-                out.append('  ' + ', '.join(skill_label(str(s)) for s in skills) + '\n', style=TEXT)
+                out.append(f"\n{ui['skills']}: ", style=TEXT_MUTED)
+                out.append(', '.join(skill_label(str(s)) for s in skills) + '\n', style=TEXT)
 
         pub = str(item.get('published_at') or '')
         src_label = source_name(
@@ -2034,7 +2154,8 @@ class CareerFlowApp(App[None]):
             url=item.get('url'),
             country=item.get('location_country') or self._country,
         )
-        out.append(f'\nSource: {src_label}', style=TEXT_SOFT)
+        out.append(f"\n{ui['source']}: ", style=TEXT_MUTED)
+        out.append(src_label, style=TEXT_SOFT)
         if pub:
             age = format_vacancy_age(pub, self._lang)
             day = fmt_short_day(pub[:10], self._lang)
@@ -2042,24 +2163,23 @@ class CareerFlowApp(App[None]):
             out.append(f' · {day}{age_part}', style=TEXT_MUTED)
         url = str(item.get('url') or '')
         if url:
-            out.append('\nURL: ', style=TEXT_MUTED)
+            out.append(f"\n{ui['link']}: ", style=TEXT_MUTED)
             out.append(url, style=f'underline #A1A1AA link {url}')
         self.query_one('#vac-detail-body', Static).update(out)
 
     # ─── Match tab ────────────────────────────────────────────────────
     def _populate_match_table(self) -> None:
         table = self.query_one('#match-table', DataTable)
-        table.clear()
-        bar_cells = 6 if self._narrow else 10
-        max_name = 17 if self._narrow else 24
+        self._start_table(table, 'match')
+        names = [local_profession(name, self._lang) for name, _ in self._match_professions]
+        room = self._table_room('#match-table', 0.5, 4) - 8  # without the place and the index
+        max_name = max(10, min(max((len(name) for name in names), default=12), room - 7))
+        bar_cells = max(7, min(24, room - max_name))
+        best = max((score for _, score in self._match_professions), default=1.0)
         row_keys: list[str] = []
-        for rank, (name, score) in enumerate(self._match_professions, start=1):
-            display = local_profession(name, self._lang)
-            trimmed = display if len(display) <= max_name else display[:max_name - 1] + '…'
-            pct = round(score * 100)
-            bars = max(0, min(bar_cells, round(score * bar_cells)))
-            bar = Text('█' * bars + '░' * (bar_cells - bars), style=GREEN if rank <= 3 else '#A1A1AA')
-            table.add_row(str(rank), trimmed, f'{pct}%', bar, key=name)
+        for rank, ((name, score), display) in enumerate(zip(self._match_professions, names, strict=True), start=1):
+            bar = bar_line(score, best, bar_cells, TEXT_SOFT)
+            table.add_row(_number(str(rank)), _clip(display, max_name), _number(str(round(score * 100))), bar, key=name)
             row_keys.append(name)
         if self._match_selected_prof and self._match_selected_prof in row_keys:
             table.move_cursor(row=row_keys.index(self._match_selected_prof))
@@ -2068,7 +2188,7 @@ class CareerFlowApp(App[None]):
     async def _run_match(self, raw_skills: str) -> None:
         skills = [s.strip() for s in raw_skills.replace(';', ',').split(',') if s.strip()]
         if not skills:
-            self.notify('Enter at least one skill (comma-separated).', severity='warning')
+            self.notify(tr_ui(self._lang)['n_skills'], severity='warning')
             return
         self._saved_skills = skills
         self._config.skills = skills
@@ -2162,12 +2282,13 @@ class CareerFlowApp(App[None]):
         dates = step_dates(open_steps, weekly)
         impact = self._match_impacts.get(profession)
 
-        score = float((self._match_result.get('final_scores') or {}).get(profession, 0.0))
+        places = [name for name, _ in self._match_professions]
         demand = (self._match_result.get('demand_scores') or {}).get(profession) or {}
 
         out = Text()
         out.append(f'{local_profession(profession, self._lang)}  ', style='bold #FAFAFA')
-        out.append(f'{round(score * 100)}%', style=f'bold {GREEN}')
+        if profession in places:
+            out.append(tr_ui(self._lang)['rank'].format(rank=places.index(profession) + 1, total=len(places)), style=TEXT_SOFT)
         if demand.get('vacancies') is not None:
             out.append(f" · {fmt_count(demand['vacancies'])} {strings['plan_open_short']}", style=TEXT_SOFT)
         if steps and (self.client.is_authenticated or learned):
@@ -2400,7 +2521,7 @@ class CareerFlowApp(App[None]):
     @work(exclusive=True, group='track-vacancy')
     async def _track_selected_vacancy(self, item: dict[str, Any]) -> None:
         if not self.client.is_authenticated:
-            self.notify('Sign in first with `careerflow login`.', severity='warning')
+            self.notify(tr_ui(self._lang)['n_sign_in'], severity='warning')
             return
         payload: dict[str, Any]
         if item.get('source') and item.get('source_id'):
@@ -2421,8 +2542,7 @@ class CareerFlowApp(App[None]):
         self._applied_map.update(build_applied_map([saved, {**item, 'status': saved.get('status') or 'applied'}]))
         if self._vac_items:
             self._render_vacancies_table()
-        msg = f"Added to applications: {saved.get('title')}" if created else f"Already tracked: {saved.get('title')}"
-        self.notify(msg)
+        self.notify(tr_ui(self._lang)['n_added' if created else 'n_tracked'].format(title=saved.get('title')))
 
     @work(exclusive=True, group='prefetch-apps')
     async def _prefetch_applied_map(self) -> None:
@@ -2482,26 +2602,29 @@ class CareerFlowApp(App[None]):
         )
 
         table = base.query_one('#apps-table', DataTable)
-        table.clear()
+        self._start_table(table, 'apps')
         filtered = [
             item for item in self._apps_items
             if not self._apps_status_filter or item.get('status') == self._apps_status_filter
         ]
-        title_w = 18 if self._narrow else 30
-        comp_w = 12 if self._narrow else 18
+        room = self._table_room('#apps-table', 0.6, 4) - 22  # without the status and the date
+        comp_w = max(8, min(20, room // 3))
+        title_w = max(12, room - comp_w)
         first: dict[str, Any] | None = None
         for item in filtered:
             raw_t = str(item.get('title') or '')
             raw_c = str(item.get('company') or '—')
-            title = raw_t if len(raw_t) <= title_w else raw_t[:title_w - 1] + '…'
-            comp = raw_c if len(raw_c) <= comp_w else raw_c[:comp_w - 1] + '…'
             st = str(item.get('status') or '')
             upd = fmt_short_day(str(item.get('updated_at') or ''), self._lang) or '—'
-            table.add_row(title, comp, Text(st, style=STATUS_STYLES.get(st, TEXT)), upd, key=str(item['id']))
+            status = Text(fmt_app_status(st, self._lang), style=STATUS_STYLES.get(st, TEXT))
+            table.add_row(_clip(raw_t, title_w), _clip(raw_c, comp_w), status, upd, key=str(item['id']))
             if first is None:
                 first = item
         zone = base.query_one('#apps-list-zone', Vertical)
-        zone.border_title = f'APPLICATIONS ({len(filtered)}/{len(self._apps_items)})'
+        shown = tr_ui(self._lang)['shown'].format(shown=len(filtered), total=len(self._apps_items))
+        zones = strings['zones']
+        assert isinstance(zones, dict)
+        zone.border_title = f'{zones["apps_list"]} · {shown}'
         if first:
             self._show_application_detail(first)
         else:
@@ -2511,32 +2634,33 @@ class CareerFlowApp(App[None]):
 
     def _show_application_detail(self, item: dict[str, Any]) -> None:
         self._apps_selected = item
+        ui = tr_ui(self._lang)
         out = Text()
         out.append(str(item.get('title') or '') + '\n', style='bold #FAFAFA')
         meta = [item.get('company') or '', local_profession(str(item.get('profession') or ''), self._lang)]
         out.append(' · '.join(p for p in meta if p) + '\n\n', style=TEXT_SOFT)
         st = str(item.get('status') or '')
-        out.append('Status: ', style=TEXT_MUTED)
-        out.append(st + '\n', style=f'bold {STATUS_STYLES.get(st, TEXT)}')
+        out.append(f"{ui['status']}: ", style=TEXT_MUTED)
+        out.append(fmt_app_status(st, self._lang) + '\n', style=f'bold {STATUS_STYLES.get(st, TEXT)}')
         if item.get('reason'):
-            out.append(f"Reason: {item['reason']}\n", style=AMBER)
+            out.append(f"{ui['reason']}: {item['reason']}\n", style=AMBER)
         if item.get('note'):
-            out.append(f"\nNote:\n  {item['note']}\n", style=TEXT)
+            out.append(f"\n{ui['note']}:\n  {item['note']}\n", style=TEXT)
         skills = item.get('skills') or []
         if skills:
-            out.append('\nSkills: ', style=TEXT_MUTED)
+            out.append(f"\n{ui['skills']}: ", style=TEXT_MUTED)
             out.append(', '.join(skill_label(str(s)) for s in skills[:10]) + '\n', style=TEXT_SOFT)
         history = item.get('history') or []
         if history:
-            steps = ' → '.join(str(ev.get('status') or '') for ev in history)
-            out.append(f'\nHistory: {steps}\n', style=TEXT_MUTED)
+            steps = ' → '.join(fmt_app_status(str(ev.get('status') or ''), self._lang) for ev in history)
+            out.append(f"\n{ui['history']}: {steps}\n", style=TEXT_MUTED)
         url = str(item.get('url') or '')
         if url:
-            out.append('\nURL: ', style=TEXT_MUTED)
+            out.append(f"\n{ui['link']}: ", style=TEXT_MUTED)
             out.append(url, style=f'underline #A1A1AA link {url}')
         missing = (self._apps_summary.get('missing_in_rejections') or [])[:4]
         if missing:
-            out.append('\n\nMissing in rejections: ', style=AMBER)
+            out.append(f"\n\n{ui['rejections']}: ", style=AMBER)
             out.append(', '.join(f"{skill_label(m['skill'])} ({m['rejections']})" for m in missing), style=TEXT_SOFT)
         self._base().query_one('#apps-detail-body', Static).update(out)
         self._sync_apps_auth_ui()
@@ -2551,7 +2675,7 @@ class CareerFlowApp(App[None]):
         except ApiError as error:
             self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
             return
-        self.notify(f"Status updated: {updated.get('status')}")
+        self.notify(tr_ui(self._lang)['n_status'].format(status=fmt_app_status(str(updated.get('status') or ''), self._lang)))
         self._load_applications(fresh=True)
 
     # ─── Event handlers ───────────────────────────────────────────────

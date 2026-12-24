@@ -70,6 +70,12 @@ ML_ITEMS: list[dict[str, Any]] = [
 
 def _make_mock_client(recorded: list[dict[str, str]]) -> CareerFlowClient:
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/companies':
+            recorded.append(dict(request.url.params))
+            ds = request.url.params.get('profession') == 'Data Scientist'
+            return httpx.Response(200, json={'country': 'KZ', 'total': 20, 'items': [
+                {'company': 'Kaspi.kz', 'open': 5 if ds else 4, 'with_salary': 1, 'top_skills': ['python', 'sql' if ds else 'pytorch'], 'sources': ['hh']},
+                {'company': 'Kolesa', 'open': 8 if ds else 0, 'with_salary': 0, 'top_skills': [], 'sources': ['freehire']}]})
         if request.url.path == '/market/vacancies':
             params = dict(request.url.params)
             recorded.append(params)
@@ -224,7 +230,10 @@ def test_me_roi_companies_and_cities_support_multi_profession(
     assert main(['companies', 'ds', 'ml', '--json'], client=_make_mock_client(rec_comp)) == 0
     comp_data = json.loads(capsys.readouterr().out)
     assert comp_data['profession'] == ['Data Scientist', 'Machine Learning Engineer']
-    assert comp_data['sampled'] == 3
+    assert comp_data['total'] == 40
+    assert [(c['company'], c['open']) for c in comp_data['companies']] == [('Kaspi.kz', 9), ('Kolesa', 8)]
+    assert comp_data['companies'][0]['top_skills'] == ['Python', 'SQL', 'PyTorch']
+    assert {params['limit'] for params in rec_comp} == {'50'}  # a company in both lists needs both whole counts
 
     # `careerflow cities ds ml --json`
     rec_cit: list[dict[str, str]] = []

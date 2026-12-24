@@ -1,12 +1,15 @@
-"""Pixel-art terminal charts built with Unicode Braille (line plots) and block bars.
+"""Terminal charts: Braille line plots and thin line bars, both on scales with round marks.
 
 Zero heavy plotting dependencies: renders cleanly in any modern terminal using CareerFlow's
 monochrome zinc palette + green (#16A34A) and amber (#D97706) data accents.
 """
-from collections.abc import Sequence
+import math
+from collections.abc import Collection, Sequence
 from itertools import pairwise
 
 from rich.text import Text
+
+from careerflow_cli.i18n import fmt_short_day
 
 GREEN = '#16A34A'
 GREEN_DIM = '#15803D'
@@ -14,7 +17,7 @@ AMBER = '#D97706'
 RED = '#EF4444'
 TEXT = '#FAFAFA'
 TEXT_SOFT = '#A1A1AA'
-TEXT_MUTED = '#71717A'
+TEXT_MUTED = '#8E8E99'  # 5.7:1 on the panels
 TRACK = '#27272A'
 
 # Braille dot bit masks for a 2x4 sub-pixel cell: (col 0..1, row 0..3) -> bit value.
@@ -72,78 +75,101 @@ def skill_label(skill: str) -> str:
     return _SKILL_LABELS.get(skill.lower(), skill[:1].upper() + skill[1:])
 
 
+def axis_ticks(low: float, high: float, count: int = 3) -> list[int]:
+    """Round axis marks that cover the values, e.g. [4000, 4200, 4400, 4600, 4800] for 4 090 to 4 639.
+
+    The first and the last mark are the edges of the plot, so a value is drawn where its number stands on the axis.
+    An axis starts from zero unless the values change by less than half of the largest one.
+    """
+    bottom = 0.0 if low < high / 2 else low
+    span = max(high - bottom, 1)
+    magnitude = 10 ** math.floor(math.log10(span / count))
+    sizes = [size * magnitude for size in (1, 2, 2.5, 5, 10)]
+    step = max(1, int(next((size for size in sizes if span / size <= count and float(size).is_integer()), 10 * magnitude)))
+    ticks = [int(bottom // step) * step]
+    while ticks[-1] < high or len(ticks) < 2:
+        ticks.append(ticks[-1] + step)
+    return ticks
+
+
+def share_limit(shares: Collection[float]) -> float:
+    """The scale of a list of share bars: from zero to a round share just above the largest."""
+    largest = max(shares, default=0.0)
+    return next((limit for limit in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8) if largest <= limit), 1.0)
+
+
+def scale_label(limit: float) -> str:
+    return f'0–{round(limit * 100)}%'
+
+
 def pixel_line_chart(
     points: Sequence[dict],
     *,
     width: int = 44,
     height: int = 7,
     accent: str = GREEN,
+    lang: str = 'en',
+    empty: str = 'No daily series available yet.',
 ) -> Text:
-    """Draw a high-resolution Braille pixel area/line chart from market series points."""
-    out = Text()
+    """Draw a high-resolution Braille line chart of the open vacancies by day, `width` cells wide with its axis."""
+    out = Text(no_wrap=True)
     if not points:
-        out.append('No daily series available yet.', style=TEXT_MUTED)
+        out.append(empty, style=TEXT_MUTED)
         return out
 
     values = [int(point.get('open', 0)) for point in points]
-    days = [str(point.get('day', '')) for point in points]
-    y_min = min(values)
-    y_max = max(values)
-    # Give a small margin so flat or gently sloping lines look proportional.
-    low = max(0, int(y_min * 0.92)) if y_max > y_min else max(0, y_min - 5)
-    high = max(low + 1, int(y_max * 1.04) if y_max > y_min else y_max + 5)
+    ticks = axis_ticks(min(values), max(values), count=max(1, min(4, (height - 1) // 2)))
+    low, high = ticks[0], ticks[-1]
+    label_w = max(len(fmt_count(tick)) for tick in ticks)
+    plot_w = max(8, width - label_w - 2)
+    px_w, px_h = plot_w * 2, height * 4
+    canvas = [[0] * plot_w for _ in range(height)]
 
-    px_w = max(8, width * 2)
-    px_h = max(8, height * 4)
-    canvas = [[0] * width for _ in range(height)]
+    def y_to_px(value: float) -> int:
+        return round((high - value) / (high - low) * (px_h - 1))
 
     def plot(px: int, py: int) -> None:
-        if 0 <= px < px_w and 0 <= py < px_h:
-            canvas[py // 4][px // 2] |= _BRAILLE_BITS[py % 4][px % 2]
-
-    def y_to_px(val: float) -> int:
-        ratio = (val - low) / (high - low)
-        return round((1.0 - max(0.0, min(1.0, ratio))) * (px_h - 1))
+        # Two dots thick: a single row of dots is lost on most terminal fonts.
+        for y in (py, py + 1 if py + 1 < px_h else py - 1):
+            canvas[y // 4][px // 2] |= _BRAILLE_BITS[y % 4][px % 2]
 
     if len(values) == 1:
-        py = y_to_px(values[0])
         for px in range(px_w):
-            plot(px, py)
+            plot(px, y_to_px(values[0]))
     else:
         coords = [(round(i * (px_w - 1) / (len(values) - 1)), y_to_px(v)) for i, v in enumerate(values)]
         for (x0, y0), (x1, y1) in pairwise(coords):
             steps = max(abs(x1 - x0), abs(y1 - y0), 1)
             for s in range(steps + 1):
-                px = round(x0 + (x1 - x0) * s / steps)
-                py = round(y0 + (y1 - y0) * s / steps)
-                plot(px, py)
-                # Subtle stippled fill underneath the curve for pixel-chart depth.
-                for fy in range(py + 2, px_h, 3):
-                    if px % 2 == 0:
-                        plot(px, fy)
+                plot(round(x0 + (x1 - x0) * s / steps), round(y0 + (y1 - y0) * s / steps))
 
-    label_w = max(len(fmt_count(high)), len(fmt_count(low)), 4)
-    for row_idx in range(height):
-        if row_idx == 0:
-            axis = fmt_count(y_max).rjust(label_w)
-        elif row_idx == height - 1:
-            axis = fmt_count(y_min).rjust(label_w)
-        elif row_idx == height // 2:
-            axis = fmt_count((y_max + y_min) / 2).rjust(label_w)
-        else:
-            axis = ' ' * label_w
-        out.append(f'{axis} │', style=TEXT_MUTED)
-        line = ''.join(chr(0x2800 + mask) for mask in canvas[row_idx])
-        out.append(line, style=accent)
+    marks = {min(height - 1, y_to_px(tick) // 4): fmt_count(tick) for tick in ticks}
+    for row_idx, row in enumerate(canvas):
+        out.append(f'{marks.get(row_idx, "").rjust(label_w)}  ', style=TEXT_MUTED)
+        blank = '┈' if row_idx in marks else ' '
+        for mask in row:
+            out.append(chr(0x2800 + mask) if mask else blank, style=accent if mask else TRACK)
         out.append('\n')
 
-    out.append(' ' * label_w + ' └' + '─' * width + '\n', style=TEXT_MUTED)
-    first_day = days[0][5:] if len(days[0]) >= 10 else days[0]
-    mid_day = days[len(days) // 2][5:] if len(days[len(days) // 2]) >= 10 else days[len(days) // 2]
-    last_day = days[-1][5:] if len(days[-1]) >= 10 else days[-1]
-    pad_left = max(1, (width - len(first_day) - len(mid_day) - len(last_day)) // 2)
-    pad_right = max(1, width - len(first_day) - len(mid_day) - len(last_day) - pad_left)
-    out.append(' ' * (label_w + 2) + first_day + ' ' * pad_left + mid_day + ' ' * pad_right + last_day, style=TEXT_MUTED)
+    days = [fmt_short_day(str(point.get('day', '')), lang) for point in points]
+    first, middle, last = days[0], days[len(days) // 2], days[-1]
+    if len(points) < 3 or len(first) + len(middle) + len(last) + 4 > plot_w:
+        middle = ''
+    gap = max(1, plot_w - len(first) - len(middle) - len(last))
+    left = gap // 2 if middle else gap
+    out.append(' ' * (label_w + 2) + first + ' ' * left + middle + ' ' * (gap - left) + last, style=TEXT_MUTED)
+    return out
+
+
+def bar_line(value: float, top: float, width: int, accent: str) -> Text:
+    """One thin bar: half a cell is the smallest step, so rows of bars stay apart and 9% differs from 10%."""
+    halves = max(0, min(width * 2, round(value / (top if top > 0 else 1.0) * width * 2)))
+    if value > 0:
+        halves = max(1, halves)
+    out = Text()
+    out.append('━' * (halves // 2) + '╸' * (halves % 2), style=accent)
+    # The track is a thinner line, so that the length is readable without colours too.
+    out.append('─' * (width - halves // 2 - halves % 2), style=TRACK)
     return out
 
 
@@ -152,26 +178,23 @@ def pixel_bars(
     *,
     label_width: int = 16,
     bar_width: int = 18,
-    accent: str = GREEN,
+    accent: str = TEXT_SOFT,
     max_value: float | None = None,
+    highlight: Collection[str] = (),
+    empty: str = 'No data yet.',
 ) -> Text:
-    """Render compact horizontal pixel bars (`█` filled + `░` track) with right-aligned values."""
-    out = Text()
+    """Render compact horizontal bars with their values; the labels in `highlight` are drawn in green."""
+    out = Text(no_wrap=True)
     if not items:
-        out.append('No data yet.', style=TEXT_MUTED)
+        out.append(empty, style=TEXT_MUTED)
         return out
     top = max_value if max_value is not None else max((val for _, val, _ in items), default=1.0)
-    top = top if top > 0 else 1.0
+    value_width = max(len(display) for _, _, display in items)
     for idx, (label, value, display) in enumerate(items):
         trimmed = label if len(label) <= label_width else label[:label_width - 1] + '…'
-        filled = max(0, min(bar_width, round((value / top) * bar_width)))
-        empty = bar_width - filled
         out.append(trimmed.ljust(label_width) + ' ', style=TEXT)
-        if filled:
-            out.append('█' * filled, style=accent)
-        if empty:
-            out.append('░' * empty, style=TRACK)
-        out.append(f' {display}', style=TEXT_SOFT)
+        out.append_text(bar_line(value, top, bar_width, GREEN if label in highlight else accent))
+        out.append(f' {display.rjust(value_width)}', style=TEXT_SOFT)
         if idx + 1 < len(items):
             out.append('\n')
     return out

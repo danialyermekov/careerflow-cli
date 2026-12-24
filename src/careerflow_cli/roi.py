@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -29,6 +30,7 @@ from careerflow_cli.export import (
 from careerflow_cli.fit import fit_from_match_item, normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import country_market_label, country_short, tr_cli
 from careerflow_cli.me import compute_salary_medians
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     format_professions,
     normalize_place,
@@ -211,6 +213,8 @@ async def run_roi(
     level = getattr(args, 'level', None)
 
     used_server_match = False
+    items: list[dict[str, Any]] = []
+    total_open = 0
     counts: dict[str, Any] | None = None
     server_top_missing: list[dict[str, Any]] | None = None
     try:
@@ -295,15 +299,16 @@ async def run_roi(
         sys.stdout.write(buf.getvalue())
         return 0
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
-        sal_hdr = f"{cli['roi_col_salary']} (sample {result['salary_sample_size']})"
+        sal_hdr = f"{cli['roi_col_salary']} ({say('sample {n}', n=result['salary_sample_size'])})"
         ready_hdr = (
             cli['roi_col_ready']
             if result['unlocks_ready_source'] == 'market'
-            else f"{cli['roi_col_ready']} (sample {result['sampled']})"
+            else f"{cli['roi_col_ready']} ({say('sample {n}', n=result['sampled'])})"
         )
         lines = [
-            f"| # | Skill | {ready_hdr} | {cli['roi_col_exact']} | {cli['roi_col_demand']} | {sal_hdr} |",
+            f"| # | {say('Skill')} | {ready_hdr} | {cli['roi_col_exact']} | {cli['roi_col_demand']} | {sal_hdr} |",
             '| ---: | --- | ---: | ---: | ---: | --- |',
         ]
         for idx, row in enumerate(result['skills'], start=1):
@@ -338,13 +343,15 @@ async def run_roi(
     )
     if result['unlocks_ready_source'] == 'sample':
         summary.append(
-            f"\nSample: {fmt_count(result['sampled'])} of {fmt_count(result['market_total'])} postings "
-            f"(unlocks_ready & salary medians from sample)",
+            '\n' + say(
+                'Sample: {n} of {total} postings (unlocks_ready & salary medians from sample)',
+                n=fmt_count(result['sampled']), total=fmt_count(result['market_total']),
+            ),
             style=TEXT_MUTED,
         )
     else:
         summary.append(
-            f"\nSalary medians: sample of {fmt_count(result['salary_sample_size'])} postings",
+            '\n' + say('Salary medians: sample of {n} postings', n=fmt_count(result['salary_sample_size'])),
             style=TEXT_MUTED,
         )
     console.print(Panel(summary, title=title, border_style='#27272A'))
@@ -359,16 +366,16 @@ async def run_roi(
 
     tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
-    tbl.add_column('Skill', style='bold #FAFAFA')
+    tbl.add_column(say('Skill'), style='bold #FAFAFA')
     ready_col = (
         cli['roi_col_ready']
         if result['unlocks_ready_source'] == 'market'
-        else f"{cli['roi_col_ready']} (sample {result['sampled']})"
+        else f"{cli['roi_col_ready']} ({say('sample {n}', n=result['sampled'])})"
     )
     tbl.add_column(ready_col, justify='right')
     tbl.add_column(cli['roi_col_exact'], justify='right')
     tbl.add_column(cli['roi_col_demand'], justify='right', style=TEXT_MUTED)
-    tbl.add_column(f"{cli['roi_col_salary']} (sample {result['salary_sample_size']})")
+    tbl.add_column(f"{cli['roi_col_salary']} ({say('sample {n}', n=result['salary_sample_size'])})")
     for idx, row in enumerate(result['skills'], start=1):
         ready_cell = Text(f"+{row['unlocks_ready']}", style=f'bold {GREEN}' if row['unlocks_ready'] > 0 else TEXT_MUTED)
         exact_cell = Text(f"+{row['unlocks_exact']}", style=AMBER if row['unlocks_exact'] > 0 else TEXT_MUTED)
@@ -376,7 +383,7 @@ async def run_roi(
         sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
         tbl.add_row(
             str(idx),
-            row['skill'],
+            markup_escape(row['skill']),
             ready_cell,
             exact_cell,
             f"{row['demand']} ({row['share_pct']}%)",

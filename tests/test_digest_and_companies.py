@@ -168,17 +168,14 @@ def test_companies_aggregation_table_json_csv_and_md(
     monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
     monkeypatch.setenv('COLUMNS', '200')
 
-    pool = [
-        {'title': 'DA 1', 'company': 'Kaspi.kz', 'source': 'hh', 'salary_min': 600000, 'skills': ['sql', 'python']},
-        {'title': 'DA 2', 'company': 'kaspi.kz', 'source': 'hh', 'skills': ['sql', 'powerbi']},
-        {'title': 'DA 3', 'company': 'Kaspi.kz', 'source': 'freehire', 'salary_min': 700000, 'skills': ['sql']},
-        {'title': 'DA 4', 'company': 'Kolesa Group', 'source': 'hh', 'salary_min': 500000, 'skills': ['python', 'tableau']},
-        {'title': 'DA 5', 'company': '', 'source': 'hh', 'skills': ['excel']},
-    ]
+    limits: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == '/market/vacancies':
-            return httpx.Response(200, json={'total': 42, 'offset': 0, 'items': pool})
+        if request.url.path == '/market/companies':
+            limits.append(request.url.params['limit'])
+            return httpx.Response(200, json={'country': 'KZ', 'total': 4565, 'items': [
+                {'company': 'Kaspi.kz', 'open': 3, 'with_salary': 2, 'top_skills': ['sql', 'python'], 'sources': ['freehire', 'hh']},
+                {'company': 'Kolesa Group', 'open': 1, 'with_salary': 1, 'top_skills': ['tableau'], 'sources': ['hh']}]})
         return httpx.Response(404)
 
     def make_client() -> CareerFlowClient:
@@ -186,7 +183,7 @@ def test_companies_aggregation_table_json_csv_and_md(
 
     assert main(['companies', 'da', '--place', 'kz'], client=make_client()) == 0
     out = ' '.join(capsys.readouterr().out.split())
-    assert 'Kaspi.kz' in out and 'Kolesa Group' in out and 'Sampled 5 of 42' in out
+    assert 'Kaspi.kz' in out and 'Kolesa Group' in out and 'Counted over 4 565 open postings' in out
 
     assert main(['companies', 'da', '--json'], client=make_client()) == 0
     js = json.loads(capsys.readouterr().out)
@@ -206,7 +203,10 @@ def test_companies_aggregation_table_json_csv_and_md(
     assert '| Company | Open | With salary | Top skills | Sources |' in md
     assert '| Kaspi.kz | 3 | 2 |' in md
 
-    assert main(['companies', '--limit', '201'], client=make_client()) == 2
+    assert limits == ['15'] * 4
+    assert main(['companies', '--limit', '1', '--json'], client=make_client()) == 0
+    assert len(json.loads(capsys.readouterr().out)['companies']) == 1 and limits[-1] == '1'
+    assert main(['companies', '--limit', '51'], client=make_client()) == 2
 
 
 def test_sources_breakdown_and_md_export_on_analytics(
