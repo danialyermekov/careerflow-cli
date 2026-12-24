@@ -54,6 +54,7 @@ from careerflow_cli.charts import (
     AMBER,
     GREEN,
     TEXT_MUTED,
+    comparable_since,
     fmt_count,
     fmt_signed,
     pixel_bars,
@@ -1576,7 +1577,7 @@ async def _run_subcommand(
         history = await client.market_history(days=30, country=country)
         by_name = {row['profession']: row for row in (history.get('professions') or [])}
         series = history.get('series') or []
-        comparable = bool(series) and history.get('compared_from') != series[-1].get('day')  # else a change of 0 says nothing
+        comparable = comparable_since([str(row['day']) for row in series], history.get('compared_from')) is not None  # else 0 says nothing
         rows = []
         for name in PROFESSIONS:
             entry = by_name.get(name) or {}
@@ -1697,8 +1698,9 @@ async def _run_subcommand(
             tbl.add_column(cli['col_profession'])
             tbl.add_column(cli['col_open'], justify='right')
             tbl.add_column(cli['col_change'], justify='right')
+            comparable = comparable_since([str(row['day']) for row in data.get('series') or []], data.get('compared_from')) is not None
             for row in data['professions'][:10]:
-                delta, color = fmt_signed(int(row.get('change', 0)))
+                delta, color = fmt_signed(int(row.get('change', 0))) if comparable else ('—', TEXT_MUTED)
                 tbl.add_row(local_profession(str(row['profession']), lang), fmt_count(row['open']), Text(delta, style=color))
             console.print(tbl)
         return 0

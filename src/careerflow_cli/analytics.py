@@ -29,6 +29,7 @@ from careerflow_cli.charts import (
     GREEN,
     RED,
     TEXT_MUTED,
+    comparable_since,
     fmt_count,
     fmt_money,
     pixel_bars,
@@ -49,6 +50,7 @@ from careerflow_cli.i18n import (
     tr,
     tr_cli,
 )
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     format_professions,
     local_profession,
@@ -297,7 +299,9 @@ def _sparkline(values: list[float]) -> str:
     return ''.join(_SPARK_BLOCKS[min(7, round((v - lo) / span * 7))] for v in values)
 
 
-def _fmt_pp(change: float) -> tuple[str, str]:
+def _fmt_pp(change: float | None) -> tuple[str, str]:
+    if change is None:
+        return '—', TEXT_MUTED
     pp = round(change * 100, 1)
     if pp > 0:
         return f'+{pp:.1f}', GREEN
@@ -333,14 +337,22 @@ async def _run_skills_trend(
     if args.as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
+    start = comparable_since([str(day) for day in data.get('dates') or []], data.get('compared_from'))
+
+    def points(skill: dict[str, Any]) -> float | None:  # an older server sends no dates, only the change
+        return None if data.get('dates') and start is None else float(skill.get('change') or 0.0)
+
+    def line(skill: dict[str, Any]) -> str:
+        return _sparkline([float(share) for share in (skill.get('shares') or [])[start or 0:]])
+
     if args.as_csv:
         rows = [
             [
                 skill_label(str(s['skill'])),
                 int(s.get('open', 0)),
                 f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
-                f"{round(float(s.get('change', 0.0)) * 100, 1):+.1f}",
-                _sparkline([float(v) for v in (s.get('shares') or [])]),
+                '' if (change := points(s)) is None else f'{round(change * 100, 1):+.1f}',
+                line(s),
             ]
             for s in items
         ]
@@ -352,8 +364,8 @@ async def _run_skills_trend(
                 skill_label(str(s['skill'])),
                 f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
                 fmt_count(s.get('open', 0)),
-                f"{round(float(s.get('change', 0.0)) * 100, 1):+.1f} pp",
-                _sparkline([float(v) for v in (s.get('shares') or [])]),
+                '—' if (change := points(s)) is None else f"{round(change * 100, 1):+.1f} {phrases(lang)('pp')}",
+                line(s),
             ]
             for s in items
         ]
@@ -377,17 +389,17 @@ async def _run_skills_trend(
     tbl.add_column(cli['skills_col_change'], justify='right')
     tbl.add_column(cli['skills_col_trend'])
     for s in items:
-        pp_txt, pp_color = _fmt_pp(float(s.get('change', 0.0)))
-        spark = _sparkline([float(v) for v in (s.get('shares') or [])])
+        change = points(s)
+        pp_txt, pp_color = _fmt_pp(change)
         tbl.add_row(
             markup_escape(skill_label(str(s['skill']))),
             f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
             fmt_count(s.get('open', 0)),
             Text(pp_txt, style=pp_color),
-            Text(spark, style=GREEN if float(s.get('change', 0.0)) >= 0 else AMBER),
+            Text(line(s), style=TEXT_MUTED if change is None else GREEN if change >= 0 else AMBER),
         )
     console.print(tbl)
-    if data.get('compared_from'):
+    if data.get('compared_from') and (start is not None or not data.get('dates')):
         console.print(
             f"[{TEXT_MUTED}]{cli['skills_trend_since'].format(day=fmt_short_day(str(data['compared_from']), lang))}[/]"
         )

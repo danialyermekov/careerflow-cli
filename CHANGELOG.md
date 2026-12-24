@@ -25,6 +25,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - A command the site does not know yet says so, instead of "Not Found".
 - A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `cities` counts it in both.
 - A mistyped command gets a suggestion instead of the list of all commands. `doctor` and `breakdown` are translated in full.
+- `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV) while there is none; a change of the counting rules no longer reads as growth.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 
 ## [0.5.4] - 2026-12-24

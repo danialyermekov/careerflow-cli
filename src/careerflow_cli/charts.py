@@ -40,6 +40,13 @@ def fmt_money(amount: float, currency: str) -> str:
     return f'{fmt_count(amount)} {cur or currency}'
 
 
+def comparable_since(days: Sequence[str], compared_from: str | None) -> int | None:
+    """Where the days that compare with the last one begin: before it a source was missing or vacancies were counted by other
+    rules, so a change across it is no growth. None when only the last day is left; 0 for a server that does not say."""
+    start = next((index for index, day in enumerate(days) if day >= compared_from), len(days)) if compared_from else 0
+    return start if len(days) - start >= 2 else None
+
+
 def fmt_signed(value: int) -> tuple[str, str]:
     if value > 0:
         return f'+{fmt_count(value)}', GREEN

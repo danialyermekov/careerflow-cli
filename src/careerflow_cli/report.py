@@ -15,7 +15,7 @@ from typing import Any
 from rich.console import Console
 
 from careerflow_cli.api import CareerFlowClient, city_label, source_name
-from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
+from careerflow_cli.charts import GREEN, TEXT_MUTED, comparable_since, fmt_count, fmt_money, fmt_signed, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.i18n import country_market_label, country_short
 from careerflow_cli.me import MIN_SALARY_SAMPLE
@@ -231,12 +231,13 @@ def _render_single_body_markdown(
 
     series = payload.get('series') or []
     if len(series) >= 2:
+        start = comparable_since([str(r['day']) for r in series], payload.get('compared_from'))
+        series = series[start or 0:]
         vals = [int(r.get('open') or 0) for r in series]
-        delta = vals[-1] - vals[0]
-        sign = '+' if delta > 0 else ''
+        change = '' if start is None else f' ({fmt_signed(vals[-1] - vals[0])[0]})'
         lines.append(
             f"| {say('Trend')} ({series[0]['day']} -> {series[-1]['day']}) | "
-            f"`{_text_sparkline(vals)}` ({sign}{fmt_count(delta)}) |"
+            f'`{_text_sparkline(vals)}`{change} |'
         )
     lines.append('')
 
@@ -957,6 +958,7 @@ async def _fetch_single_report(
         'juniors': juniors_info,
         'salaries': salaries_info,
         'series': series_list,
+        'compared_from': history.get('compared_from'),
         'top_professions': top_professions,
         'top_skills': top_skills,
         'top_cities': top_cities,
