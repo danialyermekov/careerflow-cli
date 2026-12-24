@@ -400,7 +400,7 @@ careerflow skills be --json
 
 ### `careerflow salaries <profession>`
 
-Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place` and `--level`, plus how many open postings state a salary.
+Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place` and `--level`, plus how many open postings state a salary. Without `--level` a second table shows every level from junior to lead: open postings and the median, where at least five state one. A posting for "junior/middle" is in both rows, one that names no level is in none.
 
 ```bash
 careerflow salaries ml

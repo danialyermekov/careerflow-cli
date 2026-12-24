@@ -196,3 +196,28 @@ def test_salaries_multi_currency_empty_json_csv(
     rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
     assert rows[0][1] == 'currency' and len(rows) == 3
     assert rows[1][1] == 'USD' and rows[2][1] == 'KZT'
+
+
+@pytest.mark.parametrize('command', ['salaries', 'profession'])
+def test_every_level_has_its_vacancies_and_its_salary_in_the_currency_of_the_market(
+    command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '120')
+    usd = {'currency': 'USD', 'count': 9, 'p25': 1, 'median': 3000, 'p75': 2}
+    rub = {'currency': 'RUB', 'count': 5, 'p25': 1, 'median': 210000, 'p75': 2}
+    levels = [{'level': 'junior', 'open': 12, 'groups': []}, {'level': 'middle', 'open': 40, 'groups': [usd, rub]},
+              {'level': 'senior', 'open': 7, 'groups': [usd]}, {'level': 'lead', 'open': 0, 'groups': []}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = {'/market/history': HIST_BY_PROF['Data Analyst'], '/market/juniors': JUNIORS_SAMPLE,
+                  '/market/salaries': {'open': 59, 'with_salary': 14, 'period': 'month', 'groups': [], 'levels': levels}}
+        return httpx.Response(200, json=answer[request.url.path])
+
+    client = CareerFlowClient('https://careerflow.live', retries=0, transport=httpx.MockTransport(handler))
+    assert main([command, 'da', '--country', 'ru'], client=client) == 0
+    rows = [[cell.strip() for cell in line.split('│')[1:-1]] for line in capsys.readouterr().out.splitlines() if '│' in line]
+    assert ['Junior (без опыта)', '12', '—', '—'] in rows
+    assert ['Middle', '40', '210 000 ₽', '5'] in rows and ['Senior', '7', '3 000 USD', '9'] in rows
+    assert not [row for row in rows if row[0] == 'Lead']

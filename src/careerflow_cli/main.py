@@ -1611,6 +1611,11 @@ async def _run_subcommand(
                 console.print(_salary_line(g, cli))
         else:
             console.print(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=salary.get('with_salary', 0))}[/]")
+        from careerflow_cli.analytics import levels_table
+
+        by_level = levels_table(salary.get('levels'), country, lang)
+        if by_level is not None:
+            console.print(by_level)
         skills = (history.get('skills') or [])[:10]
         if skills:
             bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]

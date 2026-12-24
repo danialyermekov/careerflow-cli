@@ -18,6 +18,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `skills --trend` with `--place` or `--level`, and numbers outside the documented range, are refused instead of being silently changed. `new --watch` prints to the terminal only.
 - `missing-max` above 3: when the list was not read to the end the total is shown as "at least" (`total_at_least` in `--json`).
 - Shell completion is built from the CLI itself and offers every flag.
+- `salaries` and `profession` show every level from junior to lead: how many vacancies are open and what they pay.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 
 ## [0.5.4] - 2026-12-24

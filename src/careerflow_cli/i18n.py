@@ -550,6 +550,10 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_currency': 'Currency',
             'salaries_col_median': 'Median',
             'salaries_col_count': 'Postings (n)',
+            'levels_col': 'Level',
+            'levels_col_median': 'Median / month',
+            'level_junior': 'Junior (no experience)',
+            'level_junior_1_3': 'Junior + 1–3 years',
             # companies
             'companies_title': 'Top hiring companies · {scope}',
             'companies_empty': 'No company postings found for these filters.',
@@ -1145,6 +1149,10 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_currency': 'Валюта',
             'salaries_col_median': 'Медиана',
             'salaries_col_count': 'Вакансий (n)',
+            'levels_col': 'Уровень',
+            'levels_col_median': 'Медиана в месяц',
+            'level_junior': 'Junior (без опыта)',
+            'level_junior_1_3': 'Junior + 1–3 года',
             # companies
             'companies_title': 'Топ работодателей · {scope}',
             'companies_empty': 'По этим фильтрам компании не найдены.',
@@ -1740,6 +1748,10 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_currency': 'Валюта',
             'salaries_col_median': 'Медиана',
             'salaries_col_count': 'Бос орын (n)',
+            'levels_col': 'Деңгей',
+            'levels_col_median': 'Айлық медиана',
+            'level_junior': 'Junior (тәжірибесіз)',
+            'level_junior_1_3': 'Junior + 1–3 жыл',
             # companies
             'companies_title': 'Белсенді жұмыс берушілер · {scope}',
             'companies_empty': 'Бұл сүзгілер бойынша компаниялар табылмады.',
