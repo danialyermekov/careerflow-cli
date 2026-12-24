@@ -365,7 +365,8 @@ async def test_tui_applications_tab_and_track_hotkey() -> None:
 async def test_tui_vacancies_profession_picker_and_jump_from_match(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr('careerflow_cli.app.save_config', lambda cfg: tmp_path / 'config.toml')
+    for module in ('app', 'tui_match'):
+        monkeypatch.setattr(f'careerflow_cli.{module}.save_config', lambda cfg: tmp_path / 'config.toml')
     vacancy_queries: list[dict[str, str]] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -443,7 +444,7 @@ async def test_tui_picker_alias_priority_and_in_tui_login_modal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     saved_tokens: list[str] = []
-    monkeypatch.setattr('careerflow_cli.app.save_token', lambda tok, _url: (saved_tokens.append(tok) or 'keyring'))
+    monkeypatch.setattr('careerflow_cli.tui_screens.save_token', lambda tok, _url: (saved_tokens.append(tok) or 'keyring'))
     monkeypatch.setattr('careerflow_cli.app.clear_token', lambda _url: True)
     monkeypatch.setattr('careerflow_cli.app.webbrowser.open', lambda _url: True)
 

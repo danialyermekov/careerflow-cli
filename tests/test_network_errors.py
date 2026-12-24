@@ -3,9 +3,10 @@ import httpx
 import pytest
 
 from careerflow_cli.api import CareerFlowClient
-from careerflow_cli.app import CareerFlowApp, SplashScreen
+from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.config import UserConfig
 from careerflow_cli.main import main
+from careerflow_cli.tui_screens import SplashScreen
 
 NETWORK_COMMANDS: list[list[str]] = [
     ['market'],
