@@ -55,6 +55,8 @@ from careerflow_cli.mcp_extras import (
 from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import (
     ALIASES,
+    LANGUAGE_ALIASES,
+    LANGUAGES,
     PLACE_VALUES,
     PROFESSIONS,
     ProfessionNotFoundError,
@@ -107,12 +109,12 @@ _RejectionReasonParam = _str_enum_hint(REJECTION_REASONS)
 def _format_mcp_profession_error(error: ProfessionNotFoundError) -> str:
     """Format an unknown-profession error for MCP agents without referring to CLI commands."""
     primary_alias: dict[str, str] = {}
-    for alias, canonical in ALIASES.items():
+    for alias, canonical in (ALIASES | LANGUAGE_ALIASES).items():
         if canonical not in primary_alias:
             primary_alias[canonical] = alias
     catalog = ', '.join(
         f'{primary_alias[p]}={p}' if p in primary_alias else p
-        for p in PROFESSIONS
+        for p in PROFESSIONS + LANGUAGES
     )
     hint = f" Did you mean: {', '.join(error.suggestions)}?" if error.suggestions else ''
     return f"Unknown profession '{error.query}'.{hint} Valid aliases and names: {catalog}."

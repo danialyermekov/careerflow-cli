@@ -131,6 +131,8 @@ from careerflow_cli.personal import (
 )
 from careerflow_cli.professions import (
     ALIASES,
+    LANGUAGE_ALIASES,
+    LANGUAGES,
     PROFESSIONS,
     ProfessionNotFoundError,
     format_professions,
@@ -311,7 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_juniors.add_argument('--experience', choices=('1-3',), default=None, help='include 1-3 years postings on hh')
     p_juniors.add_argument('--json', action='store_true', dest='as_json')
 
-    p_profs = sub.add_parser('professions', help='list all 20 tracked IT professions with live counts and aliases')
+    p_profs = sub.add_parser('professions', help='list the tracked IT professions with live counts and aliases, and the languages')
     _add_country_arg(p_profs)
     p_profs.add_argument('--json', action='store_true', dest='as_json')
 
@@ -726,7 +728,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _aliases_for(canonical: str) -> str:
-    found = [alias for alias, target in ALIASES.items() if target == canonical and alias.isascii() and len(alias) <= 10]
+    found = [alias for alias, target in (ALIASES | LANGUAGE_ALIASES).items() if target == canonical and alias.isascii() and len(alias) <= 10]
     return ', '.join(found[:3])
 
 
@@ -1526,6 +1528,10 @@ async def _run_subcommand(
             delta, color = fmt_signed(r['change'])
             tbl.add_row(r['local_name'], fmt_count(r['open']), Text(delta, style=color), r['aliases'])
         console.print(tbl)
+        console.print(cli['professions_languages'].format(
+            names=', '.join(f'{local_profession(name, lang)} ({_aliases_for(name)})' for name in LANGUAGES),
+            professions=' + '.join(local_profession(name, lang) for name in ('Backend Developer', 'Software Engineer'))),
+            style=TEXT_MUTED, markup=False, highlight=False)
         return 0
 
     if args.command == 'profession':

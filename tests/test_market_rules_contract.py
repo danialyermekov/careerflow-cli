@@ -6,7 +6,7 @@ import pytest
 
 from careerflow_cli.api import CITY_LABELS, city_country, normalize_city
 from careerflow_cli.export import _CURRENCY_TO_KZT
-from careerflow_cli.professions import PROFESSIONS, resolve_profession
+from careerflow_cli.professions import LANGUAGE_ALIASES, LANGUAGES, PROFESSIONS, profession_slug, resolve_profession
 
 RULES = json.loads((Path(__file__).parent / 'contracts' / 'market_rules.json').read_text(encoding='utf-8'))
 
@@ -14,6 +14,10 @@ RULES = json.loads((Path(__file__).parent / 'contracts' / 'market_rules.json').r
 def test_professions_and_their_other_names_match_the_server():
     assert set(PROFESSIONS) == set(RULES['professions'])
     assert {alias: resolve_profession(alias) for alias in RULES['profession_aliases']} == RULES['profession_aliases']
+    assert list(LANGUAGES) == RULES['languages']
+    assert LANGUAGE_ALIASES == RULES['language_aliases']
+    assert {alias: resolve_profession(alias) for alias in LANGUAGE_ALIASES} == LANGUAGE_ALIASES
+    assert resolve_profession('cpp-developer') == 'C++ Developer' and profession_slug('C# Developer') == 'csharp-developer'
 
 
 @pytest.mark.parametrize('country', ['KZ', 'RU'])

@@ -26,6 +26,32 @@ PROFESSIONS: tuple[str, ...] = (
     'Software Engineer',
 )
 
+# Developers of one language. The server counts them inside Backend Developer and Software Engineer as well, and a vacancy
+# naming two languages under both, so they are accepted wherever a profession is but never added to the professions.
+LANGUAGES: tuple[str, ...] = (
+    'Java Developer',
+    'Python Developer',
+    'Go Developer',
+    'C# Developer',
+    'PHP Developer',
+    'C++ Developer',
+)
+
+LANGUAGE_ALIASES: dict[str, str] = {
+    'java': 'Java Developer',
+    'python': 'Python Developer',
+    'django': 'Python Developer',
+    'go': 'Go Developer',
+    'golang': 'Go Developer',
+    'c#': 'C# Developer',
+    'csharp': 'C# Developer',
+    '.net': 'C# Developer',
+    'dotnet': 'C# Developer',
+    'php': 'PHP Developer',
+    'c++': 'C++ Developer',
+    'cpp': 'C++ Developer',
+}
+
 LOCAL_NAMES: dict[str, dict[str, str]] = {
     'ru': {
         'Machine Learning Engineer': 'ML-инженер',
@@ -48,6 +74,12 @@ LOCAL_NAMES: dict[str, dict[str, str]] = {
         'IT Support Specialist': 'Специалист техподдержки',
         'Solutions Architect': 'Архитектор решений',
         'Software Engineer': 'Инженер-программист',
+        'Java Developer': 'Java-разработчик',
+        'Python Developer': 'Python-разработчик',
+        'Go Developer': 'Go-разработчик',
+        'C# Developer': 'C#-разработчик',
+        'PHP Developer': 'PHP-разработчик',
+        'C++ Developer': 'C++-разработчик',
     },
     'kk': {
         'Machine Learning Engineer': 'ML инженері',
@@ -70,6 +102,12 @@ LOCAL_NAMES: dict[str, dict[str, str]] = {
         'IT Support Specialist': 'Техникалық қолдау маманы',
         'Solutions Architect': 'Шешімдер сәулетшісі',
         'Software Engineer': 'Бағдарламалық инженер',
+        'Java Developer': 'Java әзірлеушісі',
+        'Python Developer': 'Python әзірлеушісі',
+        'Go Developer': 'Go әзірлеушісі',
+        'C# Developer': 'C# әзірлеушісі',
+        'PHP Developer': 'PHP әзірлеушісі',
+        'C++ Developer': 'C++ әзірлеушісі',
     },
 }
 
@@ -146,11 +184,12 @@ class ProfessionNotFoundError(ValueError):
         self.query = query
         self.suggestions = suggestions
         hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ''
-        super().__init__(f"Unknown profession '{query}'.{hint} Run 'careerflow professions' to list all 20.")
+        super().__init__(f"Unknown profession '{query}'.{hint} Run 'careerflow professions' to list them.")
 
 
 def profession_slug(name: str) -> str:
-    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+    """The page of a profession or language on careerflow.live: 'C++ Developer' -> 'cpp-developer'."""
+    return re.sub(r'[^a-z0-9]+', '-', name.lower().replace('+', 'p').replace('#', 'sharp')).strip('-')
 
 
 def local_profession(name: str, lang: str = 'en') -> str:
@@ -159,14 +198,14 @@ def local_profession(name: str, lang: str = 'en') -> str:
 
 def _lookup_table() -> dict[str, str]:
     table: dict[str, str] = {}
-    for prof in PROFESSIONS:
+    for prof in PROFESSIONS + LANGUAGES:
         table[prof.lower()] = prof
         table[profession_slug(prof)] = prof
         table[profession_slug(prof).replace('-', ' ')] = prof
     for mapping in LOCAL_NAMES.values():
         for canonical, translated in mapping.items():
             table[translated.lower()] = canonical
-    for alias, canonical in ALIASES.items():
+    for alias, canonical in (ALIASES | LANGUAGE_ALIASES).items():
         table[alias.lower()] = canonical
     return table
 
@@ -184,7 +223,7 @@ def resolve_profession(raw: str, extra_names: list[str] | None = None) -> str:
         if name.lower() == key:
             return name
     # Unique substring match (e.g. "data anal" -> "Data Analyst").
-    all_names = list(dict.fromkeys([*PROFESSIONS, *(extra_names or ())]))
+    all_names = list(dict.fromkeys([*PROFESSIONS, *LANGUAGES, *(extra_names or ())]))
     substring = [name for name in all_names if key in name.lower()]
     if len(substring) == 1:
         return substring[0]

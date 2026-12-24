@@ -488,7 +488,7 @@ careerflow juniors --json
 ### `careerflow professions` & `careerflow profession <name>`
 
 ```bash
-careerflow professions [--json]         # list all 20 tracked professions with open counts, delta, and aliases
+careerflow professions [--json]         # list the 20 tracked professions with open counts, delta, and aliases, and the languages
 careerflow profession da [--json]       # detailed single-profession report with sources breakdown and web link
 ```
 
@@ -704,6 +704,17 @@ All 20 tracked professions resolve case-insensitively by English name, slug, Rus
 | IT Support Specialist | Специалист техподдержки | Техникалық қолдау маманы | `support`, `helpdesk`, `техподдержка` |
 | Solutions Architect | Архитектор решений | Шешімдер сәулетшісі | `architect` |
 | Software Engineer | Инженер-программист | Бағдарламалық инженер | `se`, `swe`, `dev`, `developer`, `разработчик` |
+
+Developers of one language are accepted wherever a profession is, for example `careerflow profession java` or `careerflow vacancies --profession c++`. They are already counted inside Backend Developer and Software Engineer, and a vacancy naming two languages is in both, so do not add them up:
+
+| Language | Russian | Kazakh | Short aliases |
+|---|---|---|---|
+| Java Developer | Java-разработчик | Java әзірлеушісі | `java` |
+| Python Developer | Python-разработчик | Python әзірлеушісі | `python`, `django` |
+| Go Developer | Go-разработчик | Go әзірлеушісі | `go`, `golang` |
+| C# Developer | C#-разработчик | C# әзірлеушісі | `c#`, `csharp`, `.net`, `dotnet` |
+| PHP Developer | PHP-разработчик | PHP әзірлеушісі | `php` |
+| C++ Developer | C++-разработчик | C++ әзірлеушісі | `c++`, `cpp` |
 
 ---
 
