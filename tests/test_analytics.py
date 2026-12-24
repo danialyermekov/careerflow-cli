@@ -278,7 +278,7 @@ def test_a_city_shows_who_is_wanted_and_its_pay_next_to_the_country(
         'professions': [{'profession': 'QA Engineer', 'slug': 'qa-engineer', 'open': 240, 'share': .2}],
         'skills': [{'skill': 'sql', 'open': 600, 'share': .5}]}})
     assert main(['city', 'Казань', '--lang', 'ru'], client=client) == 0
-    assert seen == [{'path': '/market/city', 'city': 'Казань'}]
+    assert seen == [{'path': '/market/city', 'city': 'kazan'}]
     out = capsys.readouterr().out
     assert 'Казань' in out and '1 200 (12% по стране)' in out and 'Офис: 700' in out and 'Удалённо' not in out
     assert 'Медиана по всей стране: 180 000 ₽ (n=3 000)' in out and '/cities/kazan' in out
@@ -306,5 +306,51 @@ def test_salaries_without_a_profession_compare_all_of_them(monkeypatch: pytest.M
     assert main(['salaries'], client=client) == 0
     assert '25 из 100 открытых вакансий (25%)' in capsys.readouterr().out
     assert main(['salaries', '--level', 'lead'], client=client) == 0
-    assert 'слишком мало' in capsys.readouterr().out
+    assert 'не набралось достаточно' in capsys.readouterr().out
     assert main(['salaries', '--place', 'remote'], client=client) == 2
+
+
+def test_every_name_of_a_city_the_cli_prints_is_a_name_it_takes() -> None:
+    from careerflow_cli.api import CITY_LABELS, normalize_city
+
+    wrong = {label: normalize_city(label) for labels in CITY_LABELS.values() for slug, label in labels.items() if normalize_city(label) != slug}
+    assert wrong == {}
+
+
+def test_salaries_of_one_level_name_it_everywhere(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    pay = {'count': 7, 'p25': 1, 'median': 2, 'p75': 3}
+    client, _ = _market(monkeypatch, {'/market/salaries/overview': {
+        'country': 'KZ', 'updated': '2026-12-24', 'currency': 'KZT', 'open': 100, 'with_salary': 25, 'salary': pay, 'levels': {},
+        'professions': [{'profession': 'Backend Developer', 'salary': pay, 'levels': {'senior': {**pay, 'median': 9}}},
+                        {'profession': 'QA Engineer', 'salary': pay, 'levels': None}]}})
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru', default_place='remote'))
+    assert main(['salaries', '--level', 'senior', '--json'], client=client) == 0
+    body = json.loads(capsys.readouterr().out)
+    assert (body['level'], [row['profession'] for row in body['professions']], body['professions'][0]['salary']['median']) == ('senior', ['Backend Developer'], 9)
+    assert main(['salaries', '--json'], client=client) == 0
+    assert len(json.loads(capsys.readouterr().out)['professions']) == 2
+    assert main(['salaries', '--level', 'lead'], client=client) == 0
+    out = ' '.join(capsys.readouterr().out.split())
+    assert 'уровне (Lead)' in out and 'Место из настроек (remote)' in out
+
+
+def test_names_no_server_could_know_and_a_server_without_these_pages(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    client, seen = _market(monkeypatch, {})
+    for command in (['skill', ''], ['skill', 'python,', 'sql'], ['skill', 'x' * 61], ['city', ''], ['city', 'x' * 61]):
+        assert main(command, client=client) == 2, command
+    assert seen == []
+    capsys.readouterr()
+
+    old = CareerFlowClient('https://careerflow.live', retries=0, transport=httpx.MockTransport(lambda request: httpx.Response(404, json={'detail': 'Not Found'})))
+    for command in (['skill', 'python'], ['city', 'almaty'], ['salaries']):
+        assert main(command, client=old) == 1, command
+        assert 'этого пока не умеет' in ' '.join(capsys.readouterr().err.split())
+
+
+def test_a_second_skill_is_not_dropped_silently(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    client, _ = _market(monkeypatch, {'/market/skill': {'skill': 'docker', 'open': 0}})
+    assert main(['skill', 'k8s', 'docker'], client=client) == 0
+    assert 'по одному навыку' in capsys.readouterr().out
+    client, _ = _market(monkeypatch, {'/market/skill': {'skill': 'powerbi', 'open': 0}})
+    assert main(['skill', 'power', 'bi'], client=client) == 0
+    assert 'по одному навыку' not in capsys.readouterr().out

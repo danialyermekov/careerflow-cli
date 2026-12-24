@@ -20,6 +20,7 @@ from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
     city_label,
+    normalize_city,
     source_name,
     validate_eligibility_for_country,
 )
@@ -40,7 +41,7 @@ from careerflow_cli.export import (
     build_applied_map,
     parse_published_at,
 )
-from careerflow_cli.fit import resolve_user_skills
+from careerflow_cli.fit import normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import (
     country_market_label,
     country_short,
@@ -58,6 +59,8 @@ from careerflow_cli.professions import (
 )
 from careerflow_cli.search_run import fetch_saved_search
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
+
+MAX_NAME = 60  # the longest name of a skill or a city the site takes
 
 
 def _write_csv(headers: list[str], rows: list[list[Any]]) -> None:
@@ -509,13 +512,18 @@ def levels_table(levels: list[dict[str, Any]] | None, country: str, lang: str) -
     return tbl
 
 
+def _share(row: dict[str, Any]) -> str:
+    share = float(row.get('share') or 0)
+    return '<1%' if 0 < share < .005 else f'{round(share * 100)}%'
+
+
 def _share_table(name_column: str, share_column: str, rows: list[tuple[str, dict[str, Any]]], cli: dict[str, str]) -> Table:
     tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column(name_column, style='bold #FAFAFA')
     tbl.add_column(cli['col_open'], justify='right')
     tbl.add_column(share_column, justify='right', style=TEXT_MUTED)
     for name, row in rows:
-        tbl.add_row(markup_escape(name), fmt_count(row.get('open', 0)), f"{round(float(row.get('share') or 0) * 100)}%")
+        tbl.add_row(markup_escape(name), fmt_count(row.get('open', 0)), _share(row))
     return tbl
 
 
@@ -525,9 +533,11 @@ async def run_skill(
     cli = tr_cli(lang)
     asked = ' '.join(args.name).strip()
     try:
+        if not asked or len(asked) > MAX_NAME or ',' in asked:  # one skill at a time
+            raise ApiError('', status_code=404)
         data = await client.market_skill(asked, country=country)
     except ApiError as error:
-        if error.status_code != 404:
+        if error.status_code != 404 or error.kind == 'not_offered':
             raise
         print_error(console, cli, cli['skill_unknown'].format(skill=asked))
         return 2
@@ -535,12 +545,14 @@ async def run_skill(
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
     label, open_count = markup_escape(skill_label(str(data['skill']))), int(data.get('open') or 0)
+    if len(asked.split()) > 1 and normalize_skill(asked) not in (normalize_skill(str(data['skill'])), normalize_skill(label)):
+        console.print(f"[{TEXT_MUTED}]{cli['skill_one'].format(skill=label)}[/]")
     scope = f' ({country_short(country, lang)})' if country != 'kz' else ''
     if not open_count:
         console.print(f"[{TEXT_MUTED}]{cli['skill_none'].format(skill=label)}{scope}[/]")
         return 0
     console.print(f'[bold #FAFAFA]{label}{scope}[/] · ' + cli['skill_header'].format(
-        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=round(float(data.get('share') or 0) * 100),
+        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=_share(data)[:-1],
         new=fmt_count(data.get('new_7d', 0)), junior=fmt_count(data.get('junior', 0))))
     groups = list(data.get('groups') or [])
     for group in groups:
@@ -565,9 +577,11 @@ async def run_city(args: argparse.Namespace, console: Console, client: CareerFlo
     cli = tr_cli(lang)
     asked = ' '.join(args.name).strip()
     try:
-        data = await client.market_city(asked)
+        if not asked or len(asked) > MAX_NAME:
+            raise ApiError('', status_code=404)
+        data = await client.market_city(normalize_city(asked) or asked)
     except ApiError as error:
-        if error.status_code != 404:
+        if error.status_code != 404 or error.kind == 'not_offered':
             raise
         print_error(console, cli, cli['city_page_unknown'].format(city=asked))
         return 2
@@ -580,9 +594,9 @@ async def run_city(args: argparse.Namespace, console: Console, client: CareerFlo
         console.print(f"[{TEXT_MUTED}]{label}: {cli['city_none']}[/]")
         return 0
     console.print(f'[bold #FAFAFA]{label}[/] · ' + cli['city_header'].format(
-        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=round(float(data.get('share') or 0) * 100),
+        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=_share(data)[:-1],
         new=fmt_count(data.get('new_7d', 0)), junior=fmt_count(data.get('junior', 0))))
-    formats = [f"{cli['city_' + row['format']]}: {fmt_count(row['open'])}" for row in data.get('formats') or [] if row.get('open')]
+    formats = [f"{cli.get('city_' + str(row['format']), row['format'])}: {fmt_count(row['open'])}" for row in data.get('formats') or [] if row.get('open')]
     if formats:
         console.print(' · '.join(formats), style=TEXT_MUTED, markup=False, highlight=False)
     groups = list(data.get('groups') or [])
@@ -606,7 +620,7 @@ async def run_city(args: argparse.Namespace, console: Console, client: CareerFlo
 
 
 async def run_salaries_overview(
-    args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str
+    args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str, default_place: str = ''
 ) -> int:
     """`careerflow salaries` without a profession: all of them in the market's own currency, the best paid first."""
     cli = tr_cli(lang)
@@ -614,11 +628,14 @@ async def run_salaries_overview(
         print_error(console, cli, cli['salaries_place_needs_profession'])
         return 2
     data = await client.market_salaries_overview(country=country)
+    currency, level = str(data.get('currency') or ''), args.level
+    found = [(str(row['profession']), (row.get('levels') or {}).get(level) if level else row.get('salary')) for row in data.get('professions') or []]
     if args.as_json:
+        if level:  # the same rows as in the table; without a level, everything the site answers
+            data = {**{name: data.get(name) for name in ('country', 'updated', 'currency')}, 'level': level,
+                    'professions': [{'profession': name, 'salary': pay} for name, pay in found if pay]}
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
-    currency, level = str(data.get('currency') or ''), args.level
-    found = [(str(row['profession']), row['levels'].get(level) if level else row['salary']) for row in data.get('professions') or []]
     rows = sorted(((name, pay) for name, pay in found if pay), key=lambda row: (-row[1]['median'], row[0]))
     if args.as_csv:
         _write_csv(['profession', 'level', 'currency', 'count', 'p25', 'median', 'p75'],
@@ -632,10 +649,12 @@ async def run_salaries_overview(
     open_count, stated = int(data.get('open') or 0), int(data.get('with_salary') or 0)
     console.print(f"[bold #FAFAFA]{country_short(country, lang)}[/] · " + cli['salaries_all_header'].format(
         with_salary=fmt_count(stated), open=fmt_count(open_count), pct=round(stated / open_count * 100) if open_count else 0, currency=currency))
-    if not rows:
-        console.print(f"[{TEXT_MUTED}]{cli['salaries_all_none']}[/]")
-        return 0
+    if default_place:
+        console.print(f"[{TEXT_MUTED}]{cli['salaries_default_place'].format(place=default_place)}[/]")
     title = cli.get(f"level_{level.replace('-', '_')}", level.capitalize()) if level else None
+    if not rows:
+        console.print(f"[{TEXT_MUTED}]{cli['salaries_all_none_level'].format(level=title) if title else cli['salaries_all_none']}[/]")
+        return 0
     tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column(cli['col_profession'], style='bold #FAFAFA')
     tbl.add_column('p25', justify='right', style=TEXT_MUTED)

@@ -415,7 +415,7 @@ careerflow skill kubernetes --json
 
 ### `careerflow city <name>`
 
-Show one city: open vacancies and their share of the country, work formats, the stated salary next to the median of the whole country, every level, the professions wanted there and the skills asked for. The name works in any language; the city itself says which market it is in. There are pages for 20 cities of Kazakhstan and 21 of Russia, `careerflow cities` lists every city with vacancies.
+Show one city: open vacancies and their share of the country, work formats, the stated salary next to the median of the whole country, every level, the professions wanted there and the skills asked for. The name works in any language; the city itself says which market it is in. There are pages for 20 cities of Kazakhstan and 21 of Russia, `careerflow cities --top 30` lists the largest cities with vacancies.
 
 ```bash
 careerflow city almaty
@@ -429,7 +429,7 @@ careerflow city astana --json
 
 ### `careerflow salaries [profession]`
 
-Without a profession: all professions and languages side by side in the market's own currency, the best paid first, each with at least five stated salaries. `--level` compares them at one level; `--place` needs a profession.
+Without a profession: all professions and languages side by side in the market's own currency, the best paid first, each with at least five stated salaries. `--level` compares them at one level, in `--json` too; `--place` needs a profession, and the default place from the settings is not applied.
 
 Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place` and `--level`, plus how many open postings state a salary. Without `--level` a second table shows every level from junior to lead: open postings and the median, where at least five state one. A posting for "junior/middle" is in both rows, one that names no level is in none.
 
@@ -644,7 +644,7 @@ careerflow mcp install claude-code|claude-desktop|cursor|codex [--mode auto|uvx|
 careerflow mcp uninstall claude-code|claude-desktop|cursor|codex [--project] [--dry-run] [--json]
 ```
 
-See [docs/MCP.md](MCP.md) for all 22 MCP tools and client configuration snippets.
+See [docs/MCP.md](MCP.md) for all 23 MCP tools and client configuration snippets.
 
 ### `careerflow config`
 

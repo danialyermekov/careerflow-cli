@@ -1500,7 +1500,7 @@ async def _run_subcommand(
     if args.command == 'salaries' and args.profession is None:
         from careerflow_cli.analytics import run_salaries_overview
 
-        return await run_salaries_overview(args, console, client, lang, country=country)
+        return await run_salaries_overview(args, console, client, lang, country=country, default_place=cfg.default_place)
 
     if args.command == 'salaries':
         return await run_salaries(args, console, client, lang, cfg=cfg, country=country)

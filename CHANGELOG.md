@@ -22,6 +22,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - New command `skill <name>`: how many open vacancies ask for a skill, in which professions, with which other skills, and what they pay in total and by level. MCP: `skill_brief`, and `levels` in `salary_stats`.
 - New command `city <name>`: who is wanted in a city, with which skills, in what format, and what it pays next to the whole country.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.
+- A command the site does not know yet says so, instead of "Not Found".
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 
 ## [0.5.4] - 2026-12-24

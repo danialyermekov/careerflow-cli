@@ -153,7 +153,7 @@ async def test_half_of_the_data_is_shown_when_the_other_half_fails() -> None:
     async with app.run_test(size=(140, 40)) as pilot:
         await pilot.pause(0.2)
         assert app.query_one('#market-prof-table', DataTable).row_count > 0
-        assert '404' in shown(app, '#juniors-skills-bars')
+        assert 'older than this command' in ' '.join(shown(app, '#juniors-skills-bars').split())
 
 
 async def test_the_help_and_the_way_out_fit_the_smallest_screen() -> None:
