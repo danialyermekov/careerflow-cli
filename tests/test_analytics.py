@@ -221,3 +221,32 @@ def test_every_level_has_its_vacancies_and_its_salary_in_the_currency_of_the_mar
     assert ['Junior (без опыта)', '12', '—', '—'] in rows
     assert ['Middle', '40', '210 000 ₽', '5'] in rows and ['Senior', '7', '3 000 USD', '9'] in rows
     assert not [row for row in rows if row[0] == 'Lead']
+
+
+def test_a_skill_shows_who_asks_for_it_and_names_an_unknown_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '120')
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append({'path': request.url.path, **dict(request.url.params)})
+        if request.url.params['skill'] == 'zzz':
+            return httpx.Response(404, json={'detail': 'Unknown skill: zzz'})
+        return httpx.Response(200, json={
+            'skill': 'powerbi', 'open': 1200, 'total': 10000, 'share': .12, 'new_7d': 80, 'junior': 40, 'with_salary': 9, 'period': 'month',
+            'groups': [{'currency': 'RUB', 'count': 9, 'p25': 100000, 'median': 150000, 'p75': 200000}], 'levels': [],
+            'professions': [{'profession': 'Data Analyst', 'slug': 'data-analyst', 'open': 700, 'share': .6}],
+            'with': [{'skill': 'sql', 'open': 900, 'share': .75}]})
+
+    client = CareerFlowClient('https://careerflow.live', retries=0, transport=httpx.MockTransport(handler))
+    assert main(['skill', 'power', 'bi', '--country', 'ru'], client=client) == 0
+    assert seen == [{'path': '/market/skill', 'skill': 'power bi', 'country': 'RU'}]
+    out = capsys.readouterr().out
+    rows = [[cell.strip() for cell in line.split('│')[1:-1]] for line in out.splitlines() if '│' in line]
+    assert ['Аналитик данных', '700', '60%'] in rows and ['SQL', '900', '75%'] in rows
+    assert '1 200' in out and '150 000 ₽' in out and 'https://careerflow.live/market?skill=powerbi&country=ru' in out
+    assert main(['skill', 'zzz'], client=client) == 2
+    assert 'Неизвестный навык: zzz' in capsys.readouterr().err

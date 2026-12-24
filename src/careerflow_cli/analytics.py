@@ -8,6 +8,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 
 from rich.console import Console
 from rich.markup import escape as markup_escape
@@ -29,6 +30,7 @@ from careerflow_cli.charts import (
     fmt_count,
     fmt_money,
     pixel_bars,
+    salary_line,
     skill_label,
 )
 from careerflow_cli.config import UserConfig, normalize_country
@@ -504,6 +506,58 @@ def levels_table(levels: list[dict[str, Any]] | None, country: str, lang: str) -
             str(group.get('count', 0)) if group else '—',
         )
     return tbl
+
+
+def _share_table(name_column: str, share_column: str, rows: list[tuple[str, dict[str, Any]]], cli: dict[str, str]) -> Table:
+    tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column(name_column, style='bold #FAFAFA')
+    tbl.add_column(cli['col_open'], justify='right')
+    tbl.add_column(share_column, justify='right', style=TEXT_MUTED)
+    for name, row in rows:
+        tbl.add_row(markup_escape(name), fmt_count(row.get('open', 0)), f"{round(float(row.get('share') or 0) * 100)}%")
+    return tbl
+
+
+async def run_skill(
+    args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str
+) -> int:
+    cli = tr_cli(lang)
+    asked = ' '.join(args.name).strip()
+    try:
+        data = await client.market_skill(asked, country=country)
+    except ApiError as error:
+        if error.status_code != 404:
+            raise
+        print_error(console, cli, cli['skill_unknown'].format(skill=asked))
+        return 2
+    if args.as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    label, open_count = markup_escape(skill_label(str(data['skill']))), int(data.get('open') or 0)
+    scope = f' ({country_short(country, lang)})' if country != 'kz' else ''
+    if not open_count:
+        console.print(f"[{TEXT_MUTED}]{cli['skill_none'].format(skill=label)}{scope}[/]")
+        return 0
+    console.print(f'[bold #FAFAFA]{label}{scope}[/] · ' + cli['skill_header'].format(
+        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=round(float(data.get('share') or 0) * 100),
+        new=fmt_count(data.get('new_7d', 0)), junior=fmt_count(data.get('junior', 0))))
+    groups = list(data.get('groups') or [])
+    for group in groups:
+        console.print(salary_line(group, cli))
+    if not groups:
+        console.print(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=data.get('with_salary', 0))}[/]")
+    by_level = levels_table(data.get('levels'), country, lang)
+    if by_level is not None:
+        console.print(by_level)
+    console.print(_share_table(cli['skill_professions'], cli['skill_share_profession'],
+                               [(local_profession(row['profession'], lang), row) for row in data.get('professions') or []], cli))
+    if data.get('with'):
+        console.print(_share_table(cli['skill_with'].format(skill=label), cli['skill_share_vacancies'],
+                                   [(skill_label(row['skill']), row) for row in data['with']], cli))
+    query = urlencode({'skill': data['skill'], **({'country': country} if country != 'kz' else {})})
+    url = f'{client.base_url}/market?{query}'
+    console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
+    return 0
 
 
 async def run_salaries(

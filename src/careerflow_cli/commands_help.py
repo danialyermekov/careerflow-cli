@@ -32,6 +32,7 @@ _COMMAND_GROUPS: dict[str, str] = {
     'companies': 'analytics',
     'cities': 'analytics',
     'skills': 'analytics',
+    'skill': 'analytics',
     'trend': 'analytics',
     'rising': 'analytics',
     'salaries': 'analytics',

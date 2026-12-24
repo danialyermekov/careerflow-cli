@@ -749,6 +749,9 @@ class CareerFlowClient:
             fresh=fresh,
         )
 
+    async def market_skill(self, skill: str, *, country: str | None = None, fresh: bool = False) -> dict[str, Any]:
+        return await self._get('/market/skill', {'skill': skill, 'country': api_country_param(country)}, fresh=fresh)
+
     async def market_skills_history(
         self,
         *,

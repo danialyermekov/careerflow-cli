@@ -19,6 +19,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `missing-max` above 3: when the list was not read to the end the total is shown as "at least" (`total_at_least` in `--json`).
 - Shell completion is built from the CLI itself and offers every flag.
 - `salaries` and `profession` show every level from junior to lead: how many vacancies are open and what they pay.
+- New command `skill <name>`: how many open vacancies ask for a skill, in which professions, with which other skills, and what they pay in total and by level.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 
 ## [0.5.4] - 2026-12-24

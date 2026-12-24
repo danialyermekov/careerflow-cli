@@ -398,6 +398,21 @@ careerflow skills be --json
 | `--md` | Output Markdown table to stdout |
 | `--json` | Output structured JSON |
 
+### `careerflow skill <name>`
+
+Show one skill on the market: how many open vacancies ask for it and their share of all, how many are new in seven days and open to juniors, the stated salary in total and by level, the professions that ask for it (with the share of each profession's own vacancies) and the skills asked for along with it. Synonyms work: `k8s`, `postgres`, `power bi`. For developers of one language see `careerflow profession java`.
+
+```bash
+careerflow skill python
+careerflow skill power bi --country ru
+careerflow skill kubernetes --json
+```
+
+| Flag | Description |
+|---|---|
+| `--country kz\|ru` | Market: Kazakhstan (default) or Russia |
+| `--json` | Output structured JSON |
+
 ### `careerflow salaries <profession>`
 
 Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place` and `--level`, plus how many open postings state a salary. Without `--level` a second table shows every level from junior to lead: open postings and the median, where at least five state one. A posting for "junior/middle" is in both rows, one that names no level is in none.
