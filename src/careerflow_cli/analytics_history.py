@@ -12,10 +12,11 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from careerflow_cli.api import BREAKDOWN_DIMENSIONS, VACANCY_LEVELS, CareerFlowClient
+from careerflow_cli.api import BREAKDOWN_DIMENSIONS, VACANCY_LEVELS, CareerFlowClient, city_label, source_name
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, pixel_line_chart
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.console import print_error
+from careerflow_cli.export import format_vacancy_eligibility, format_work_format
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import PROFESSIONS, ProfessionNotFoundError, local_profession, resolve_profession
@@ -387,6 +388,27 @@ async def run_salary_trend(
     return 0
 
 
+def segment_label(dimension: str, value: str, lang: str, country: str) -> str:
+    """A value of the breakdown as the other commands name it; `--json` keeps the server's."""
+    say = phrases(lang)
+    if value in {'unspecified', 'other'}:
+        return say({'unspecified': 'no city', 'other': 'other cities'}[value] if dimension == 'city' else {'unspecified': 'not stated', 'other': 'other'}[value])
+    if dimension == 'experience':
+        if value == 'none':
+            return say('no experience')
+        years = say('{n} years', n=value.replace('-', '–'))
+        return years if value == '1-3' else years.replace('года', 'лет')
+    if dimension == 'work_format':
+        return format_work_format(value, lang)
+    if dimension == 'eligibility':
+        return format_vacancy_eligibility({'eligibility': value}, lang)
+    if dimension == 'city':
+        return city_label(value, lang)
+    if dimension == 'source':
+        return source_name(value, country=country)
+    return value.capitalize()
+
+
 async def run_breakdown(
     args: argparse.Namespace,
     console: Console,
@@ -417,7 +439,7 @@ async def run_breakdown(
     say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f"# {say('Market breakdown ({dim})', dim=dim)}: {scope} ({say('{n}d', n=data['days'])})",
+            f"# {say('Market breakdown ({dim})', dim=say(dim))}: {scope} ({say('{n}d', n=data['days'])})",
             '',
             (
                 f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Counted days")}: `{data["days_counted"]}` '
@@ -431,14 +453,14 @@ async def run_breakdown(
             share_pct = f'{seg["latest_share"] * 100:.1f}%'
             chg_sh = '—' if seg['change_share'] is None else f'{seg["change_share"] * 100:+.1f} {say("pp")}'
             lines.append(
-                f'| {seg["value"]} | {seg["latest_open"]} | {share_pct} | {seg["latest_new"]} '
+                f'| {segment_label(dim, str(seg["value"]), lang, country)} | {seg["latest_open"]} | {share_pct} | {seg["latest_new"]} '
                 f'| {_fmt_signed_int(seg["change_open"])} | {chg_sh} |'
             )
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
 
     cli = tr_cli(lang)
-    title = cli['breakdown_title'].format(dim=dim, scope=escape(scope))
+    title = cli['breakdown_title'].format(dim=say(dim), scope=escape(scope))
     console.print(Panel(Text(_updated_line(data, lang), style=TEXT_MUTED), title=title, border_style='#6B7280'))
     if data['insufficient_history']:
         console.print(_short_history_line(data, lang))
@@ -457,9 +479,9 @@ async def run_breakdown(
             chg_sh_str = '—'
         else:
             style = GREEN if chg_sh > 0 else (RED if chg_sh < 0 else TEXT_MUTED)
-            chg_sh_str = f'[{style}]{chg_sh * 100:+.1f} pp[/]'
+            chg_sh_str = f'[{style}]{chg_sh * 100:+.1f} {say("pp")}[/]'
         table.add_row(
-            escape(str(seg['value'])),
+            escape(segment_label(dim, str(seg['value']), lang, country)),
             fmt_count(int(seg['latest_open'])),
             f'{seg["latest_share"] * 100:.1f}%',
             fmt_count(int(seg['latest_new'])),

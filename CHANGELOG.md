@@ -24,6 +24,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.
 - A command the site does not know yet says so, instead of "Not Found".
 - A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `cities` counts it in both.
+- A mistyped command gets a suggestion instead of the list of all commands. `doctor` and `breakdown` are translated in full.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 
 ## [0.5.4] - 2026-12-24

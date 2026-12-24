@@ -9,6 +9,7 @@ import pytest
 
 from careerflow_cli.analytics_history import (
     _fmt_money,
+    segment_label,
     tool_hiring_velocity,
     tool_market_breakdown_trend,
     tool_salary_trend,
@@ -245,7 +246,7 @@ async def test_analytics_mcp_tools_resolve_aliases_validate_and_enforce_days() -
     [
         (['salary-trend', 'ds', '--days', '60'], ('700k KZT', '$4.5k', 'Kazakhstan (KZ)')),
         (['salary-trend', 'ds', '--md'], ('# Salary trend:', 'Kazakhstan (KZ)')),
-        (['breakdown', 'work_format', 'ds'], ('remote', 'Kazakhstan (KZ)')),
+        (['breakdown', 'work_format', 'ds'], ('Remote', 'Kazakhstan (KZ)')),
         (['breakdown', 'work_format', '--md'], ('# Market breakdown (work_format)', 'Kazakhstan (KZ)')),
         (['velocity', 'ds'], ('11.5', 'Kazakhstan (KZ)')),
         (['velocity', 'ds', '--country', 'ru'], ('11.5', 'Russia (RU)')),
@@ -291,3 +292,14 @@ def test_analytics_cli_commands_json(
     payload: dict[str, Any] = json.loads(capsys.readouterr().out)
     assert key in payload
     assert payload['min_sample'] == 5
+
+
+def test_the_parts_of_a_breakdown_have_names_not_codes() -> None:
+    def named(dimension: str, *values: str) -> list[str]:
+        return [segment_label(dimension, value, 'ru', 'ru') for value in values]
+
+    assert named('work_format', 'office', 'unspecified') == ['Офис', 'не указано']
+    assert named('experience', 'none', '1-3', '3-6', '6+') == ['без опыта', '1–3 года', '3–6 лет', '6+ лет']
+    assert named('city', 'moscow', 'unspecified', 'other') == ['Москва', 'без города', 'другие города']
+    assert named('eligibility', 'worldwide', 'other') == ['Мир', 'другое'] and named('source', 'hh') == ['hh.ru']
+    assert named('level', 'junior') == ['Junior']

@@ -477,7 +477,7 @@ async def run_trend(
         if data['note']:
             body.append(f"{data['note']}\n", style=TEXT_MUTED)
     body.rstrip()
-    console.print(Panel(body, title=f'{prof_lbl} · {market_lbl} ({data["days"]}d)', border_style='#27272A'))
+    console.print(Panel(body, title=f'{prof_lbl} · {market_lbl} ({phrases(lang)("{n}d", n=data["days"])})', border_style='#27272A'))
 
     real_pts = [pt for pt in data['series'] if not pt.get('reconstructed')]
     if len(real_pts) >= 2:

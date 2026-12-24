@@ -55,7 +55,7 @@ def test_doctor_healthy_unauthenticated_and_json(
     assert main(['--lang', 'ru', 'doctor'], client=client_ru) == 0
     out_ru = capsys.readouterr().out
     assert 'Диагностика CareerFlow' in out_ru
-    assert '3 020 open' in out_ru
+    assert 'открыто: 3 020' in out_ru
     assert 'вход не выполнен' in out_ru
 
 
