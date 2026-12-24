@@ -318,7 +318,7 @@ careerflow companies da --json
 
 ### `careerflow cities [profession ...]`
 
-Compare cities and remote eligibility buckets (`Worldwide`, `KZ listed` / `Russia listed`) by open postings, work-format split (`O / H / R`), monthly/annual salary medians (`n >= 5` per currency; hourly counts reported separately), and top 3 skills per location.
+Compare cities and remote eligibility buckets (`Worldwide`, `KZ listed` / `Russia listed`) by open postings, work-format split (`O / H / R`), monthly/annual salary medians (`n >= 5` per currency; hourly counts reported separately), and top 3 skills per location. `Open` and `Share` are counted by the server over the whole market; formats, salaries and skills come from the newest `--limit` postings, and `sampled` in `--csv` and `--json` says how many of them are in the location.
 
 ```bash
 careerflow cities
@@ -649,7 +649,7 @@ uvx --from "careerflow-cli[mcp]" careerflow mcp
 
 ### `careerflow completion powershell | bash | zsh`
 
-Generate native tab-completion scripts covering all subcommands, flags, profession aliases, sources, and saved search names (read dynamically from `searches.json`).
+Generate native tab-completion scripts, built from the CLI itself, covering all subcommands, flags, profession aliases, sources, and saved search names (read dynamically from `searches.json`).
 
 ```powershell
 # PowerShell (add to $PROFILE):
@@ -720,8 +720,8 @@ Developers of one language are accepted wherever a profession is, for example `c
 
 ## Supported cities, formats & levels
 
-- **Kazakhstan cities (`--city`, default `--country kz`)** — accepted in English, Russian, or Kazakh (case-insensitive): `astana` (`астана`), `almaty` (`алматы`), `shymkent` (`шымкент`), `karaganda` (`караганда`, `қарағанды`), `atyrau`, `aktau`, `aktobe`, `kostanay`, `pavlodar`, `oskemen` (`усть-каменогорск`, `өскемен`), `oral` (`уральск`), `semey`, `taraz`, `petropavl` (`петропавловск`), `kokshetau`, `kyzylorda`, `taldykorgan`, `turkestan`, `zhezkazgan`.
-- **Russia cities (`--city`, with `--country ru`)** — accepted in English, Russian, or Kazakh (case-insensitive): `moscow` (`москва`, `мск`), `saint-petersburg` (`spb`, `спб`, `питер`), `novosibirsk` (`нск`), `yekaterinburg` (`екб`), `kazan`, `nizhny-novgorod` (`нн`), `chelyabinsk`, `samara`, `omsk`, `rostov-on-don`, `ufa`, `krasnoyarsk`, `voronezh`, `perm`, `volgograd`, `krasnodar`, `saratov`, `tyumen`, `tomsk`, `innopolis`, `kaliningrad`, `izhevsk`, `irkutsk`, `vladivostok`, `khabarovsk`.
+- **Kazakhstan cities (`--city`, default `--country kz`)** — accepted in English, Russian, or Kazakh (case-insensitive): `astana` (`астана`), `almaty` (`алматы`), `shymkent` (`шымкент`), `karaganda` (`караганда`, `қарағанды`), `atyrau`, `aktau`, `aktobe`, `kostanay`, `pavlodar`, `oskemen` (`усть-каменогорск`, `өскемен`), `oral` (`уральск`), `semey`, `taraz`, `petropavl` (`петропавловск`), `kokshetau`, `kyzylorda`, `taldykorgan`, `turkestan`, `zhezkazgan`, `ekibastuz`, `temirtau`, `konaev`, `rudny`, `zhanaozen`, `balkhash`, `satpayev`, `stepnogorsk`, `ridder`.
+- **Russia cities (`--city`, with `--country ru`)** — accepted in English, Russian, or Kazakh (case-insensitive): `moscow` (`москва`, `мск`), `saint-petersburg` (`spb`, `спб`, `питер`), `novosibirsk` (`нск`), `yekaterinburg` (`екб`), `kazan`, `nizhny-novgorod` (`нн`), `chelyabinsk`, `samara`, `omsk`, `rostov-on-don`, `ufa`, `krasnoyarsk`, `voronezh`, `perm`, `volgograd`, `krasnodar`, `saratov`, `tyumen`, `tomsk`, `innopolis`, `kaliningrad`, `izhevsk`, `irkutsk`, `vladivostok`, `khabarovsk`, `yaroslavl`, `tula`, `ryazan`, `penza`, `ulyanovsk`, `barnaul`, `taganrog`, `belgorod`, `kaluga`, `tver`, `ivanovo`, `zelenograd`, `orenburg`, `lipetsk`, `tolyatti`, `naberezhnye-chelny`, `cheboksary`, `kemerovo`, `sochi`, `stavropol`, `astrakhan`, `vladimir`, `smolensk`, `kirov`, `obninsk`.
 - **Work formats (`--format`)** — `office`, `hybrid`, `remote`.
 - **Eligibility (`--eligibility`)** — `kz`, `worldwide`, `kz_listed` (KZ) or `ru`, `worldwide`, `ru_listed` (RU).
 - **Seniority levels (`--level`)** — `junior`, `junior-1-3`, `middle`, `senior`, `lead`.
@@ -736,3 +736,5 @@ Developers of one language are accepted wherever a profession is, for example `c
 | `1` | Network/API error, Render cold-start timeout, authentication required, or empty result error |
 | `2` | Invalid arguments (unknown profession/place, out-of-range `--limit`/`open <N>`, missing skills for `--fit`, missing AI env key) |
 | `130` | Interrupted by user (`Ctrl+C`) |
+
+Errors and hints about them are printed to stderr, so stdout holds only the answer. Redirected output is UTF-8 on every system.

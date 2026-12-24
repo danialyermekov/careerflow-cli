@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import functools
 import json
 import sys
 from collections.abc import Callable, Sequence
@@ -10,7 +11,6 @@ from typing import Any
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import (
@@ -26,10 +26,7 @@ from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, skill_lab
 from careerflow_cli.config import UserConfig, load_config, normalize_country
 from careerflow_cli.console import print_error
 from careerflow_cli.export import (
-    format_vacancy_age,
-    format_vacancy_level,
     format_vacancy_place,
-    format_vacancy_salary,
 )
 from careerflow_cli.fit import (
     canonicalize_skill,
@@ -50,6 +47,7 @@ from careerflow_cli.professions import (
 )
 from careerflow_cli.searches import vacancy_id
 from careerflow_cli.vacancies_store import save_last_vacancies
+from careerflow_cli.vacancy_table import fit_style, print_vacancy_rows
 
 TOP_UNLOCKED_LIMIT = 15
 
@@ -448,41 +446,9 @@ async def run_whatif(
     console.print(Panel(summary, title=title, border_style='#27272A'))
 
     if unlocked_items:
-        tbl = Table(
-            title=f"{say('Newly unlocked vacancies')} ({len(unlocked_items)})",
-            border_style='#27272A',
-            header_style='bold #A1A1AA',
+        print_vacancy_rows(
+            console, unlocked_items, title=f"{say('Newly unlocked vacancies')} ({len(unlocked_items)})", lang=lang, fits=unlocked_fits,
+            country=eff_country, missing_limit=3, style_of_fit=functools.partial(fit_style, missing_max=missing_max),
         )
-        tbl.add_column('#', justify='right', style=TEXT_MUTED)
-        tbl.add_column(say('Title'), min_width=18, max_width=36)
-        tbl.add_column(say('Company'), max_width=18)
-        tbl.add_column(say('Lvl'), style=TEXT_MUTED)
-        tbl.add_column(say('Place'))
-        tbl.add_column(say('Salary'), justify='right')
-        tbl.add_column(say('Age'), justify='right', style=TEXT_MUTED)
-        tbl.add_column(say('Fit'), justify='right')
-        tbl.add_column(say('Missing'), max_width=22, style=TEXT_MUTED)
-        tbl.add_column(say('Source'))
-        for idx, (item, fit) in enumerate(zip(unlocked_items, unlocked_fits, strict=True), start=1):
-            url = str(item.get('url') or '')
-            title_str = str(item.get('title') or '')
-            tcell = Text(title_str, style=f'link {url}') if url else Text(title_str)
-            sal_str = format_vacancy_salary(item)
-            scell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
-            fstyle = f'bold {GREEN}' if (fit.total > 0 and len(fit.missing) <= missing_max) else AMBER
-            miss_str = ', '.join(skill_label(s) for s in fit.missing[:3]) or '—'
-            tbl.add_row(
-                str(idx),
-                tcell,
-                Text(str(item.get('company') or '—')),
-                format_vacancy_level(item),
-                Text(format_vacancy_place(item, lang=lang)),
-                scell,
-                format_vacancy_age(item.get('published_at'), lang),
-                Text(fit.label, style=fstyle),
-                Text(miss_str),
-                Text(source_name(item.get('source'), url=url, country=eff_country)),
-            )
-        console.print(tbl)
         console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")
     return 0

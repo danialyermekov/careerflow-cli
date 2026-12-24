@@ -1376,7 +1376,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
             )
     if url:
         safe_url = markup_escape(url)
-        lines.append(f"[{TEXT_MUTED}]URL:[/]       [underline #A1A1AA]{safe_url}[/]")
+        lines.append(f"[{TEXT_MUTED}]URL:[/]{' ' * (width - 4)}[underline #A1A1AA]{safe_url}[/]")
 
     console.print(Panel('\n'.join(lines), title=f'Vacancy #{idx} of {len(cached)}', border_style='#27272A'))
     return 0
