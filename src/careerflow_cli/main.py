@@ -1481,9 +1481,9 @@ async def _run_subcommand(
             console.print(f"{phrases(lang)('Config file')}: {saved_path}", soft_wrap=True)
         console.print(f'  lang          = {cfg.lang}')
         console.print(f'  country       = {cfg.country}')
-        console.print(f'  default_place = {cfg.default_place or "(all)"}')
+        console.print(f'  default_place = {cfg.default_place or "—"}')
         console.print(f'  api_url       = {cfg.api_url or DEFAULT_API_URL}')
-        console.print(f'  skills        = {markup_escape(", ".join(cfg.skills)) or "(none)"}')
+        console.print(f'  skills        = {markup_escape(", ".join(cfg.skills)) or "—"}')
         return 0
 
     if args.command == 'compare':
@@ -1575,6 +1575,8 @@ async def _run_subcommand(
     if args.command == 'professions':
         history = await client.market_history(days=30, country=country)
         by_name = {row['profession']: row for row in (history.get('professions') or [])}
+        series = history.get('series') or []
+        comparable = bool(series) and history.get('compared_from') != series[-1].get('day')  # else a change of 0 says nothing
         rows = []
         for name in PROFESSIONS:
             entry = by_name.get(name) or {}
@@ -1604,7 +1606,7 @@ async def _run_subcommand(
         tbl.add_column('Δ', justify='right')
         tbl.add_column(cli['col_aliases'], style=TEXT_MUTED)
         for r in rows:
-            delta, color = fmt_signed(r['change'])
+            delta, color = fmt_signed(r['change']) if comparable else ('—', TEXT_MUTED)
             tbl.add_row(r['local_name'], fmt_count(r['open']), Text(delta, style=color), r['aliases'])
         console.print(tbl)
         console.print(cli['professions_languages'].format(
