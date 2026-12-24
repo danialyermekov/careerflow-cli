@@ -7,6 +7,7 @@ import sys
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -378,7 +379,7 @@ async def run_roi(
         sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
         tbl.add_row(
             str(idx),
-            row['skill'],
+            markup_escape(row['skill']),
             ready_cell,
             exact_cell,
             f"{row['demand']} ({row['share_pct']}%)",

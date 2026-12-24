@@ -474,12 +474,12 @@ async def run_whatif(
                 tcell,
                 Text(str(item.get('company') or '—')),
                 format_vacancy_level(item),
-                format_vacancy_place(item, lang=lang),
+                Text(format_vacancy_place(item, lang=lang)),
                 scell,
                 format_vacancy_age(item.get('published_at'), lang),
                 Text(fit.label, style=fstyle),
-                miss_str,
-                source_name(item.get('source'), url=url, country=eff_country),
+                Text(miss_str),
+                Text(source_name(item.get('source'), url=url, country=eff_country)),
             )
         console.print(tbl)
         console.print(f"[{TEXT_MUTED}]{cli['vac_open_hint']}[/]")

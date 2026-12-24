@@ -50,7 +50,7 @@ def _make_vacancies() -> list[dict[str, Any]]:
             'salary_max': 800000,
             'salary_currency': 'KZT',
             'salary_period': 'month',
-            'published_at': (now - timedelta(hours=3)).isoformat(),
+            'published_at': now.isoformat(),  # not hours ago: soon after midnight that was yesterday
             'skills': ['python', 'sql', 'powerbi'],
         },
         {
@@ -130,7 +130,7 @@ async def test_tui_vacancies_ready_filter_saved_picker_and_applied_badge(
         assert '(today)' in detail_text
 
         # Row 1 (Global ML Engineer) shows its whole place, not a cut one, and the salary and the skills have their own columns.
-        assert table.get_cell('1', '4') == 'Worldwide'
+        assert str(table.get_cell('1', '4')) == 'Worldwide'
         assert str(table.get_cell('0', '2')) == '600–800k ₸' and str(table.get_cell('0', '3')) == '2/3'
 
         # Press `f` -> Ready <=1 gap keeps only BI Analyst (2/3, 1 missing) and drops Global ML Engineer (1/5, 4 missing).

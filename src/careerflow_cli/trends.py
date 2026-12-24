@@ -557,9 +557,9 @@ async def run_rising(
     tbl.add_column('Share', justify='right')
     tbl.add_column('Change', justify='right')
     for r in data['rising']:
-        tbl.add_row(Text('Rising', style=GREEN), r['skill'], str(r['open']), f"{r['share_pct']}%", Text(f"+{r['change_pp']} pp", style=f'bold {GREEN}'))
+        tbl.add_row(Text('Rising', style=GREEN), Text(r['skill']), str(r['open']), f"{r['share_pct']}%", Text(f"+{r['change_pp']} pp", style=f'bold {GREEN}'))
     for f in data['falling']:
-        tbl.add_row(Text('Falling', style=RED), f['skill'], str(f['open']), f"{f['share_pct']}%", Text(f"{f['change_pp']} pp", style=f'bold {RED}'))
+        tbl.add_row(Text('Falling', style=RED), Text(f['skill']), str(f['open']), f"{f['share_pct']}%", Text(f"{f['change_pp']} pp", style=f'bold {RED}'))
     if not data['rising'] and not data['falling']:
         console.print(f"[{TEXT_MUTED}]No skills moved by at least ±{data['threshold_pp']} pp (min_sample={data['min_sample']}).[/]")
     else:

@@ -23,6 +23,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `match` names the skills it did not recognise and says so when none was.
 - A tracked application is not sent twice when the server does not answer in time.
 - A damaged `config.toml`, `searches.json` or seen list is copied to `<name>.bak` with a warning instead of being silently replaced, and files are written whole.
+- Titles, companies and cities are printed as they are: square brackets in one no longer end a command or the terminal app in a traceback or vanish (`[Remote]`), and control characters from another site never reach the terminal.
 - `--since` longer than 365 days and a closed pipe (`careerflow vacancies --json | head -1`) no longer end in a traceback.
 
 ## [0.5.3] - 2026-12-21

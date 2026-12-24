@@ -265,11 +265,11 @@ async def run_compare(
     if any(e['sources'] for e in entries):
         tbl.add_row(
             cli['compare_sources'],
-            *[format_sources_breakdown(e['sources'], country=eff_country) or '—' for e in entries],
+            *[markup_escape(format_sources_breakdown(e['sources'], country=eff_country)) or '—' for e in entries],
         )
     tbl.add_row(
         cli['compare_top_skills'],
-        *[', '.join(e['top_skills']) or '—' for e in entries],
+        *[markup_escape(', '.join(e['top_skills'])) or '—' for e in entries],
     )
     console.print(tbl)
     return 0
@@ -369,7 +369,7 @@ async def _run_skills_trend(
         pp_txt, pp_color = _fmt_pp(float(s.get('change', 0.0)))
         spark = _sparkline([float(v) for v in (s.get('shares') or [])])
         tbl.add_row(
-            skill_label(str(s['skill'])),
+            markup_escape(skill_label(str(s['skill']))),
             f"{round(float(s.get('share', 0.0)) * 100, 1)}%",
             fmt_count(s.get('open', 0)),
             Text(pp_txt, style=pp_color),
@@ -710,11 +710,11 @@ async def run_companies(
     tbl.add_column(cli['companies_col_sources'], style=TEXT_MUTED)
     for c in companies:
         tbl.add_row(
-            c['company'],
+            markup_escape(c['company']),
             fmt_count(c['open']),
             fmt_count(c['with_salary']),
-            ', '.join(c['top_skills']) or '—',
-            ', '.join(c['sources']) or '—',
+            markup_escape(', '.join(c['top_skills'])) or '—',
+            markup_escape(', '.join(c['sources'])) or '—',
         )
     console.print(tbl)
     if total:  # a server before this field does not send it

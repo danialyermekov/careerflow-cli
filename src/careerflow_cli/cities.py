@@ -8,6 +8,7 @@ from collections import Counter
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape as markup_escape
 from rich.table import Table
 from rich.text import Text
 
@@ -286,12 +287,12 @@ async def run_cities(
         sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
         tbl.add_row(
             str(idx),
-            r['location'],
+            markup_escape(r['location']),
             fmt_count(r['open']),
             f"{r['share_pct']}%",
             f"{r['office']} / {r['hybrid']} / {r['remote']}",
             sal_cell,
-            ', '.join(r['top_skills']) or '—',
+            markup_escape(', '.join(r['top_skills'])) or '—',
         )
 
     console.print(tbl)

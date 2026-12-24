@@ -358,7 +358,7 @@ async def run_applications(
 
     missing = (summary.get('missing_in_rejections') or [])[:5]
     if missing:
-        gaps = ', '.join(f"{skill_label(m['skill'])} ({m['rejections']})" for m in missing)
+        gaps = ', '.join(f"{markup_escape(skill_label(m['skill']))} ({m['rejections']})" for m in missing)
         console.print(f"[{AMBER}]{cli['apps_missing_rejections']}[/] {gaps}")
     return 0
 
@@ -616,7 +616,7 @@ async def run_history(
             local_profession(str(prof), lang),
             score_str,
             str(done),
-            ', '.join(str(s) for s in skills[:6]) + ('…' if len(skills) > 6 else ''),
+            Text(', '.join(str(s) for s in skills[:6]) + ('…' if len(skills) > 6 else '')),
         )
     console.print(tbl)
     return 0
@@ -901,7 +901,7 @@ async def run_courses(
         cell = Text(title, style=f'link {url}') if url else Text(title)
         price = fmt_course_price(course.get('price_type'), lang)
         rating = f"{float(course['rating']):.1f}" if course.get('rating') else '—'
-        tbl.add_row(cell, str(course.get('platform') or '—'), price, rating)
+        tbl.add_row(cell, Text(str(course.get('platform') or '—')), price, rating)
     console.print(tbl)
     return 0
 
@@ -954,7 +954,7 @@ async def run_ask(
     if args.as_json:
         print(json.dumps({'provider': provider, 'session_id': session_id, 'response': answer}, ensure_ascii=False, indent=2))
         return 0
-    console.print(Panel(answer or '(empty response)', title=f'CareerFlow Assistant ({provider})', border_style='#3F3F46'))
+    console.print(Panel(Text(answer or '(empty response)'), title=f'CareerFlow Assistant ({provider})', border_style='#3F3F46'))
     return 0
 
 

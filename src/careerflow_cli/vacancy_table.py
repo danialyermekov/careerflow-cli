@@ -133,7 +133,7 @@ def print_vacancy_rows(
             shown[name] -= cut
             excess -= cut
 
-    table = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA', box=box.HEAVY_HEAD if width >= 100 else box.SIMPLE_HEAD)
+    table = Table(title=Text(title), border_style='#27272A', header_style='bold #A1A1AA', box=box.HEAVY_HEAD if width >= 100 else box.SIMPLE_HEAD)
     order = ('number', 'title', 'company', 'level', 'place', 'eligibility', 'salary', 'age', 'fit', 'missing', 'source', 'url')
     names = [name for name in order if name in shown]
     for name in names:
@@ -145,5 +145,5 @@ def print_vacancy_rows(
             overflow='fold' if name == 'url' else 'ellipsis',
         )
     for index in range(len(items)):
-        table.add_row(*(columns[name][2][index] for name in names))
+        table.add_row(*(columns[name][2][index] if isinstance(columns[name][2][index], Text) else Text(columns[name][2][index]) for name in names))
     console.print(table)

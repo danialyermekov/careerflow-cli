@@ -253,6 +253,21 @@ def _match_item_fit_key(item: dict[str, Any]) -> tuple[int, float, int, int]:
     return (0, -1.0, 0, 0)
 
 
+_CONTROLS = {code: None for code in (*range(32), *range(127, 160)) if chr(code) not in '\t\n'}
+
+
+def without_controls(value: Any) -> Any:
+    """A parsed answer without control characters: vacancy titles come from other sites, and an escape sequence in one
+    would change the terminal it is printed in (its title, its clipboard)."""
+    if isinstance(value, str):
+        return value.translate(_CONTROLS)
+    if isinstance(value, list):
+        return [without_controls(item) for item in value]
+    if isinstance(value, dict):
+        return {key: without_controls(item) for key, item in value.items()}
+    return value
+
+
 def server_exclude(raw: str | None) -> str | None:
     """The whole exclusion terms the server accepts; the caller filters by the rest itself."""
     clean = str(raw or '').strip()
@@ -469,7 +484,7 @@ class CareerFlowClient:
 
     def _parse_json(self, response: httpx.Response, path: str) -> Any:
         try:
-            return response.json()
+            return without_controls(response.json())
         except ValueError as error:
             raise ApiError(
                 f'Unexpected response from {self.base_url} ({path}). '
@@ -1481,7 +1496,7 @@ class CareerFlowClient:
                     parts.append(str(chunk['content']))
             elif isinstance(chunk, str):
                 parts.append(chunk)
-        return ''.join(parts).strip()
+        return without_controls(''.join(parts)).strip()
 
     # --- Telegram account link ---
 

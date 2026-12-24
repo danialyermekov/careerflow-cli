@@ -113,8 +113,9 @@ def _money(amount: float, currency: str) -> str:
     return fmt_money(amount, currency).replace('KZT', '₸')
 
 
-def _clip(text: str, width: int) -> str:
-    return text if len(text) <= width else text[:max(1, width - 1)].rstrip() + '…'
+def _clip(text: str, width: int) -> Text:
+    """A table cell cut to the width. Text, because a table reads square brackets in a plain string as markup."""
+    return Text(text if len(text) <= width else text[:max(1, width - 1)].rstrip() + '…')
 
 
 def _number(text: str, style: str = '') -> Text:
@@ -359,7 +360,7 @@ class SavedSearchPickerScreen(ModalScreen[str | None]):
         assert isinstance(tables, dict)
         table.add_columns(*tables['saved_picker'])
         for name, spec in self._searches.items():
-            table.add_row(name, _format_saved_search_summary(spec, self._lang), key=name)
+            table.add_row(Text(name), Text(_format_saved_search_summary(spec, self._lang)), key=name)
             self._row_keys.append(name)
         table.focus()
         if self._row_keys:
@@ -449,7 +450,7 @@ class LoginScreen(ModalScreen[bool]):
             try:
                 polled = await self._client.cli_auth_poll(device_code)
             except ApiError as error:
-                self.query_one('#login-status', Static).update(f'[{RED}]{error}[/]')
+                self.query_one('#login-status', Static).update(Text(str(error), style=RED))
                 return
             status = polled.get('status')
             if status == 'pending':
@@ -914,6 +915,10 @@ class CareerFlowApp(App[tuple[str, str] | None]):
                 for item in bound
             ]
         self.refresh_bindings()
+
+    def notify(self, message: str, *, markup: bool = False, **options: Any) -> None:
+        # Messages carry names, links and server errors, where a square bracket is not markup.
+        super().notify(message, markup=markup, **options)
 
     def _load_error_text(self, error: ApiError) -> Text:
         message = format_api_error(error, self._lang, default_url=self.client.base_url)
