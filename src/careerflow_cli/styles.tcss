@@ -99,6 +99,14 @@ SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, Login
     border: heavy #71717A;
 }
 
+#help-scroll {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: 75vh;
+    scrollbar-size-vertical: 1;
+}
+
 #help-title {
     width: 100%;
     color: #FAFAFA;

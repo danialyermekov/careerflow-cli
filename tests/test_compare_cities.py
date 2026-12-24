@@ -184,7 +184,8 @@ async def test_compare_cities_cross_country_auto_and_suffix() -> None:
     async with client:
         res = await tool_compare_cities(client, cities=['Алматы', 'Москва'], profession='ds')
         assert res['country'] == 'KZ+RU'
-        assert res['total_open'] == 900
+        assert res['total_open'] is None  # a remote job may be in both markets, so there is no sum
+        assert res['open_by_country'] == {'KZ': 100, 'RU': 800}
         alm, msk = res['cities']
         assert alm['city'] == 'almaty' and alm['country'] == 'KZ' and alm['share_pct'] == 60.0
         assert alm['salaries'][0]['currency'] == 'KZT'
@@ -208,3 +209,41 @@ def test_cli_compare_cities_cross_country_md(
     assert 'KZ + RU' in out
     assert 'Almaty (KZ)' in out
     assert 'Moscow (RU)' in out
+
+
+async def test_a_city_without_filters_is_counted_whole_not_by_its_newest_vacancies() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/city':
+            if request.url.params['city'] == 'astana':
+                return httpx.Response(404)
+            return httpx.Response(200, json={
+                'city': 'almaty', 'open': 600, 'with_salary': 280,
+                'formats': [{'format': 'office', 'open': 200}, {'format': 'hybrid', 'open': 100}, {'format': 'remote', 'open': 100}],
+                'groups': [{'currency': 'KZT', 'count': 280, 'median': 700000}],
+                'skills': [{'skill': 'sql', 'open': 90}], 'professions': [{'profession': 'QA Engineer', 'open': 70}],
+            })
+        city = request.url.params.get('city')
+        items = [{'id': i, 'source': 'hh', 'work_format': 'office', 'skills': ['java'], 'url': f'https://hh.kz/vacancy/{i}'} for i in range(2)]
+        return httpx.Response(200, json={
+            'updated': '2026-12-21', 'total': {'almaty': 600, 'astana': 300}.get(str(city), 1000), 'items': items, 'sources': {'hh': 600},
+        })
+
+    async with CareerFlowClient(transport=httpx.MockTransport(handler), retries=0) as client:
+        res = await tool_compare_cities(client, cities=['almaty', 'astana'])
+        almaty, astana = res['cities']
+        assert almaty['sampled'] == almaty['open'] == 600
+        assert almaty['formats'] == {'office': 200, 'hybrid': 100, 'remote': 100}
+        assert almaty['salaries'] == [{'currency': 'KZT', 'count': 280, 'median': 700000}]
+        assert almaty['top_skills'] == ['SQL'] and almaty['sources'] == {'hh.kz': 600}
+        assert astana['sampled'] == 2 and astana['formats']['office'] == 2  # no page: its newest vacancies
+
+        # With a filter the page of the city does not apply.
+        filtered = await tool_compare_cities(client, cities=['almaty', 'astana'], level='junior')
+        assert filtered['cities'][0]['sampled'] == 2
+
+
+def test_a_sample_is_called_a_sample(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv('COLUMNS', '160')
+    assert main(['compare-cities', 'almaty', 'astana', '--profession', 'ds'], client=_mock_client()) == 0
+    out = capsys.readouterr().out
+    assert '67% / 33% / 0%' in out and 'from the 6 newest vacancies' in out

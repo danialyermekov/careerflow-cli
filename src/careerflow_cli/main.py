@@ -45,7 +45,7 @@ from careerflow_cli.api import (
     city_label,
     normalize_city,
     salary_sort_key,
-    similar_cities,
+    site_url,
     source_name,
     validate_eligibility_for_country,
 )
@@ -107,6 +107,7 @@ from careerflow_cli.fit import (
     top_missing_skills,
 )
 from careerflow_cli.i18n import (
+    city_hint,
     country_in_label,
     country_market_label,
     country_name,
@@ -142,6 +143,7 @@ from careerflow_cli.professions import (
     LANGUAGES,
     PROFESSIONS,
     ProfessionNotFoundError,
+    check_place_market,
     format_professions,
     is_profession_name,
     local_profession,
@@ -1143,8 +1145,8 @@ def _nothing_found(args: argparse.Namespace, professions: list[str], country: st
     if not filters:
         return cli['vac_none_plain'] if country == 'kz' else cli['market_no_data'].format(market=country_market_label(country, lang))
     message = cli['vac_none'].format(filters=', '.join(filters))
-    if args.city and (close := similar_cities(args.city)):
-        message += ' ' + cli['vac_none_city'].format(cities=', '.join(close))
+    if hint := city_hint(args.city, country, lang):
+        message += ' ' + hint
     return message
 
 
@@ -1338,8 +1340,12 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
         print_error(console, cli, cli['open_out_of_range'].format(index=idx, total=len(cached)))
         return 2
     item = cached[idx - 1]
+    listed = not args.skills and isinstance(item.get('matched_skills'), list) and isinstance(item.get('missing_skills'), list)
     user_skills = parse_skills_csv(args.skills) if args.skills else list(cfg.skills)
-    fit = compute_fit(item.get('skills'), user_skills) if user_skills else None
+    if listed:  # the skills of the listing, which may have come from its --skills or from the account
+        fit, user_skills = fit_from_match_item(item, []), [str(name) for name in item['matched_skills']]
+    else:
+        fit = compute_fit(item.get('skills'), user_skills) if user_skills else None
 
     if args.as_json:
         payload: dict[str, Any] = {'index': idx, 'vacancy': item}
@@ -1348,7 +1354,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
                 'matched': fit.matched,
                 'total': fit.total,
                 'missing': list(fit.missing),
-                'skills_used': user_skills,
+                **({} if listed else {'skills_used': user_skills}),
             }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
@@ -1386,9 +1392,9 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
 
     raw_skills = [str(s).strip() for s in (item.get('skills') or []) if str(s).strip()]
     if raw_skills:
-        if fit is not None and user_skills:
+        if fit is not None:
             user_norm = {normalize_skill(s) for s in user_skills}
-            matched_lbls = [markup_escape(skill_label(s)) for s in raw_skills if normalize_skill(s) in user_norm]
+            matched_lbls = [markup_escape(skill_label(s)) for s in (user_skills if listed else raw_skills) if normalize_skill(s) in user_norm]
             missing_lbls = [markup_escape(skill_label(s)) for s in fit.missing]
             lines.append(f"{label('Fit')}[{fit_style(fit)}]{markup_escape(fit.label)}[/]")
             if matched_lbls:
@@ -1403,7 +1409,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
         safe_url = markup_escape(url)
         lines.append(f"[{TEXT_MUTED}]URL:[/]{' ' * (width - 4)}[underline #A1A1AA]{safe_url}[/]")
 
-    console.print(Panel('\n'.join(lines), title=f'Vacancy #{idx} of {len(cached)}', border_style='#27272A'))
+    console.print(Panel('\n'.join(lines), title=cli['show_title'].format(index=idx, total=len(cached)), border_style='#27272A'))
     return 0
 
 
@@ -1415,11 +1421,16 @@ async def _run_subcommand(
     lang: str,
     country: str = 'kz',
 ) -> int:
+    if args.command != 'report':  # a report may cover both markets
+        check_place_market(getattr(args, 'place', None), country)
+    if args.command in {'me', 'whatif', 'roi'} and (hint := city_hint(getattr(args, 'city', None), country, lang)):
+        Console(stderr=True).print(Text(hint, style=AMBER))
+
     if args.command == 'learn':
         base = client.base_url
-        console.print(f'[bold #FAFAFA]Interactive browser practice on CareerFlow[/]\n'
-                      f'  SQL practice:    [underline #16A34A link={base}/learn]{base}/learn[/]\n'
-                      f'  Python practice: [underline #16A34A link={base}/learn/python]{base}/learn/python[/]')
+        console.print(f"[bold #FAFAFA]{tr_cli(lang)['learn_title']}[/]\n"
+                      f'  SQL:    [underline #16A34A link={base}/learn]{base}/learn[/]\n'
+                      f'  Python: [underline #16A34A link={base}/learn/python]{base}/learn/python[/]')
         return 0
 
     if args.command == 'config':
@@ -1520,7 +1531,7 @@ async def _run_subcommand(
     if args.command == 'city':
         from careerflow_cli.analytics import run_city
 
-        return await run_city(args, console, client, lang)
+        return await run_city(args, console, client, lang, country=country)
 
     if args.command == 'salaries' and args.offer is not None:
         if args.as_csv or args.as_md:
@@ -1529,7 +1540,7 @@ async def _run_subcommand(
         try:
             parse_offer(args.offer, country)
         except ValueError as error:
-            print_error(console, tr_cli(lang), str(error))
+            print_error(console, tr_cli(lang), error)
             return 2
 
     if args.command == 'salaries' and args.profession is None:
@@ -1639,7 +1650,7 @@ async def _run_subcommand(
         from careerflow_cli.related import fetch_related
 
         related = await fetch_related(client, canonical, country)
-        url = f'{client.base_url}/professions/{profession_slug(canonical)}'
+        url = site_url(client.base_url, f'/professions/{profession_slug(canonical)}', country)
         if args.as_json:
             print(json.dumps({'country': country.upper(), 'profession': canonical, 'url': url, 'market': history, 'salary': salary, 'juniors': j_row, 'related': related}, ensure_ascii=False, indent=2))
             return 0
@@ -1847,9 +1858,12 @@ async def _run_subcommand(
                 'dedupe': bool(getattr(args, 'dedupe', False)),
                 'limit': args.limit,
             }
+            replaced = args.name.strip() in load_searches()
             saved = save_search(args.name, spec)
+            if hint := city_hint(args.city, country, lang):
+                Console(stderr=True).print(Text(hint, style=AMBER))
             console.print(
-                f"[bold #16A34A]{cli['search_saved']}[/] [bold #FAFAFA]{args.name}[/] · "
+                f"[bold #16A34A]{cli['search_replaced' if replaced else 'search_saved']}[/] [bold #FAFAFA]{args.name}[/] · "
                 f'{_format_search_filters(saved, lang)}'
             )
             return 0
@@ -2156,7 +2170,8 @@ async def _run_subcommand(
                     order = order[: args.limit]
                     items = [merged_items[i] for i in order]
                     fits = [merged_fits[i] for i in order] if merged_fits is not None else None
-        save_last_vacancies(items)
+        if items:  # an empty answer leaves the last list, so `open 1` still opens what is on the screen
+            save_last_vacancies(items)
 
         def remember() -> None:
             """Called once the list has been shown or written: after a failure these postings are new again."""
@@ -2272,7 +2287,7 @@ async def _run_subcommand(
         if args.skills is not None:
             skills = [s.strip() for s in args.skills.replace(';', ',').split(',') if s.strip()]
             if not skills:
-                console.print('[bold #EF4444]Error:[/] Provide at least one skill, e.g. careerflow match "python, sql, docker"')
+                print_error(console, tr_cli(lang), tr_cli(lang)['match_need_skill'])
                 return 2
         else:
             skills = []
@@ -2281,7 +2296,7 @@ async def _run_subcommand(
             if not skills and not args.from_profile:
                 skills = list(cfg.skills)
             if not skills:
-                console.print('[bold #EF4444]Error:[/] No profile skills found. Pass skills explicitly or run `careerflow login`.')
+                print_error(console, tr_cli(lang), tr_cli(lang)['match_no_skills'])
                 return 2
         if args.save:
             cfg.skills = skills
@@ -2397,6 +2412,10 @@ def main(argv: list[str] | None = None, *, client: CareerFlowClient | None = Non
         return 1
 
 
+def _in_terminal() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -2408,6 +2427,9 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
     no_color = bool(args.no_color or os.environ.get('NO_COLOR'))
 
     if args.command is None:
+        if client is None and not _in_terminal():
+            print_error(Console(no_color=no_color), tr_cli(lang), tr_cli(lang)['no_terminal'])
+            return 2
         token = get_token(api_url) if client is None else None
         if no_color:
             os.environ['NO_COLOR'] = '1'

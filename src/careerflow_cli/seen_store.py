@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from careerflow_cli.config import config_path
+from careerflow_cli.errors import LocalError
 from careerflow_cli.storage import file_lock, read_json_dict, write_json
 
 DEFAULT_SEEN_BUCKET = 'default'
@@ -26,8 +27,8 @@ def normalize_bucket(bucket: str | None = None) -> str:
         return DEFAULT_SEEN_BUCKET
     clean = str(bucket).strip().lower()
     if not _BUCKET_RE.match(clean):
-        raise ValueError(
-            'Bucket name must start with a letter/digit and use only A-Z, 0-9, ".", "_", "-" (max 48 chars).'
+        raise LocalError(
+            'Bucket name must start with a letter/digit and use only A-Z, 0-9, ".", "_", "-" (max 48 chars).', 'err_bucket'
         )
     return clean
 

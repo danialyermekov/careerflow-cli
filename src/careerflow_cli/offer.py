@@ -11,11 +11,7 @@ FEW = 10
 def parse_offer(raw: str, country: str) -> tuple[int, str]:
     """The sum in the currency of the market; ValueError for what is not a sum."""
     currency = 'RUB' if country == 'ru' else 'KZT'
-    try:
-        amount = round(parse_min_salary(raw, default_country=country) / CURRENCY_TO_KZT[currency])
-    except ValueError as error:
-        raise ValueError(str(error).replace('--min-salary', '--offer')) from None
-    return amount, currency
+    return round(parse_min_salary(raw, default_country=country, option='--offer') / CURRENCY_TO_KZT[currency]), currency
 
 
 def compare_offer(amount: int, currency: str, pay: dict[str, Any] | None) -> dict[str, Any]:

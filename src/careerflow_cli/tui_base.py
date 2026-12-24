@@ -120,6 +120,7 @@ class TuiBase(App[tuple[str, str] | None]):
         self._applied_map_checked: bool = False
         self._available_update: str | None = None
         self._skip_update_check: bool = skip_update_check
+        self._width: int = 80
 
     def _base(self) -> Screen[Any]:
         return self.screen_stack[0]
@@ -143,9 +144,10 @@ class TuiBase(App[tuple[str, str] | None]):
         ui = tr_ui(self._lang)
         day = fmt_short_day(updated, self._lang)
         parts = [f'[bold #FAFAFA]{fmt_count(open_n)}[/] {ui["hud_open"]}']
-        if self.size.width >= 96:
+        # From 120 to 125 columns the whole tab names leave no room for the second number.
+        if 96 <= self._width < 120 or self._width >= 126:
             parts.append(f'[bold #FAFAFA]{fmt_count(jun_n)}[/] {ui["hud_junior"]}')
-        if day and (self.size.width >= 150 or 112 <= self.size.width < 120):
+        if day and (self._width >= 150 or 112 <= self._width < 120):
             parts.append(day)
         self._base().query_one('#hud-ticker', Static).update(' · '.join(parts))
 

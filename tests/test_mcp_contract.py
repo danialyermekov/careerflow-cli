@@ -829,6 +829,7 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'country': 'scalar',
         'level': 'scalar',
         'min_sample_per_currency': 'scalar',
+        'open_by_country': {'KZ': 'scalar'},
         'profession': 'scalar',
         'source': 'scalar',
         'top_cities_note': 'scalar',

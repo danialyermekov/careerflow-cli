@@ -3,6 +3,8 @@ import difflib
 import re
 from collections.abc import Sequence
 
+from careerflow_cli.errors import LocalError
+
 PROFESSIONS: tuple[str, ...] = (
     'Machine Learning Engineer',
     'Data Scientist',
@@ -177,14 +179,17 @@ ALIASES: dict[str, str] = {
 }
 
 
-class ProfessionNotFoundError(ValueError):
+class ProfessionNotFoundError(LocalError):
     """Raised when a user-supplied profession name does not match any known profession."""
 
     def __init__(self, query: str, suggestions: list[str]) -> None:
         self.query = query
         self.suggestions = suggestions
         hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ''
-        super().__init__(f"Unknown profession '{query}'.{hint} Run 'careerflow professions' to list them.")
+        super().__init__(
+            f"Unknown profession '{query}'.{hint} Run 'careerflow professions' to list them.",
+            'err_profession_close' if suggestions else 'err_profession', query=query, names=', '.join(suggestions),
+        )
 
 
 def profession_slug(name: str) -> str:
@@ -283,13 +288,26 @@ def format_professions(professions: str | Sequence[str] | None, lang: str = 'en'
 PLACE_VALUES: tuple[str, ...] = ('country', 'remote')
 
 
+_MARKET_NAMES = {
+    'kz': {'kz', 'kazakhstan', 'казахстан', 'қазақстан'},
+    'ru': {'ru', 'russia', 'россия', 'рф', 'ресей'},
+}
+
+
+def check_place_market(raw: str | None, country: str) -> None:
+    """`--place kz` means "in the country", so next to the Russian market it would show Russia under the name of Kazakhstan."""
+    named = next((code for code, names in _MARKET_NAMES.items() if str(raw or '').strip().lower() in names), None)
+    if named and named != country.lower():
+        raise LocalError(f"Place '{raw}' is in another market: use --country {named}.", 'err_place_market', raw=raw, country=named)
+
+
 def normalize_place(raw: str | None) -> str | None:
     """Accept country, local, kz, ru, remote (case-insensitive) and normalize to API values."""
     if raw is None or not raw.strip():
         return None
     key = raw.strip().lower()
-    if key in {'country', 'local', 'kz', 'kazakhstan', 'казахстан', 'қазақстан', 'ru', 'russia', 'россия', 'рф', 'ресей'}:
+    if key in {'country', 'local'} | _MARKET_NAMES['kz'] | _MARKET_NAMES['ru']:
         return 'country'
     if key in {'remote', 'удалённо', 'удаленно', 'қашықтан'}:
         return 'remote'
-    raise ValueError(f"Unknown place '{raw}'. Use: country (or kz/ru) | remote.")
+    raise LocalError(f"Unknown place '{raw}'. Use: country (or kz/ru) | remote.", 'err_place', raw=raw)

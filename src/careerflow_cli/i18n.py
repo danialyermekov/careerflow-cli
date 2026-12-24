@@ -223,6 +223,31 @@ TEXT: dict[str, dict[str, object]] = {
             'vac_table_title': 'Open vacancies ({total} total)',
             'vac_none': 'No vacancies match: {filters}.',
             'vac_none_city': 'Did you mean {cities}?',
+            'err_profession': 'Unknown profession: {query}. The list: careerflow professions',
+            'err_profession_close': 'Unknown profession: {query}. Did you mean {names}? The whole list: careerflow professions',
+            'err_place': 'Unknown place: {raw}. Use country (or kz, ru) or remote.',
+            'err_eligibility': 'Access "{raw}" does not fit the market {market}. Use: {allowed}.',
+            'err_sum': 'Cannot read the sum in {option}: {raw}. Examples: 500k, 200k₽, 180k руб, $3k, 3000usd, 2500eur.',
+            'err_sum_zero': 'The sum in {option} must be above zero: {raw}.',
+            'err_since': 'Cannot read the period in --since: {raw}. Examples: 24h, 3d, 7d, 2w.',
+            'err_since_long': 'The period in --since is too long: {raw}. The longest is {days}d.',
+            'err_format': 'The format is not clear from the name {name}. Use the extension .csv, .json, .jsonl or .md, or add --csv, --json or --md.',
+            'err_search_name': 'The name of a search starts with a letter or a digit and holds only letters, digits, spaces, ".", "_" and "-" (80 characters at most).',
+            'err_bucket': 'The name of a list starts with a letter or a digit and holds only A-Z, 0-9, ".", "_" and "-" (48 characters at most).',
+            'err_report_markets': 'Two markets are compared by one profession at most.',
+            'err_too_many': 'Too many vacancies at once: {count} at most.',
+            'err_skills_have': 'You already have all of these skills: {skills}.',
+            'err_cities_count': 'Name from 2 to 6 different cities, e.g. careerflow compare-cities almaty astana',
+            'city_other_market': '{city} belongs to another market: add --country {country}.',
+            'cities_sample': 'Formats, salaries and skills: from the {count} newest vacancies of a city, where it has more.',
+            'no_terminal': 'The dashboard needs a terminal. Commands work without one: careerflow --help',
+            'err_response': 'Unexpected answer from {url} ({path}). The server may be restarting: try again in a minute.',
+            'err_place_market': 'The place {raw} is another market: use --country {country}.',
+            'learn_title': 'Practice in the browser on CareerFlow',
+            'show_title': 'Vacancy {index} of {total}',
+            'match_need_skill': 'Name at least one skill, e.g. careerflow match "python, sql, docker"',
+            'match_no_skills': 'No skills found in the profile. Name them in the command or sign in: careerflow login',
+            'search_replaced': 'Replaced search',
             'city_unknown': 'No city "{city}" in the list of known ones.',
             'vac_none_plain': 'No open vacancies right now.',
             'market_title': 'IT job market {where}',
@@ -864,6 +889,31 @@ TEXT: dict[str, dict[str, object]] = {
             'vac_table_title': 'Открытые вакансии (всего {total})',
             'vac_none': 'По фильтрам ничего нет: {filters}.',
             'vac_none_city': 'Возможно, вы имели в виду {cities}?',
+            'err_profession': 'Нет такой профессии: {query}. Список: careerflow professions',
+            'err_profession_close': 'Нет такой профессии: {query}. Возможно, {names}? Весь список: careerflow professions',
+            'err_place': 'Непонятное место: {raw}. Подойдёт country (или kz, ru) либо remote.',
+            'err_eligibility': 'Доступ «{raw}» не подходит рынку {market}. Можно: {allowed}.',
+            'err_sum': 'Не разобрать сумму в {option}: {raw}. Примеры: 500k, 200k₽, 180k руб, $3k, 3000usd, 2500eur.',
+            'err_sum_zero': 'Сумма в {option} должна быть больше нуля: {raw}.',
+            'err_since': 'Не разобрать срок в --since: {raw}. Примеры: 24h, 3d, 7d, 2w.',
+            'err_since_long': 'Слишком большой срок в --since: {raw}. Самое большее {days}d.',
+            'err_format': 'По имени {name} не понять формат. Подойдёт расширение .csv, .json, .jsonl или .md либо флаг --csv, --json, --md.',
+            'err_search_name': 'Название поиска начинается с буквы или цифры, в нём только буквы, цифры, пробелы, «.», «_» и «-», не длиннее 80 знаков.',
+            'err_bucket': 'Название списка начинается с буквы или цифры, в нём только A-Z, 0-9, «.», «_» и «-», не длиннее 48 знаков.',
+            'err_report_markets': 'Два рынка можно сравнить не больше чем по одной профессии.',
+            'err_too_many': 'Слишком много вакансий за раз: не больше {count}.',
+            'err_skills_have': 'Все эти навыки уже есть: {skills}.',
+            'err_cities_count': 'Назови от 2 до 6 разных городов, например: careerflow compare-cities almaty astana',
+            'city_other_market': '{city}: это другой рынок, добавь --country {country}.',
+            'cities_sample': 'Форматы, зарплаты и навыки: по {count} самым новым вакансиям города, если их больше.',
+            'no_terminal': 'Панели нужен терминал. Команды работают и без него: careerflow --help',
+            'err_response': 'Непонятный ответ от {url} ({path}). Возможно, сервер перезапускается: попробуй через минуту.',
+            'err_place_market': 'Место {raw} это другой рынок: добавь --country {country}.',
+            'learn_title': 'Практика в браузере на CareerFlow',
+            'show_title': 'Вакансия {index} из {total}',
+            'match_need_skill': 'Назови хотя бы один навык, например: careerflow match "python, sql, docker"',
+            'match_no_skills': 'В профиле нет навыков. Укажи их в команде или войди: careerflow login',
+            'search_replaced': 'Поиск заменён',
             'city_unknown': 'Города «{city}» нет в списке известных.',
             'vac_none_plain': 'Открытых вакансий сейчас нет.',
             'market_title': 'Рынок IT {where}',
@@ -1505,6 +1555,31 @@ TEXT: dict[str, dict[str, object]] = {
             'vac_table_title': 'Ашық бос орындар (барлығы {total})',
             'vac_none': 'Сүзгілер бойынша ештеңе жоқ: {filters}.',
             'vac_none_city': 'Мүмкін, {cities} болар?',
+            'err_profession': 'Мұндай мамандық жоқ: {query}. Тізім: careerflow professions',
+            'err_profession_close': 'Мұндай мамандық жоқ: {query}. Мүмкін, {names}? Толық тізім: careerflow professions',
+            'err_place': 'Белгісіз орын: {raw}. country (немесе kz, ru) не remote жарайды.',
+            'err_eligibility': '«{raw}» қолжетімділігі {market} нарығына сәйкес келмейді. Болады: {allowed}.',
+            'err_sum': '{option} ішіндегі сома түсініксіз: {raw}. Мысалы: 500k, 200k₽, 180k руб, $3k, 3000usd, 2500eur.',
+            'err_sum_zero': '{option} ішіндегі сома нөлден үлкен болуы керек: {raw}.',
+            'err_since': '--since мерзімі түсініксіз: {raw}. Мысалы: 24h, 3d, 7d, 2w.',
+            'err_since_long': '--since мерзімі тым ұзақ: {raw}. Ең көбі {days}d.',
+            'err_format': '{name} атауынан пішім түсініксіз. .csv, .json, .jsonl не .md кеңейтімін қолдан немесе --csv, --json, --md қос.',
+            'err_search_name': 'Іздеу атауы әріптен не саннан басталады, ішінде тек әріп, сан, бос орын, «.», «_» және «-», 80 таңбадан аспайды.',
+            'err_bucket': 'Тізім атауы әріптен не саннан басталады, ішінде тек A-Z, 0-9, «.», «_» және «-», 48 таңбадан аспайды.',
+            'err_report_markets': 'Екі нарықты ең көбі бір мамандық бойынша салыстыруға болады.',
+            'err_too_many': 'Бір уақытта тым көп вакансия: ең көбі {count}.',
+            'err_skills_have': 'Бұл дағдылардың бәрі бар: {skills}.',
+            'err_cities_count': '2-ден 6-ға дейін әртүрлі қала ата, мысалы: careerflow compare-cities almaty astana',
+            'city_other_market': '{city}: бұл басқа нарық, --country {country} қос.',
+            'cities_sample': 'Форматтар, жалақы мен дағдылар: қаланың ең жаңа {count} вакансиясы бойынша, егер одан көп болса.',
+            'no_terminal': 'Панельге терминал керек. Командалар онсыз да жұмыс істейді: careerflow --help',
+            'err_response': '{url} ({path}) түсініксіз жауап берді. Сервер қайта іске қосылып жатқан болуы мүмкін: бір минуттан кейін көр.',
+            'err_place_market': '{raw} орны басқа нарық: --country {country} қос.',
+            'learn_title': 'CareerFlow браузеріндегі практика',
+            'show_title': 'Вакансия {index} / {total}',
+            'match_need_skill': 'Кемінде бір дағды ата, мысалы: careerflow match "python, sql, docker"',
+            'match_no_skills': 'Профильде дағды жоқ. Командада ата немесе кір: careerflow login',
+            'search_replaced': 'Іздеу ауыстырылды',
             'city_unknown': '«{city}» қаласы белгілі қалалар тізімінде жоқ.',
             'vac_none_plain': 'Қазір ашық бос орын жоқ.',
             'market_title': '{where} IT нарығы',
@@ -2048,6 +2123,24 @@ def country_in_label(country: str | None, lang: str = 'en') -> str:
 
 def country_in_short(country: str | None, lang: str = 'en') -> str:
     return _country_entry(country, lang)['in_short']
+
+
+def city_hint(raw: str | None, country: str, lang: str = 'en') -> str:
+    """Why a city found nothing: it is misspelt or it is in the other market. Empty for a known city of this market."""
+    from careerflow_cli.api import city_country, city_label, normalize_city, similar_cities
+
+    if not raw or not raw.strip():
+        return ''
+    cli = tr_cli(lang)
+    slug = normalize_city(raw) or raw
+    market = city_country(slug)
+    if market is None:
+        close = similar_cities(raw)
+        hint = cli['city_unknown'].format(city=raw.strip())
+        return f"{hint} {cli['vac_none_city'].format(cities=', '.join(city_label(name, lang) for name in close))}" if close else hint
+    if market.lower() == country.lower():
+        return ''
+    return cli['city_other_market'].format(city=city_label(slug, lang), country=market.lower())
 
 
 def country_market_label(country: str | None, lang: str = 'en') -> str:

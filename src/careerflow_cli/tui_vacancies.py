@@ -494,11 +494,11 @@ class VacanciesTab(TuiBase):
 
         skills = item.get('skills') or []
         if skills:
-            user_set = {normalize_skill(s) for s in self._saved_skills}
-            if user_set:
+            if self._saved_skills:
                 fit = self._vacancy_fit(item)
-                have = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) in user_set]
-                missing = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) not in user_set]
+                lacking = {normalize_skill(name) for name in fit.missing}
+                have = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) not in lacking]
+                missing = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) in lacking]
                 out.append('\n' + ui['skills_have'].format(matched=fit.matched, total=fit.total) + '\n', style=f'bold {TEXT}')
                 if have:
                     out.append(f"{ui['have']}: ", style=TEXT_MUTED)

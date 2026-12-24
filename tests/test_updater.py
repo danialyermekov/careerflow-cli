@@ -311,6 +311,7 @@ def test_main_startup_prompt_triggers_upgrade_and_relaunch(monkeypatch: pytest.M
     method = InstallMethod('uv', ('uv', 'tool', 'upgrade', 'careerflow-cli'), 'uv tool upgrade careerflow-cli')
     monkeypatch.setattr('careerflow_cli.main.detect_install_method', lambda: method)
     monkeypatch.setattr('careerflow_cli.main.prompt_startup_update', lambda *_a, **_kw: 'update')
+    monkeypatch.setattr('careerflow_cli.main._in_terminal', lambda: True)
 
     events: list[str] = []
     monkeypatch.setattr('careerflow_cli.main.run_upgrade', lambda *_a, **_kw: (events.append('upgrade'), 0)[1])

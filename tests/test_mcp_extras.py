@@ -35,7 +35,7 @@ async def test_tool_role_brief_aggregates_all_sections_and_omits_juniors_when_fi
                 json={
                     'updated': '2026-12-19',
                     'snapshot': {'open': 85, 'country': 45, 'remote': 40, 'sources': {'hh': 35, 'freehire': 50}},
-                    'series': [{'day': '2026-12-18', 'open': 85, 'new': 11, 'reconstructed': False}],
+                    'series': [{'day': f'2026-12-{day}', 'open': 85, 'new': 11 if day == 18 else 0} for day in range(12, 19)],
                     'skills': [{'skill': 'python', 'share': 0.8, 'open': 68}],
                 },
             )

@@ -19,6 +19,7 @@ from rich.text import Text
 from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
+    city_country,
     city_label,
     normalize_city,
     source_name,
@@ -32,6 +33,7 @@ from careerflow_cli.charts import (
     comparable_since,
     fmt_count,
     fmt_money,
+    new_in_week,
     pixel_bars,
     salary_line,
     skill_label,
@@ -44,6 +46,7 @@ from careerflow_cli.export import (
 )
 from careerflow_cli.fit import normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import (
+    city_hint,
     country_market_label,
     country_short,
     fmt_short_day,
@@ -98,14 +101,6 @@ def format_sources_breakdown(sources: dict[str, Any] | None, *, country: str | N
         key=lambda kv: (-kv[1], kv[0]),
     )
     return ' · '.join(f'{source_name(k, country=country)} {fmt_count(v)}' for k, v in ranked)
-
-
-def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int | None:
-    """Sum genuinely new vacancies over up to `days` non-reconstructed days."""
-    real_days = [pt for pt in series[-days:] if not pt.get('reconstructed')]
-    if not real_days:
-        return None
-    return sum(int(pt.get('new') or 0) for pt in real_days)
 
 
 def _format_salary_summary(groups: list[dict[str, Any]], *, with_salary: int, lang: str) -> str:
@@ -164,7 +159,7 @@ async def run_compare(
     for prof, hist, sal in zip(resolved, histories, salaries, strict=True):
         snap = hist.get('snapshot') or {}
         j_row = juniors_by_prof.get(prof)
-        new_7d = _sum_new_recent(hist.get('series') or [], days=7)
+        new_7d = new_in_week(hist.get('series'))
         top_skills = [skill_label(str(s['skill'])) for s in (hist.get('skills') or [])[:5] if s.get('skill')]
         groups = list(sal.get('groups') or [])
         local_cnt = int(snap.get('country', 0))
@@ -586,7 +581,7 @@ async def run_skill(
     return 0
 
 
-async def run_city(args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str) -> int:
+async def run_city(args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str) -> int:
     cli = tr_cli(lang)
     asked = ' '.join(args.name).strip()
     try:
@@ -596,7 +591,8 @@ async def run_city(args: argparse.Namespace, console: Console, client: CareerFlo
     except ApiError as error:
         if error.status_code != 404 or error.kind == 'not_offered':
             raise
-        print_error(console, cli, cli['city_page_unknown'].format(city=asked))
+        hint = city_hint(asked, city_country(asked) or country, lang)  # misspelt? a city of either market has its page here
+        print_error(console, cli, ' '.join(filter(None, (hint, cli['city_page_unknown'].format(city=asked)))))
         return 2
     if args.as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))

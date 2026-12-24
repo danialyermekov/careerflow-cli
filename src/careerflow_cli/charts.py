@@ -6,6 +6,7 @@ monochrome zinc palette + green (#16A34A) and amber (#D97706) data accents.
 import math
 from collections.abc import Collection, Sequence
 from itertools import pairwise
+from typing import Any
 
 from rich.text import Text
 
@@ -45,6 +46,12 @@ def comparable_since(days: Sequence[str], compared_from: str | None) -> int | No
     rules, so a change across it is no growth. None when only the last day is left; 0 for a server that does not say."""
     start = next((index for index, day in enumerate(days) if day >= compared_from), len(days)) if compared_from else 0
     return start if len(days) - start >= 2 else None
+
+
+def new_in_week(series: Sequence[dict[str, Any]] | None) -> int | None:
+    """Vacancies first seen in the last seven days; None until all seven were really counted (as on careerflow.live)."""
+    week = [day for day in series or [] if isinstance(day, dict)][-7:]
+    return sum(int(day.get('new') or 0) for day in week) if len(week) == 7 and not any(day.get('reconstructed') for day in week) else None
 
 
 def fmt_signed(value: int) -> tuple[str, str]:

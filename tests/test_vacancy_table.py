@@ -75,7 +75,9 @@ def test_nothing_found_names_the_filters_and_a_similar_city(capsys, monkeypatch)
     monkeypatch.setenv('COLUMNS', '200')
     assert main(['vacancies', '--city', 'almty', '--level', 'junior', '--salary-only'], client=client([])) == 0
     out = capsys.readouterr().out
-    assert 'city=almty' in out and 'level=junior' in out and 'salary-only' in out and 'Did you mean almaty?' in out
+    assert 'city=almty' in out and 'level=junior' in out and 'salary-only' in out and 'Did you mean Almaty?' in out
+    assert main(['vacancies', '--city', 'moscow'], client=client([])) == 0
+    assert 'add --country ru' in capsys.readouterr().out  # a city of the other market is not misspelt
     assert main(['vacancies', '--city', 'almaty'], client=client([])) == 0
     assert 'Did you mean' not in capsys.readouterr().out
     assert main(['vacancies'], client=client([])) == 0

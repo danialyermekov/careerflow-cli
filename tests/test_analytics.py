@@ -15,7 +15,8 @@ HIST_BY_PROF = {
         'updated': '2026-12-18',
         'snapshot': {'open': 86, 'country': 37, 'remote': 49, 'sources': {'hh': 28, 'freehire': 50}},
         'series': [
-            {'day': '2026-12-15', 'open': 84, 'new': 84, 'reconstructed': True},
+            {'day': '2026-12-11', 'open': 84, 'new': 84, 'reconstructed': True},
+            *({'day': f'2026-12-{day}', 'open': 80, 'new': 0} for day in range(12, 16)),
             {'day': '2026-12-16', 'open': 82, 'new': 2, 'reconstructed': False},
             {'day': '2026-12-17', 'open': 97, 'new': 30, 'reconstructed': False},
             {'day': '2026-12-18', 'open': 86, 'new': 1, 'reconstructed': False},
@@ -139,7 +140,7 @@ def test_compare_table_json_csv_and_validation(
     payload = json.loads(capsys.readouterr().out)
     assert [p['profession'] for p in payload['professions']] == ['Data Analyst', 'Data Scientist']
     assert payload['professions'][0]['new_7d'] == 33
-    assert payload['professions'][1]['new_7d'] == 5
+    assert payload['professions'][1]['new_7d'] is None  # one counted day is not a week
 
     # --csv
     assert main(['compare', 'da', 'de', '--csv'], client=_analytics_client()) == 0

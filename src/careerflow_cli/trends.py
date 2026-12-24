@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import VACANCY_LEVELS, CareerFlowClient
-from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, pixel_line_chart, skill_label
+from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, new_in_week, pixel_line_chart, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.fit import canonicalize_skill, normalize_skill
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
@@ -147,8 +147,7 @@ async def tool_profession_trend(
         compared_from = str(hist.get('compared_from') or '') or None
 
     days_counted, comparable_days = _count_comparable_days(dates, reconstructed, compared_from)
-    recent_real = [pt for pt in hist_series[-7:] if isinstance(pt, dict) and not pt.get('reconstructed')]
-    new_7d: int | None = sum(int(pt.get('new') or 0) for pt in recent_real) if recent_real else None
+    new_7d = new_in_week(hist_series)
 
     snap_open = int((hist.get('snapshot') or {}).get('open') or 0)
     open_now = totals[-1] if totals else snap_open

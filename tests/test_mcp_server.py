@@ -22,6 +22,7 @@ MARKET_HISTORY_ALL = {
     'updated': '2026-12-18',
     'snapshot': {'open': 300, 'country': 120, 'remote': 180, 'sources': {'hh': 110, 'freehire': 140, 'himalayas': 50}},
     'series': [
+        *({'day': f'2026-12-{day}', 'open': 280, 'new': 0} for day in range(12, 16)),
         {'day': '2026-12-16', 'open': 285, 'new': 12, 'reconstructed': False},
         {'day': '2026-12-17', 'open': 295, 'new': 15, 'reconstructed': False},
         {'day': '2026-12-18', 'open': 300, 'new': 10, 'reconstructed': False},

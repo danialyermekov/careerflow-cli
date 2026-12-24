@@ -352,7 +352,7 @@ def test_cli_cross_country_eligibility_rejected_and_export_uses_hh_ru(
     # Cross-country eligibility fails cleanly with exit code 2
     assert main_mod.main(['vacancies', '--country', 'ru', '--eligibility', 'kz']) == 2
     captured = capsys.readouterr()
-    assert 'not valid for market RU' in (captured.out + captured.err)
+    assert 'does not fit the market RU' in (captured.out + captured.err)
 
     # Export CSV & Markdown derive hh.ru from URL and render Russia without city
     csv_out = tmp_path / 'ru.csv'

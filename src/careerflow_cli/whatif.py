@@ -25,6 +25,7 @@ from careerflow_cli.api import (
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, skill_label
 from careerflow_cli.config import UserConfig, load_config, normalize_country
 from careerflow_cli.console import print_error
+from careerflow_cli.errors import LocalError
 from careerflow_cli.export import (
     format_vacancy_place,
 )
@@ -138,7 +139,10 @@ async def tool_what_if_skills(
         else:
             added_skills.append(sk)
     if not added_skills:
-        raise ValueError(f'All requested add_skills are already in the baseline stack ({", ".join(already_have)}).')
+        raise LocalError(
+            f'All requested add_skills are already in the baseline stack ({", ".join(already_have)}).',
+            'err_skills_have', skills=', '.join(already_have),
+        )
 
     clamped_missing = max(0, min(3, int(missing_max)))
     clamped_limit = max(1, min(25, int(limit)))

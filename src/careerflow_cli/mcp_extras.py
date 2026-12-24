@@ -15,7 +15,7 @@ from careerflow_cli.api import (
     city_label,
     source_name,
 )
-from careerflow_cli.charts import skill_label
+from careerflow_cli.charts import new_in_week, skill_label
 from careerflow_cli.config import load_config, normalize_country
 from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
@@ -23,11 +23,6 @@ from careerflow_cli.related import fetch_related
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
 TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that accept this country.'
-
-
-def _sum_new_7d(series: list[dict[str, Any]]) -> int:
-    real = [pt for pt in series if not pt.get('reconstructed')]
-    return sum(int(pt.get('new') or 0) for pt in real[-7:])
 
 
 def _normalize_choice(value: str | None, allowed: tuple[str, ...], label: str) -> str | None:
@@ -110,7 +105,7 @@ async def tool_role_brief(
         'open': int(snap.get('open') or 0),
         'in_country': in_country,
         'remote': int(snap.get('remote') or 0),
-        'new_7d': _sum_new_7d(list(hist.get('series') or [])),
+        'new_7d': new_in_week(hist.get('series')),
         'with_salary': int(sal.get('with_salary') or 0),
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'salaries': [
