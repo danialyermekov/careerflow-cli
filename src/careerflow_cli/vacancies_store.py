@@ -13,7 +13,7 @@ def last_vacancies_path() -> Path:
 
 
 DISPLAY_FIELDS = (
-    'profession', 'seniority', 'location_country', 'location_city', 'work_format', 'is_remote', 'worldwide',
+    'profession', 'seniority', 'location_country', 'location_city', 'other_cities', 'work_format', 'is_remote', 'worldwide',
     'eligibility', 'salary_min', 'salary_max', 'salary_currency', 'salary_period', 'matched_skills', 'missing_skills',
 )
 

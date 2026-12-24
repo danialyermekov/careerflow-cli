@@ -79,6 +79,8 @@ def test_formatters_place_salary_age_and_since() -> None:
     now = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
     assert format_vacancy_place({'is_remote': False, 'worldwide': False, 'location_country': 'KZ'}) == 'KZ'
     assert format_vacancy_place({'is_remote': True, 'worldwide': False, 'location_country': 'KZ'}) == 'Remote'
+    two = {'location_country': 'KZ', 'location_city': 'almaty', 'other_cities': ['astana'], 'work_format': 'office'}
+    assert format_vacancy_place(two) == 'Almaty +1 · Office' and format_vacancy_place({**two, 'location_city': None}) == 'Astana · Office'
     assert format_vacancy_place({'is_remote': True, 'worldwide': True, 'location_country': None}) == 'Worldwide'
 
     assert format_vacancy_salary({'salary_min': 350000, 'salary_max': 500000, 'salary_currency': 'KZT'}) == '350–500k KZT'

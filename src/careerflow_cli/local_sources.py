@@ -119,10 +119,9 @@ def filter_local_vacancies(
         if place == 'remote' and not is_remote:
             continue
 
-        if target_city:
-            item_city = normalize_city(str(item.get('location_city') or ''))
-            if item_city != target_city:
-                continue
+        cities = {normalize_city(str(slug or '')) for slug in (item.get('location_city'), *(item.get('other_cities') or ()))}
+        if target_city and target_city not in cities:
+            continue
 
         if target_fmt:
             item_fmt = str(item.get('work_format') or ('remote' if is_remote else '')).strip().lower()

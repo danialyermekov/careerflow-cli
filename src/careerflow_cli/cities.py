@@ -128,7 +128,8 @@ def compute_city_breakdown(
 
     buckets: dict[str, list[dict[str, Any]]] = {}
     for item in items:
-        buckets.setdefault(_bucket_key(item), []).append(item)
+        for key in dict.fromkeys((_bucket_key(item), *(str(slug) for slug in item.get('other_cities') or ()))):
+            buckets.setdefault(key, []).append(item)
     if counts is not None:
         buckets = {key: buckets.get(key, []) for key in counts}
 
