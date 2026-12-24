@@ -1,11 +1,11 @@
 {
-    "version": "0.5.3",
+    "version": "0.5.4",
     "description": "MCP server, Agent Skill and CLI for IT vacancies, salaries and skills in Kazakhstan and Russia (hh.kz, hh.ru and more)",
     "homepage": "https://careerflow.live",
     "license": "MIT",
     "depends": "uv",
-    "url": "https://github.com/danialyermekov/careerflow-cli/releases/download/v0.5.3/careerflow_cli-0.5.3-py3-none-any.whl",
-    "hash": "31af5fb77cb577abffe2bde34dfcd1a696fe1de9c54597e9135fd8a9e4aa178c",
+    "url": "https://github.com/danialyermekov/careerflow-cli/releases/download/v0.5.4/careerflow_cli-0.5.4-py3-none-any.whl",
+    "hash": "658778b90841f86426863907f14add13569947bca9be980b3a830fd0462d3e1d",
     "installer": {
         "script": [
             "uv venv \"$dir\\venv\" --python \">=3.11\" --quiet",
