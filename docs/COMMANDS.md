@@ -522,8 +522,10 @@ careerflow juniors --json
 
 ```bash
 careerflow professions [--json]         # list the 20 tracked professions with open counts, delta, and aliases, and the languages
-careerflow profession da [--json]       # detailed single-profession report with sources breakdown and web link
+careerflow profession da [--json]       # detailed single-profession report with sources breakdown, close professions and web link
 ```
+
+`profession` also names up to three professions whose vacancies ask for the same skills: what is in common and what is left to learn (`related` in `--json`).
 
 ---
 

@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from rich.console import Console
 from rich.markup import escape as markup_escape
+from rich.padding import Padding
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -1623,9 +1624,12 @@ async def _run_subcommand(
         salary = await client.market_salaries(canonical, country=country)
         juniors = await client.market_juniors(country=country)
         j_row = next((p for p in (juniors.get('professions') or []) if p.get('profession') == canonical), None)
+        from careerflow_cli.related import fetch_related
+
+        related = await fetch_related(client, canonical, country)
         url = f'{client.base_url}/professions/{profession_slug(canonical)}'
         if args.as_json:
-            print(json.dumps({'country': country.upper(), 'profession': canonical, 'url': url, 'market': history, 'salary': salary, 'juniors': j_row}, ensure_ascii=False, indent=2))
+            print(json.dumps({'country': country.upper(), 'profession': canonical, 'url': url, 'market': history, 'salary': salary, 'juniors': j_row, 'related': related}, ensure_ascii=False, indent=2))
             return 0
         snap = history.get('snapshot') or {}
         upd = fmt_short_day(history.get('updated'), lang)
@@ -1659,6 +1663,14 @@ async def _run_subcommand(
         if skills:
             bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
             console.print(Panel(pixel_bars(bars, max_value=(limit := share_limit([i[1] for i in bars]))), title=f"{cli['skills_panel']} · {scale_label(limit)}", border_style='#27272A'))
+        if related:
+            console.print(f"[bold #FAFAFA]{cli['related_title']}[/]")
+            for row in related:
+                console.print(f"  {local_profession(row['profession'], lang)} · {fmt_count(row['open'])}")
+                for key in ('shared', 'to_learn'):
+                    if row[key]:
+                        names = ', '.join(skill_label(skill) for skill in row[key])
+                        console.print(Padding(f"[{TEXT_MUTED}]{cli[f'related_{key}']}:[/] {names}", (0, 0, 0, 4), expand=False))
         console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
         return 0
 

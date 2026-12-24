@@ -289,7 +289,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='role_brief',
-        description='Single-turn role dossier: open, 7d new, salaries (with n), top 10 skills, sources, top cities.',
+        description='Single-turn role dossier: open, 7d new, salaries (with n), top 10 skills, sources, top cities, professions close by skills.',
         **tool_opts,
     )
     async def role_brief(
