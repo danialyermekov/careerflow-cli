@@ -129,6 +129,7 @@ careerflow compare-cities almaty astana moscow --profession ds   # cross-country
 careerflow whatif airflow docker --profession de                 # simulate adding skills to your stack
 careerflow trend ml --days 30           # daily demand trend (also: rising, salary-trend, velocity)
 careerflow report ds ml -o report.html --open                    # shareable HTML / Markdown market report
+careerflow skill kubernetes             # who asks for a skill, with what, and for what pay
 careerflow salaries ml --country ru     # p25, median, p75 with sample size
 careerflow match "python, sql, excel"   # which professions fit you
 careerflow roadmap                      # what to learn next, with free courses (after careerflow login)

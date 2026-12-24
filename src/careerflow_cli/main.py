@@ -54,10 +54,10 @@ from careerflow_cli.charts import (
     GREEN,
     TEXT_MUTED,
     fmt_count,
-    fmt_money,
     fmt_signed,
     pixel_bars,
     pixel_line_chart,
+    salary_line,
     scale_label,
     share_limit,
     skill_label,
@@ -382,6 +382,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_rising.add_argument('--limit', type=_within(1, 15), default=5, help='max rising/falling skills each (1-15, default 5)')
     p_rising.add_argument('--md', action='store_true', dest='as_md', help='output Markdown summary to stdout')
     p_rising.add_argument('--json', action='store_true', dest='as_json')
+
+    p_skill = sub.add_parser('skill', help='one skill on the market: which professions ask for it, with what, and for what pay')
+    p_skill.add_argument('name', nargs='+', help='skill name or synonym, e.g. python, "power bi", k8s')
+    _add_country_arg(p_skill)
+    p_skill.add_argument('--json', action='store_true', dest='as_json')
 
     p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
     p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
@@ -1085,15 +1090,6 @@ def _market_counts(snapshot: dict[str, Any], country: str, cli: dict[str, str]) 
     )
 
 
-def _salary_line(group: dict[str, Any], cli: dict[str, str]) -> str:
-    return cli['salary_line'].format(
-        median=_strong(fmt_money(group['median'], group['currency'])),
-        low=fmt_count(group['p25']),
-        high=fmt_count(group['p75']),
-        count=group['count'],
-    )
-
-
 def _nothing_found(args: argparse.Namespace, professions: list[str], country: str, lang: str) -> str:
     """Name the filters that left nothing, and the closest city if the one asked for is not known."""
     cli = tr_cli(lang)
@@ -1487,6 +1483,11 @@ async def _run_subcommand(
 
         return await run_rising(args, console, client, cfg, lang, country=country)
 
+    if args.command == 'skill':
+        from careerflow_cli.analytics import run_skill
+
+        return await run_skill(args, console, client, lang, country=country)
+
     if args.command == 'salaries':
         return await run_salaries(args, console, client, lang, cfg=cfg, country=country)
 
@@ -1608,9 +1609,14 @@ async def _run_subcommand(
         groups = salary.get('groups') or []
         if groups:
             for g in groups:
-                console.print(_salary_line(g, cli))
+                console.print(salary_line(g, cli))
         else:
             console.print(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=salary.get('with_salary', 0))}[/]")
+        from careerflow_cli.analytics import levels_table
+
+        by_level = levels_table(salary.get('levels'), country, lang)
+        if by_level is not None:
+            console.print(by_level)
         skills = (history.get('skills') or [])[:10]
         if skills:
             bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
@@ -1645,7 +1651,7 @@ async def _run_subcommand(
             return 0
         console.print(Panel(pixel_line_chart(data.get('series') or [], width=56, height=7, lang=lang), title=header, border_style='#3F3F46'))
         if salary and salary.get('groups'):
-            console.print(_salary_line(salary['groups'][0], cli))
+            console.print(salary_line(salary['groups'][0], cli))
         skills = (data.get('skills') or [])[:8]
         if skills:
             bars = [(skill_label(s['skill']), float(s['share']), f"{round(float(s['share']) * 100)}%") for s in skills]
@@ -1701,7 +1707,7 @@ async def _run_subcommand(
             console.print(Panel(pixel_bars(bars, max_value=(limit := share_limit([i[1] for i in bars]))), title=f"{cli['juniors_skills_panel']} · {scale_label(limit)}", border_style='#27272A'))
         groups = (data.get('salary') or {}).get('groups') or []
         for g in groups:
-            console.print(_salary_line(g, cli))
+            console.print(salary_line(g, cli))
         companies = (data.get('companies') or [])[:6]
         if companies:
             comp_str = ', '.join(f"{c['company']} ({c['open']})" for c in companies)
@@ -2449,7 +2455,7 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
     cli = tr_cli(lang)
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare', 'compare-cities',
-        'skills', 'trend', 'rising', 'salaries', 'salary-trend', 'breakdown', 'velocity',
+        'skills', 'skill', 'trend', 'rising', 'salaries', 'salary-trend', 'breakdown', 'velocity',
         'companies', 'cities', 'courses', 'learn', 'open', 'report',
     })
     token = (

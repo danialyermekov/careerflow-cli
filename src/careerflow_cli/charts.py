@@ -98,6 +98,16 @@ def axis_ticks(low: float, high: float, count: int = 3) -> list[int]:
     return ticks
 
 
+def salary_line(group: dict, cli: dict[str, str]) -> str:
+    """A currency's median and middle half in one line of markup."""
+    return cli['salary_line'].format(
+        median=f"[bold #FAFAFA]{fmt_money(group['median'], group['currency'])}[/]",
+        low=fmt_count(group['p25']),
+        high=fmt_count(group['p75']),
+        count=group['count'],
+    )
+
+
 def share_limit(shares: Collection[float]) -> float:
     """The scale of a list of share bars: from zero to a round share just above the largest."""
     largest = max(shares, default=0.0)
