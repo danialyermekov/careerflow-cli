@@ -31,6 +31,7 @@ _COMMAND_GROUPS: dict[str, str] = {
     'compare-cities': 'analytics',
     'companies': 'analytics',
     'cities': 'analytics',
+    'city': 'analytics',
     'skills': 'analytics',
     'skill': 'analytics',
     'trend': 'analytics',

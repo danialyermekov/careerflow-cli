@@ -413,11 +413,29 @@ careerflow skill kubernetes --json
 | `--country kz\|ru` | Market: Kazakhstan (default) or Russia |
 | `--json` | Output structured JSON |
 
-### `careerflow salaries <profession>`
+### `careerflow city <name>`
+
+Show one city: open vacancies and their share of the country, work formats, the stated salary next to the median of the whole country, every level, the professions wanted there and the skills asked for. The name works in any language; the city itself says which market it is in. There are pages for 20 cities of Kazakhstan and 21 of Russia, `careerflow cities` lists every city with vacancies.
+
+```bash
+careerflow city almaty
+careerflow city нижний новгород
+careerflow city astana --json
+```
+
+| Flag | Description |
+|---|---|
+| `--json` | Output structured JSON |
+
+### `careerflow salaries [profession]`
+
+Without a profession: all professions and languages side by side in the market's own currency, the best paid first, each with at least five stated salaries. `--level` compares them at one level; `--place` needs a profession.
 
 Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optionally filtered by `--place` and `--level`, plus how many open postings state a salary. Without `--level` a second table shows every level from junior to lead: open postings and the median, where at least five state one. A posting for "junior/middle" is in both rows, one that names no level is in none.
 
 ```bash
+careerflow salaries                    # all professions side by side
+careerflow salaries --level senior --country ru
 careerflow salaries ml
 careerflow salaries da --place kz --level middle
 careerflow salaries da --json

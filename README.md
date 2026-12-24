@@ -130,6 +130,8 @@ careerflow whatif airflow docker --profession de                 # simulate addi
 careerflow trend ml --days 30           # daily demand trend (also: rising, salary-trend, velocity)
 careerflow report ds ml -o report.html --open                    # shareable HTML / Markdown market report
 careerflow skill kubernetes             # who asks for a skill, with what, and for what pay
+careerflow city astana                  # who is wanted in a city and what it pays next to the country
+careerflow salaries --level middle      # all professions side by side
 careerflow salaries ml --country ru     # p25, median, p75 with sample size
 careerflow match "python, sql, excel"   # which professions fit you
 careerflow roadmap                      # what to learn next, with free courses (after careerflow login)
