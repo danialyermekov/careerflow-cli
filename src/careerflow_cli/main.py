@@ -388,8 +388,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_country_arg(p_skill)
     p_skill.add_argument('--json', action='store_true', dest='as_json')
 
-    p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) by currency for a profession')
-    p_salaries.add_argument('profession', help='profession name, slug, or alias (e.g. da, ml, "Data Analyst")')
+    p_city = sub.add_parser('city', help='one city: who is wanted there, with which skills, and for what pay next to the whole country')
+    p_city.add_argument('name', nargs='+', help='city name in any language, e.g. almaty, Астана, "нижний новгород"')
+    p_city.add_argument('--json', action='store_true', dest='as_json')
+
+    p_salaries = sub.add_parser('salaries', help='salary spread (p25, median, p75) for a profession, or all professions side by side')
+    p_salaries.add_argument('profession', nargs='?', default=None, help='profession name, slug, or alias (e.g. da, ml, "Data Analyst"); all when omitted')
     _add_country_arg(p_salaries)
     p_salaries.add_argument('--place', default=None, help='filter by place: country | remote')
     p_salaries.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='filter by seniority level')
@@ -1488,6 +1492,16 @@ async def _run_subcommand(
 
         return await run_skill(args, console, client, lang, country=country)
 
+    if args.command == 'city':
+        from careerflow_cli.analytics import run_city
+
+        return await run_city(args, console, client, lang)
+
+    if args.command == 'salaries' and args.profession is None:
+        from careerflow_cli.analytics import run_salaries_overview
+
+        return await run_salaries_overview(args, console, client, lang, country=country)
+
     if args.command == 'salaries':
         return await run_salaries(args, console, client, lang, cfg=cfg, country=country)
 
@@ -2456,7 +2470,7 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
     _PUBLIC_ONLY_COMMANDS = frozenset({
         'market', 'juniors', 'professions', 'profession', 'compare', 'compare-cities',
         'skills', 'skill', 'trend', 'rising', 'salaries', 'salary-trend', 'breakdown', 'velocity',
-        'companies', 'cities', 'courses', 'learn', 'open', 'report',
+        'companies', 'cities', 'city', 'courses', 'learn', 'open', 'report',
     })
     token = (
         get_token(api_url)

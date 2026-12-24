@@ -250,3 +250,61 @@ def test_a_skill_shows_who_asks_for_it_and_names_an_unknown_one(
     assert '1 200' in out and '150 000 ₽' in out and 'https://careerflow.live/market?skill=powerbi&country=ru' in out
     assert main(['skill', 'zzz'], client=client) == 2
     assert 'Неизвестный навык: zzz' in capsys.readouterr().err
+
+
+def _market(monkeypatch: pytest.MonkeyPatch, answers: dict[str, dict]) -> tuple[CareerFlowClient, list[dict[str, str]]]:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '120')
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append({'path': request.url.path, **dict(request.url.params)})
+        if request.url.params.get('city') == 'atlantis':
+            return httpx.Response(404, json={'detail': 'Unknown city: atlantis'})
+        return httpx.Response(200, json=answers[request.url.path])
+
+    return CareerFlowClient('https://careerflow.live', retries=0, transport=httpx.MockTransport(handler)), seen
+
+
+def test_a_city_shows_who_is_wanted_and_its_pay_next_to_the_country(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client, seen = _market(monkeypatch, {'/market/city': {
+        'country': 'RU', 'city': 'kazan', 'open': 1200, 'share': .12, 'new_7d': 80, 'junior': 40, 'with_salary': 9, 'period': 'month',
+        'formats': [{'format': 'office', 'open': 700, 'share': .6}, {'format': 'remote', 'open': 0, 'share': 0}],
+        'groups': [{'currency': 'RUB', 'count': 9, 'p25': 100000, 'median': 150000, 'p75': 200000}], 'levels': [],
+        'country_salary': {'currency': 'RUB', 'count': 3000, 'p25': 1, 'median': 180000, 'p75': 2},
+        'professions': [{'profession': 'QA Engineer', 'slug': 'qa-engineer', 'open': 240, 'share': .2}],
+        'skills': [{'skill': 'sql', 'open': 600, 'share': .5}]}})
+    assert main(['city', 'Казань', '--lang', 'ru'], client=client) == 0
+    assert seen == [{'path': '/market/city', 'city': 'Казань'}]
+    out = capsys.readouterr().out
+    assert 'Казань' in out and '1 200 (12% по стране)' in out and 'Офис: 700' in out and 'Удалённо' not in out
+    assert 'Медиана по всей стране: 180 000 ₽ (n=3 000)' in out and '/cities/kazan' in out
+    rows = [[cell.strip() for cell in line.split('│')[1:-1]] for line in out.splitlines() if '│' in line]
+    assert ['QA-инженер', '240', '20%'] in rows and ['SQL', '600', '50%'] in rows
+    assert main(['city', 'atlantis'], client=client) == 2
+    assert 'atlantis' in capsys.readouterr().err
+
+
+def test_salaries_without_a_profession_compare_all_of_them(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def pay(median: int) -> dict[str, int]:
+        return {'count': 7, 'p25': median - 1000, 'median': median, 'p75': median + 1000}
+
+    client, seen = _market(monkeypatch, {'/market/salaries/overview': {
+        'country': 'RU', 'currency': 'RUB', 'open': 100, 'with_salary': 25, 'salary': pay(150000), 'levels': {'senior': pay(300000)},
+        'professions': [{'profession': 'Backend Developer', 'salary': pay(200000), 'levels': {'senior': pay(250000), 'lead': None}},
+                        {'profession': 'QA Engineer', 'salary': pay(150000), 'levels': {'senior': None, 'lead': None}},
+                        {'profession': 'Data Analyst', 'salary': pay(140000), 'levels': {'senior': pay(300000), 'lead': None}}]}})
+    assert main(['salaries', '--country', 'ru', '--csv'], client=client) == 0
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert rows[1] == ['Backend Developer', 'all', 'RUB', '7', '199000', '200000', '201000'] and len(rows) == 4
+    assert seen == [{'path': '/market/salaries/overview', 'country': 'RU'}]
+    assert main(['salaries', '--level', 'senior', '--md'], client=client) == 0
+    assert [line.split('|')[1].strip() for line in capsys.readouterr().out.splitlines()[2:]] == ['Аналитик данных', 'Бэкенд-разработчик']
+    assert main(['salaries'], client=client) == 0
+    assert '25 из 100 открытых вакансий (25%)' in capsys.readouterr().out
+    assert main(['salaries', '--level', 'lead'], client=client) == 0
+    assert 'слишком мало' in capsys.readouterr().out
+    assert main(['salaries', '--place', 'remote'], client=client) == 2

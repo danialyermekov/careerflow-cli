@@ -19,6 +19,7 @@ from rich.text import Text
 from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
+    city_label,
     source_name,
     validate_eligibility_for_country,
 )
@@ -556,6 +557,95 @@ async def run_skill(
                                    [(skill_label(row['skill']), row) for row in data['with']], cli))
     query = urlencode({'skill': data['skill'], **({'country': country} if country != 'kz' else {})})
     url = f'{client.base_url}/market?{query}'
+    console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
+    return 0
+
+
+async def run_city(args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str) -> int:
+    cli = tr_cli(lang)
+    asked = ' '.join(args.name).strip()
+    try:
+        data = await client.market_city(asked)
+    except ApiError as error:
+        if error.status_code != 404:
+            raise
+        print_error(console, cli, cli['city_page_unknown'].format(city=asked))
+        return 2
+    if args.as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    slug, country = str(data['city']), str(data.get('country') or 'KZ').lower()
+    label, open_count = markup_escape(city_label(slug, lang)), int(data.get('open') or 0)
+    if not open_count:
+        console.print(f"[{TEXT_MUTED}]{label}: {cli['city_none']}[/]")
+        return 0
+    console.print(f'[bold #FAFAFA]{label}[/] · ' + cli['city_header'].format(
+        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=round(float(data.get('share') or 0) * 100),
+        new=fmt_count(data.get('new_7d', 0)), junior=fmt_count(data.get('junior', 0))))
+    formats = [f"{cli['city_' + row['format']]}: {fmt_count(row['open'])}" for row in data.get('formats') or [] if row.get('open')]
+    if formats:
+        console.print(' · '.join(formats), style=TEXT_MUTED, markup=False, highlight=False)
+    groups = list(data.get('groups') or [])
+    for group in groups:
+        console.print(salary_line(group, cli))
+    if not groups:
+        console.print(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=data.get('with_salary', 0))}[/]")
+    whole = data.get('country_salary')
+    if whole:
+        console.print(f"[{TEXT_MUTED}]{cli['city_country_median'].format(median=fmt_money(whole['median'], whole['currency']), count=fmt_count(whole['count']))}[/]")
+    by_level = levels_table(data.get('levels'), country, lang)
+    if by_level is not None:
+        console.print(by_level)
+    console.print(_share_table(cli['col_profession'], cli['skill_share_vacancies'],
+                               [(local_profession(row['profession'], lang), row) for row in data.get('professions') or []], cli))
+    console.print(_share_table(cli['city_skills'], cli['skill_share_vacancies'],
+                               [(skill_label(row['skill']), row) for row in data.get('skills') or []], cli))
+    url = f'{client.base_url}/cities/{slug}'
+    console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
+    return 0
+
+
+async def run_salaries_overview(
+    args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str
+) -> int:
+    """`careerflow salaries` without a profession: all of them in the market's own currency, the best paid first."""
+    cli = tr_cli(lang)
+    if args.place:
+        print_error(console, cli, cli['salaries_place_needs_profession'])
+        return 2
+    data = await client.market_salaries_overview(country=country)
+    if args.as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return 0
+    currency, level = str(data.get('currency') or ''), args.level
+    found = [(str(row['profession']), row['levels'].get(level) if level else row['salary']) for row in data.get('professions') or []]
+    rows = sorted(((name, pay) for name, pay in found if pay), key=lambda row: (-row[1]['median'], row[0]))
+    if args.as_csv:
+        _write_csv(['profession', 'level', 'currency', 'count', 'p25', 'median', 'p75'],
+                   [[name, level or 'all', currency, pay['count'], pay['p25'], pay['median'], pay['p75']] for name, pay in rows])
+        return 0
+    if args.as_md:
+        _write_md([cli['col_profession'], 'p25', cli['levels_col_median'], 'p75', cli['salaries_col_count']],
+                  [[local_profession(name, lang), fmt_count(pay['p25']), fmt_money(pay['median'], currency), fmt_count(pay['p75']), str(pay['count'])]
+                   for name, pay in rows], aligns=['---', '---:', '---:', '---:', '---:'])
+        return 0
+    open_count, stated = int(data.get('open') or 0), int(data.get('with_salary') or 0)
+    console.print(f"[bold #FAFAFA]{country_short(country, lang)}[/] · " + cli['salaries_all_header'].format(
+        with_salary=fmt_count(stated), open=fmt_count(open_count), pct=round(stated / open_count * 100) if open_count else 0, currency=currency))
+    if not rows:
+        console.print(f"[{TEXT_MUTED}]{cli['salaries_all_none']}[/]")
+        return 0
+    title = cli.get(f"level_{level.replace('-', '_')}", level.capitalize()) if level else None
+    tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
+    tbl.add_column(cli['col_profession'], style='bold #FAFAFA')
+    tbl.add_column('p25', justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['levels_col_median'], justify='right', style=f'bold {GREEN}')
+    tbl.add_column('p75', justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['salaries_col_count'], justify='right')
+    for name, pay in rows:
+        tbl.add_row(local_profession(name, lang), fmt_count(pay['p25']), fmt_money(pay['median'], currency), fmt_count(pay['p75']), fmt_count(pay['count']))
+    console.print(tbl)
+    url = f"{client.base_url}/salaries{'?country=ru' if country == 'ru' else ''}"
     console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
     return 0
 
