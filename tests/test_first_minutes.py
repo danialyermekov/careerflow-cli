@@ -1,0 +1,115 @@
+"""What a new user meets first: the arrows, a resized window, the help, a wrong option, no terminal."""
+import asyncio
+import string
+
+import httpx
+import pytest
+from test_app import mock_client
+from textual.containers import VerticalScroll
+from textual.widgets import DataTable, Static
+
+from careerflow_cli.api import CareerFlowClient
+from careerflow_cli.app import CareerFlowApp
+from careerflow_cli.config import UserConfig
+from careerflow_cli.i18n import tr_cli
+from careerflow_cli.main import main
+from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
+
+
+@pytest.fixture(autouse=True)
+def _own_settings(monkeypatch: pytest.MonkeyPatch, tmp_path):
+    for name in ('XDG_CONFIG_HOME', 'APPDATA'):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+
+
+async def test_the_arrows_move_the_table_from_the_start_and_a_resize_is_drawn_to_the_new_size():
+    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig())
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause(0.3)
+        assert isinstance(app.focused, DataTable)
+        market = app._country
+        await pilot.press('down', 'enter')
+        await pilot.pause()
+        assert app._country == market and app._active_table().cursor_row == 1
+
+        ticker = app._base().query_one('#hud-ticker', Static)
+        assert 'junior' not in str(ticker.render())
+        await pilot.resize_terminal(160, 50)
+        await pilot.pause(0.3)
+        assert 'junior' in str(ticker.render())
+
+        await pilot.press('question_mark')
+        await pilot.pause()
+        assert isinstance(app.focused, VerticalScroll)
+
+
+async def test_the_help_scrolls_in_a_small_window():
+    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig())
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.press('question_mark')
+        await pilot.pause()
+        text = app.screen.query_one('#help-scroll', VerticalScroll)
+        assert text.max_scroll_y > 0
+        await pilot.press('end')
+        await pilot.pause(0.6)
+        assert text.scroll_offset.y == text.max_scroll_y
+
+
+def test_without_a_terminal_the_dashboard_does_not_start(capsys):
+    assert main(['--lang', 'ru']) == 2
+    assert 'careerflow --help' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('argv', [
+    ['compare', 'da', 'zzzz'], ['trend', 'zzzz'], ['vacancies', '--min-salary', 'abc'], ['vacancies', '--since', '5x'],
+    ['vacancies', '-o', 'list.foo'], ['skills', '--place', 'mars'], ['compare-cities', 'almaty'], ['--country', 'ru', 'market', '--place', 'kz'],
+    ['match', ' '], ['salaries', '--offer', 'abc'], ['search', 'save', '!!'],
+])
+def test_a_mistake_is_explained_in_russian(argv, capsys):
+    assert main(['--lang', 'ru', *argv], client=mock_client()) == 2
+    message = capsys.readouterr().err.removeprefix('Ошибка: ')
+    assert any('а' <= letter <= 'я' for letter in message.lower()) and 'Unknown' not in message and 'Invalid' not in message
+
+
+def test_the_error_texts_take_the_same_values_in_every_language():
+    def names(text: str) -> set[str]:
+        return {name for _, name, _, _ in string.Formatter().parse(text) if name}
+
+    english = tr_cli('en')
+    for key in (key for key in english if key.startswith(('err_', 'init_', 'city_'))):
+        assert names(english[key]) == names(tr_cli('ru')[key]) == names(tr_cli('kk')[key]), key
+
+
+def test_show_compares_with_the_skills_of_the_listing_and_an_empty_answer_keeps_the_list(capsys):
+    save_last_vacancies([{'title': 'Data Analyst', 'url': 'https://x.kz/1', 'skills': ['python', 'sql', 'excel'],
+                          'matched_skills': ['python', 'sql'], 'missing_skills': ['excel']}])
+    assert main(['show', '1'], client=mock_client()) == 0
+    assert '2/3' in capsys.readouterr().out
+    nothing = CareerFlowClient(retries=0, transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'total': 0, 'items': []})))
+    assert main(['vacancies'], client=nothing) == 0
+    assert len(load_last_vacancies()) == 1
+
+
+def test_an_answer_that_is_no_object_is_an_error_not_a_traceback(capsys):
+    odd = CareerFlowClient(retries=0, transport=httpx.MockTransport(lambda _: httpx.Response(200, json=[])))
+    assert main(['market'], client=odd) == 1
+    assert 'Error' in capsys.readouterr().err
+
+
+def test_a_failed_request_takes_its_neighbours_along(capsys):
+    ended: list[str] = []
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/juniors':
+            return httpx.Response(500)
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            ended.append(request.url.path)
+            raise
+        return httpx.Response(200, json={})
+
+    client = CareerFlowClient(retries=0, transport=httpx.MockTransport(answer))
+    assert main(['compare', 'da', 'ds'], client=client) == 1
+    assert ended and 'Traceback' not in capsys.readouterr().err

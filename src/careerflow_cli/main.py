@@ -1380,7 +1380,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
     ]
     if item.get('profession'):
         lines.append(f"{label('Role')}{markup_escape(local_profession(str(item['profession']), lang))}")
-    meta_place = f'{place} ({elig})' if elig else place
+    meta_place = f'{place} ({elig})' if elig and elig != place else place
     lines.append(f"{label('Place')}{markup_escape(meta_place)}")
     if level != '—':
         lines.append(f"{label('Level')}{markup_escape(level)}")
@@ -1475,6 +1475,9 @@ async def _run_subcommand(
             changed = True
         if args.cfg_rm_skills is not None:
             to_remove = {normalize_skill(s) for s in parse_skills_csv(args.cfg_rm_skills)}
+            absent = [s for s in parse_skills_csv(args.cfg_rm_skills) if normalize_skill(s) not in {normalize_skill(have) for have in cfg.skills}]
+            if absent:
+                Console(stderr=True).print(Text(cli['cfg_rm_absent'].format(skills=', '.join(absent)), style=AMBER))
             cfg.skills = [s for s in cfg.skills if normalize_skill(s) not in to_remove]
             changed = True
         if args.cfg_api_url is not None:
@@ -2513,6 +2516,8 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
         return run_init_wizard(
             console=Console(no_color=no_color),
             cfg=cfg,
+            default_lang=args.lang,
+            default_country=getattr(args, 'country', None),
             country=getattr(args, 'init_country', None),
             lang=getattr(args, 'init_lang', None),
             place=getattr(args, 'init_place', None),
@@ -2555,9 +2560,20 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
         update_task: asyncio.Task[str | None] | None = (
             asyncio.create_task(check_for_update()) if not update_check_disabled() else None
         )
+        async def command(connected: CareerFlowClient) -> int:
+            earlier = asyncio.all_tasks()
+            try:
+                return await _run_subcommand(args, console, connected, cfg, lang, country=country)
+            except BaseException:  # one of several requests failed: the others must not outlive the client
+                left = asyncio.all_tasks() - earlier
+                for task in left:
+                    task.cancel()
+                await asyncio.gather(*left, return_exceptions=True)
+                raise
+
         try:
             if client is not None:
-                rc = await _run_subcommand(args, console, client, cfg, lang, country=country)
+                rc = await command(client)
             else:
                 async with CareerFlowClient(
                     base_url=api_url,
@@ -2567,7 +2583,7 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
                     **({'timeout': args.timeout, 'retries': 0} if getattr(args, 'timeout', None) else {}),
                     use_disk_cache=not bool(getattr(args, 'no_cache', False)),
                 ) as managed:
-                    rc = await _run_subcommand(args, console, managed, cfg, lang, country=country)
+                    rc = await command(managed)
         except BaseException:
             if update_task is not None:
                 update_task.cancel()

@@ -573,7 +573,7 @@ async def test_tui_market_left_panel_updates_on_filter_and_login_handles_405() -
         await pilot.pause(0.2)
         from textual.widgets import Button
 
-        assert 'PR #115' in str(app.screen.query_one('#login-prompt', Static).render())
+        assert '--api-url' in str(app.screen.query_one('#login-prompt', Static).render())
         assert '-hidden' in app.screen.query_one('#login-open-btn', Button).classes
 
     await client.aclose()

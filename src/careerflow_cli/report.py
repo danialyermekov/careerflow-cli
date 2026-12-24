@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from rich.console import Console
+from rich.text import Text
 
 from careerflow_cli.api import CareerFlowClient, city_label, source_name
 from careerflow_cli.charts import (
@@ -1097,11 +1098,11 @@ async def run_report(
     if out_raw:
         out_path = Path(str(out_raw))
         _write_atomic(out_path, rendered)
-        console.print(f'[bold {GREEN}]Wrote {fmt.upper()} report to {out_path}[/]')
+        console.print(Text(phrases(lang)('Wrote {fmt} report to {path}', fmt=fmt.upper(), path=out_path), style=f'bold {GREEN}'), soft_wrap=True)
         if getattr(args, 'open_file', False):
             webbrowser.open(out_path.resolve().as_uri())
         else:
-            console.print(f'[{TEXT_MUTED}]Open in a browser or paste directly into Notion, Obsidian, or GitHub.[/]')
+            console.print(Text(phrases(lang)('Open it in a browser or paste it into Notion, Obsidian or GitHub.'), style=TEXT_MUTED))
         return 0
 
     sys.stdout.write(rendered)

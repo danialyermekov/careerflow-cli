@@ -183,12 +183,14 @@ async def run_login(
 async def run_logout(console: Console, client: CareerFlowClient, lang: str = 'en') -> int:
     cli = tr_cli(lang)
     unreached: ApiError | None = None
-    if client.is_authenticated:
-        try:
-            await client.cli_auth_logout()
-        except ApiError as error:
-            if error.status_code != 401:
-                unreached = error
+    if not client.is_authenticated:
+        console.print(f"[{TEXT_MUTED}]{cli['whoami_not_signed_in']}[/]")
+        return 0
+    try:
+        await client.cli_auth_logout()
+    except ApiError as error:
+        if error.status_code != 401:
+            unreached = error
     clear_token(client.base_url)  # on this computer in any case
     client.set_token(None)
     if get_token(client.base_url):

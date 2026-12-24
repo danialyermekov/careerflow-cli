@@ -4,12 +4,13 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from rich.console import Console
+from rich.text import Text
 
 from careerflow_cli.api import normalize_city
-from careerflow_cli.charts import GREEN, TEXT_MUTED
+from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED
 from careerflow_cli.config import (
     COUNTRIES,
     LANGS,
@@ -18,26 +19,64 @@ from careerflow_cli.config import (
     normalize_country,
     save_config,
 )
+from careerflow_cli.console import print_error
+from careerflow_cli.errors import LocalError
 from careerflow_cli.fit import parse_skills_csv
+from careerflow_cli.i18n import city_hint, tr_cli
 from careerflow_cli.professions import normalize_place, profession_value, resolve_professions
-from careerflow_cli.searches import save_search
+from careerflow_cli.searches import save_search, validate_search_name
+
+T = TypeVar('T')
 
 
-def _prompt(
-    label: str,
-    default: str,
-    *,
-    input_fn: Callable[[str], str],
-) -> str:
-    suffix = f' [{default}]' if default else ''
-    raw = input_fn(f'{label}{suffix}: ').strip()
-    return raw if raw else default
+def _ask(label: str, default: str, parse: Callable[[str], T], *, console: Console, cli: dict[str, str], input_fn: Callable[[str], str]) -> T:
+    """The answer to one question. A mistake is named and the question asked again, so the earlier answers are kept."""
+    while True:
+        raw = input_fn(f'{label} [{default}]: ' if default else f'{label}: ').strip() or default
+        try:
+            return parse(raw)
+        except ValueError as error:
+            print_error(console, cli, error)
+
+
+def _language(raw: str) -> str:
+    if raw.lower() not in LANGS:
+        raise LocalError(f'Unknown language "{raw}". Use: {", ".join(LANGS)}.', 'init_bad_lang', raw=raw, allowed=', '.join(LANGS))
+    return raw.lower()
+
+
+def _market(raw: str) -> str:
+    try:
+        return normalize_country(raw)
+    except ValueError as error:
+        raise LocalError(str(error), 'init_bad_country', raw=raw) from None
+
+
+def _place(raw: str) -> str:
+    return '' if raw.strip().lower() in {'', 'all'} else (normalize_place(raw) or '')
+
+
+def _professions(raw: str) -> list[str]:
+    """`ds ml` and `data engineer, ml`: a comma separates names of several words, a space alone separates short names."""
+    if not raw.strip():
+        return []
+    named = [part.strip() for part in raw.split(',') if part.strip()]
+    if len(named) == 1:
+        try:
+            return resolve_professions(named)
+        except ValueError:
+            if ' ' not in named[0]:
+                raise
+            named = named[0].split()
+    return resolve_professions(named)
 
 
 def run_init_wizard(
     *,
     console: Console,
     cfg: UserConfig | None = None,
+    default_lang: str | None = None,
+    default_country: str | None = None,
     country: str | None = None,
     lang: str | None = None,
     place: str | None = None,
@@ -50,55 +89,42 @@ def run_init_wizard(
     config_file: Path | None = None,
     input_fn: Callable[[str], str] = input,
 ) -> int:
-    """Configure defaults in `config.toml` and optionally create a starter saved search."""
+    """Configure defaults in `config.toml` and optionally create a starter saved search. `default_*`: the options given
+    before `init`, which are offered as the answers."""
     current = cfg or load_config(config_file)
+    market = normalize_country(default_country or current.country)
+    speaks = lang.lower() if lang and lang.lower() in LANGS else default_lang or current.lang
+    cli = tr_cli(speaks)
     interactive = not non_interactive and not as_json and all(
         val is None for val in (country, lang, place, skills, search_name, profession, city)
     )
 
     try:
         if interactive:
-            console.print('[bold #FAFAFA]CareerFlow quick setup[/] (press Enter to keep current default)')
-            raw_country = _prompt(f"Market ({'/'.join(COUNTRIES)})", current.country, input_fn=input_fn)
-            new_country = normalize_country(raw_country)
+            def ask(label: str, default: str, parse: Callable[[str], T]) -> T:
+                return _ask(label, default, parse, console=console, cli=cli, input_fn=input_fn)
 
-            raw_lang = _prompt(f"Language ({'/'.join(LANGS)})", current.lang, input_fn=input_fn).lower()
-            if raw_lang not in LANGS:
-                raise ValueError(f'Unknown language "{raw_lang}". Use: {", ".join(LANGS)}.')
-            new_lang = raw_lang
-
-            raw_place = _prompt('Default place (all | country | remote)', current.default_place or 'all', input_fn=input_fn).lower()
-            new_place = '' if raw_place in {'', 'all'} else (normalize_place(raw_place) or '')
-
-            default_skills_str = ', '.join(current.skills)
-            raw_skills = _prompt('Your core skills (comma-separated, e.g. python, sql, docker)', default_skills_str, input_fn=input_fn)
-            new_skills = parse_skills_csv(raw_skills)
-
-            raw_search = _prompt('Optional starter saved search name (blank to skip, e.g. daily)', '', input_fn=input_fn)
-            saved_search_name: str | None = raw_search or None
-            saved_prof_raw: list[str] | None = None
+            console.print(f"[bold #FAFAFA]{cli['init_title']}[/] · [{TEXT_MUTED}]{cli['init_hint']}[/]")
+            new_lang = ask(f"{cli['init_lang']} ({'/'.join(LANGS)})", speaks, _language)
+            cli = tr_cli(new_lang)  # the rest is asked in the chosen language
+            new_country = ask(f"{cli['init_country']} ({'/'.join(COUNTRIES)})", market, _market)
+            new_place = ask(cli['init_place'], current.default_place or 'all', _place)
+            new_skills = ask(cli['init_skills'], ', '.join(current.skills), parse_skills_csv)
+            saved_search_name = ask(cli['init_search'], '', lambda raw: validate_search_name(raw) if raw else None)
+            resolved_profs: list[str] = []
             saved_city: str | None = None
             if saved_search_name:
-                prof_input = _prompt('  Target profession(s) (e.g. ds ml, blank for all)', '', input_fn=input_fn)
-                saved_prof_raw = [p for p in prof_input.replace(',', ' ').split() if p.strip()] or None
-                city_input = _prompt('  City filter (e.g. astana, almaty, moscow, blank for any)', '', input_fn=input_fn)
-                saved_city = normalize_city(city_input) if city_input else None
+                resolved_profs = ask(cli['init_prof'], '', _professions)
+                saved_city = ask(cli['init_city'], '', normalize_city)
         else:
-            new_country = normalize_country(country) if country is not None else current.country
-            if lang is not None:
-                if lang.lower() not in LANGS:
-                    raise ValueError(f'Unknown language "{lang}". Use: {", ".join(LANGS)}.')
-                new_lang = lang.lower()
-            else:
-                new_lang = current.lang
-            if place is not None:
-                new_place = '' if place.strip().lower() in {'', 'all'} else (normalize_place(place) or '')
-            else:
-                new_place = current.default_place
+            new_country = _market(country) if country is not None else market
+            new_lang = _language(lang) if lang is not None else default_lang or current.lang
+            new_place = _place(place) if place is not None else current.default_place
             new_skills = parse_skills_csv(skills) if skills is not None else list(current.skills)
             saved_search_name = search_name.strip() if search_name and search_name.strip() else None
-            saved_prof_raw = profession
             saved_city = normalize_city(city) if city else None
+            # A mistake in the profession is found before anything is written.
+            resolved_profs = resolve_professions(profession) if saved_search_name and profession else []
 
         updated_cfg = UserConfig(
             lang=new_lang,
@@ -107,8 +133,6 @@ def run_init_wizard(
             api_url=current.api_url,
             skills=new_skills,
         )
-        # A mistake in the profession is found before anything is written.
-        resolved_profs = resolve_professions(saved_prof_raw) if saved_search_name and saved_prof_raw else []
         saved_path = save_config(updated_cfg, path=config_file)
 
         saved_search_payload: dict[str, Any] | None = None
@@ -124,9 +148,16 @@ def run_init_wizard(
                 'limit': 30,
             }
             saved_search_payload = {'name': saved_search_name, 'spec': save_search(saved_search_name, spec)}
-    except (ValueError, EOFError) as error:
-        console.print(f'[bold #EF4444]Error:[/] {error}')
+    except EOFError:  # Ctrl+D, or no terminal to ask in
+        console.print()
+        print_error(console, cli, cli['init_stopped'])
         return 2
+    except ValueError as error:
+        print_error(console, cli, error)
+        return 2
+    cli = tr_cli(updated_cfg.lang)
+    if saved_search_payload and (hint := city_hint(saved_city, new_country, new_lang)):
+        Console(stderr=True).print(Text(hint, style=AMBER))
 
     out: dict[str, Any] = {
         'config_path': str(saved_path),
@@ -140,15 +171,16 @@ def run_init_wizard(
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
 
-    console.print(f'[bold {GREEN}]Saved defaults[/] to {saved_path}')
-    console.print(
-        f"  [{TEXT_MUTED}]Market:[/] {updated_cfg.country.upper()} · "
-        f"[{TEXT_MUTED}]Lang:[/] {updated_cfg.lang} · "
-        f"[{TEXT_MUTED}]Place:[/] {updated_cfg.default_place or 'all'}"
-    )
-    if updated_cfg.skills:
-        console.print(f"  [{TEXT_MUTED}]Skills:[/] {', '.join(updated_cfg.skills)}")
-    if saved_search_payload:
-        console.print(f"  [{TEXT_MUTED}]Saved search:[/] {saved_search_payload['name']}")
-    console.print(f'[{TEXT_MUTED}]Next: try `careerflow me`, `careerflow digest`, or `careerflow mcp install cursor`.[/]')
+    console.print(Text(cli['init_saved'].format(path=saved_path), style=f'bold {GREEN}'), soft_wrap=True)
+    rows = [
+        ('init_row_market', updated_cfg.country.upper()),
+        ('init_lang', updated_cfg.lang),
+        ('init_row_place', updated_cfg.default_place or 'all'),
+        ('init_row_skills', ', '.join(updated_cfg.skills)),
+        ('init_row_search', saved_search_payload['name'] if saved_search_payload else ''),
+    ]
+    for key, value in rows:
+        if value:
+            console.print(Text.assemble((f'  {cli[key]}: ', TEXT_MUTED), str(value)))
+    console.print(Text(cli['init_next'], style=TEXT_MUTED))
     return 0

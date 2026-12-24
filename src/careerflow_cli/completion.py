@@ -168,6 +168,8 @@ Register-ArgumentCompleter -Native -CommandName careerflow -ScriptBlock {{
         $candidates = $savedNames + $subFlags['new']
     }} elseif ($cmd -in @('market', 'report', 'profession', 'compare', 'skills', 'trend', 'rising', 'salaries', 'salary-trend', 'velocity', 'companies') -and -not ($wordToComplete -like '-*')) {{
         $candidates = $profAliases + $subFlags[$cmd]
+    }} elseif ($cmd -in @('city', 'compare-cities') -and -not ($wordToComplete -like '-*')) {{
+        $candidates = $flagValues['--city'] + $subFlags[$cmd]
     }} else {{
         $candidates = $subFlags[$cmd]
     }}
@@ -245,8 +247,11 @@ _careerflow_complete() {{
         opts="$(_careerflow_saved_searches) $opts"
     elif [[ "$cur" != -* ]]; then
         case "$cmd" in
-            market|profession|compare|skills|salaries|companies)
+            market|report|profession|compare|skills|trend|rising|salaries|salary-trend|velocity|companies)
                 opts="$prof_aliases $opts"
+                ;;
+            city|compare-cities)
+                opts="{' '.join(ALL_KNOWN_CITIES)} $opts"
                 ;;
         esac
     fi
@@ -329,8 +334,11 @@ _careerflow() {{
         opts=("${{saved[@]}}" "${{opts[@]}}")
     elif [[ "$cur" != -* ]]; then
         case "$cmd" in
-            market|profession|compare|skills|salaries|companies)
+            market|report|profession|compare|skills|trend|rising|salaries|salary-trend|velocity|companies)
                 opts=("${{prof_aliases[@]}}" "${{opts[@]}}")
+                ;;
+            city|compare-cities)
+                opts=({' '.join(ALL_KNOWN_CITIES)} "${{opts[@]}}")
                 ;;
         esac
     fi

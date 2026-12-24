@@ -514,7 +514,7 @@ async def run_rising(
             '',
             (f"{say('Updated')}: **{data['updated'] or say('n/a')}** · {say('Days counted')}: **{data['days_counted']}** "
             f"({say('comparable')}: {say('{count} from {day}', count='**' + str(data['comparable_days']) + '**', day=data['compared_from'] or say('n/a'))}) "
-            f"· {say('Threshold')}: ±{data['threshold_pp']} {say('pp')}, min_sample={data['min_sample']}"),
+            f"· {say('Threshold')}: ±{data['threshold_pp']} {say('pp')}, n >= {data['min_sample']}"),
             '',
         ]
         if data['insufficient_history']:

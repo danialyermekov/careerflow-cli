@@ -159,6 +159,10 @@ async def run_compare(
     for prof, hist, sal in zip(resolved, histories, salaries, strict=True):
         snap = hist.get('snapshot') or {}
         j_row = juniors_by_prof.get(prof)
+        if j_row is None and not place and not level:  # a language is not among the professions of the junior summary
+            of_level = next((row for row in sal.get('levels') or [] if row.get('level') == 'junior'), None)
+            if of_level and sal.get('open'):
+                j_row = {'junior': of_level.get('open'), 'share': int(of_level.get('open') or 0) / int(sal['open'])}
         new_7d = new_in_week(hist.get('series'))
         top_skills = [skill_label(str(s['skill'])) for s in (hist.get('skills') or [])[:5] if s.get('skill')]
         groups = list(sal.get('groups') or [])
@@ -658,8 +662,9 @@ async def run_salaries_overview(
                    for name, pay in rows], aligns=['---', '---:', '---:', '---:', '---:'])
         return 0
     open_count, stated = int(data.get('open') or 0), int(data.get('with_salary') or 0)
-    console.print(f"[bold #FAFAFA]{country_short(country, lang)}[/] · " + cli['salaries_all_header'].format(
-        with_salary=fmt_count(stated), open=fmt_count(open_count), pct=round(stated / open_count * 100) if open_count else 0, currency=currency))
+    if not level:  # the counts of the whole market say nothing about one level
+        console.print(f"[bold #FAFAFA]{country_short(country, lang)}[/] · " + cli['salaries_all_header'].format(
+            with_salary=fmt_count(stated), open=fmt_count(open_count), pct=round(stated / open_count * 100) if open_count else 0, currency=currency))
     if default_place:
         console.print(f"[{TEXT_MUTED}]{cli['salaries_default_place'].format(place=default_place)}[/]")
     title = cli.get(f"level_{level.replace('-', '_')}", level.capitalize()) if level else None
@@ -668,7 +673,7 @@ async def run_salaries_overview(
         if offer:
             console.print(offer_text(offer, overall, cli))
         return 0
-    tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
+    tbl = Table(title=f'{country_short(country, lang)} · {title}' if title else None, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column(cli['col_profession'], style='bold #FAFAFA')
     tbl.add_column('p25', justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['levels_col_median'], justify='right', style=f'bold {GREEN}')

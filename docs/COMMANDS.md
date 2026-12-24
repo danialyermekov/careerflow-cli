@@ -769,9 +769,9 @@ Developers of one language are accepted wherever a profession is, for example `c
 
 | Code | Meaning |
 |---|---|
-| `0` | Success |
-| `1` | Network/API error, Render cold-start timeout, authentication required, or empty result error |
-| `2` | Invalid arguments (unknown profession/place, out-of-range `--limit`/`open <N>`, missing skills for `--fit`, missing AI env key) |
+| `0` | Success, also when no vacancy matches the filters |
+| `1` | The server did not answer or refused, a sign-in is needed or has expired, or a file could not be written |
+| `2` | A mistake in the command (unknown profession/place, out-of-range `--limit`/`open <N>`, no skills for `--fit`, `--hide-applied` without a sign-in, no AI key), or `careerflow` alone without a terminal |
 | `130` | Interrupted by user (`Ctrl+C`) |
 
 Errors and hints about them are printed to stderr, so stdout holds only the answer. Redirected output is UTF-8 on every system.

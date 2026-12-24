@@ -134,7 +134,7 @@ PHRASES: dict[str, tuple[str, str]] = {  # English: (Russian, Kazakh)
     'None below -1.0 pp.': ('Нет навыков ниже -1,0 п.п.', '-1,0 п.т. төмен дағды жоқ.'),
     '{days} comparable days since {day}': ('{days} сравнимых дней с {day}', '{day} бастап {days} салыстырмалы күн'),
     'No skills moved by at least ±{pp} pp (min_sample={n}).': (
-        'Ни один навык не сдвинулся на ±{pp} п.п. (min_sample={n}).', '±{pp} п.т. өзгерген дағды жоқ (min_sample={n}).',
+        'Ни один навык не сдвинулся на ±{pp} п.п. (выборка от {n} вакансий).', '±{pp} п.т. өзгерген дағды жоқ (кемінде {n} вакансия).',
     ),
     # what-if
     'What-if': ('Что если', 'Егер қосса'),
@@ -196,13 +196,18 @@ PHRASES: dict[str, tuple[str, str]] = {  # English: (Russian, Kazakh)
     '{pct}% of open': ('{pct}% открытых', 'ашықтардың {pct}%'),
     'Vacancy trend': ('Динамика вакансий', 'Бос орындар өзгерісі'),
     'No currency reached min_sample={n} (with_salary={count}).': (
-        'Ни в одной валюте не набралось min_sample={n} (with_salary={count}).',
-        'Бірде-бір валютада min_sample={n} жиналмады (with_salary={count}).',
+        'Ни в одной валюте не набралось {n} вакансий с зарплатой (всего с зарплатой: {count}).',
+        'Бірде-бір валютада жалақысы көрсетілген {n} вакансия жиналмады (барлығы: {count}).',
     ),
     'Monthly salary spread': ('Разброс месячных зарплат', 'Айлық жалақы ауқымы'),
     'Monthly & annual salaries only · min_sample={n} per currency.': (
-        'Только месячные и годовые зарплаты · min_sample={n} на валюту.',
-        'Тек айлық және жылдық жалақы · әр валютаға min_sample={n}.',
+        'Только месячные и годовые зарплаты · от {n} вакансий на валюту.',
+        'Тек айлық және жылдық жалақы · әр валютаға кемінде {n} вакансия.',
+    ),
+    'Wrote {fmt} report to {path}': ('Отчёт {fmt} сохранён: {path}', '{fmt} есебі сақталды: {path}'),
+    'Open it in a browser or paste it into Notion, Obsidian or GitHub.': (
+        'Его можно открыть в браузере или вставить в Notion, Obsidian или GitHub.',
+        'Оны браузерде ашуға немесе Notion, Obsidian не GitHub-қа қоюға болады.',
     ),
     '{n}d window': ('за {n} дн.', '{n} күн ішінде'),
     'Generated with': ('Сделано командой', 'Жасаған команда:'),
