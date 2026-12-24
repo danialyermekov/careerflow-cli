@@ -353,6 +353,7 @@ async def test_create_mcp_server_registers_all_six_tools_and_invokes_them() -> N
         'search_vacancies',
         'top_skills',
         'salary_stats',
+        'skill_brief',
         'compare_professions',
         'match_skills_to_vacancies',
         'manage_seen',

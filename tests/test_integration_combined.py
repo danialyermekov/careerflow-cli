@@ -118,10 +118,10 @@ async def test_mcp_combined_session_client_compact_schemas_and_skill_routing() -
 
     server = create_mcp_server(client_factory=factory, warmup=True)
 
-    # All 22 tools present, compact descriptions, ZERO empty outputSchema stubs
+    # All 23 tools present, compact descriptions, ZERO empty outputSchema stubs
     tools = await server.list_tools()
     serialized = [t.model_dump(exclude_none=True) for t in tools]
-    assert len(serialized) == 22
+    assert len(serialized) == 23
     assert all('outputSchema' not in t for t in serialized)
     assert sum(len(t.get('description') or '') for t in serialized) < 3800
 

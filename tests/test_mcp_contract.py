@@ -36,6 +36,7 @@ from careerflow_cli.mcp_server import (
     tool_match_skills_to_vacancies,
     tool_salary_stats,
     tool_search_vacancies,
+    tool_skill_brief,
     tool_top_skills,
     tool_track_application,
 )
@@ -160,8 +161,18 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                     'profession': 'Data Analyst',
                     'with_salary': 12,
                     'groups': [{'currency': 'KZT', 'period': 'month', 'p25': 500000, 'median': 750000, 'p75': 1000000, 'count': 10}],
+                    'levels': [{'level': 'middle', 'open': 20, 'with_salary': 10, 'groups': [{'currency': 'KZT', 'period': 'month', 'p25': 500000, 'median': 750000, 'p75': 1000000, 'count': 10}]}],
                 },
             )
+        if path == '/market/skill':
+            groups = [{'currency': 'KZT', 'period': 'month', 'p25': 500000, 'median': 750000, 'p75': 1000000, 'count': 10}]
+            return httpx.Response(200, json={
+                'updated': '2026-12-19', 'skill': 'python', 'open': 40, 'total': 300, 'share': .1333, 'in_country': 30, 'remote': 10,
+                'new_7d': 5, 'junior': 4, 'with_salary': 12, 'groups': groups,
+                'levels': [{'level': 'middle', 'open': 20, 'with_salary': 10, 'groups': groups}],
+                'professions': [{'profession': 'Data Analyst', 'slug': 'data-analyst', 'open': 25, 'share': .29}],
+                'with': [{'skill': 'sql', 'open': 30, 'share': .75}],
+            })
         if path == '/market/juniors':
             return httpx.Response(
                 200,
@@ -388,6 +399,7 @@ EXPECTED_REGISTERED_TOOLS = {
     'compare_professions',
     'top_skills',
     'salary_stats',
+    'skill_brief',
     'get_cities_breakdown',
     'get_my_profile',
     'saved_searches',
@@ -543,10 +555,29 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'updated': 'scalar',
         'with_salary': 'scalar',
     },
+    'skill_brief': {
+        'asked_with': [{'open': 'scalar', 'share_pct': 'scalar', 'skill': 'scalar'}],
+        'country': 'scalar',
+        'in_country': 'scalar',
+        'junior_open': 'scalar',
+        'levels': [{'groups': [{'count': 'scalar', 'currency': 'scalar', 'median': 'scalar', 'p25': 'scalar', 'p75': 'scalar', 'period': 'scalar'}], 'level': 'scalar', 'open': 'scalar', 'with_salary': 'scalar'}],
+        'min_sample_per_currency': 'scalar',
+        'new_7d': 'scalar',
+        'open': 'scalar',
+        'professions': [{'open': 'scalar', 'profession': 'scalar', 'share_pct': 'scalar'}],
+        'remote': 'scalar',
+        'salaries': [{'count': 'scalar', 'currency': 'scalar', 'median': 'scalar', 'p25': 'scalar', 'p75': 'scalar', 'period': 'scalar'}],
+        'share_pct': 'scalar',
+        'shares_note': 'scalar',
+        'skill': 'scalar',
+        'updated': 'scalar',
+        'with_salary': 'scalar',
+    },
     'salary_stats': {
         'country': 'scalar',
         'groups': [{'count': 'scalar', 'currency': 'scalar', 'median': 'scalar', 'p25': 'scalar', 'p75': 'scalar', 'period': 'scalar'}],
         'level': 'scalar',
+        'levels': [{'groups': [{'count': 'scalar', 'currency': 'scalar', 'median': 'scalar', 'p25': 'scalar', 'p75': 'scalar', 'period': 'scalar'}], 'level': 'scalar', 'open': 'scalar', 'with_salary': 'scalar'}],
         'min_sample_per_currency': 'scalar',
         'place': 'scalar',
         'profession': 'scalar',
@@ -845,6 +876,7 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
             'compare_professions': await tool_compare_professions(client, professions=['da', 'ds'], country='KZ'),
             'top_skills': await tool_top_skills(client, profession='da', country='KZ'),
             'salary_stats': await tool_salary_stats(client, profession='da', country='KZ'),
+            'skill_brief': await tool_skill_brief(client, skill='python', country='KZ'),
             'get_cities_breakdown': await tool_get_cities_breakdown(client, profession='da', country='KZ'),
             'get_my_profile': await tool_get_my_profile(client),
             'saved_searches': await tool_saved_searches(client, action='list', compact_fn=_compact_vacancy),

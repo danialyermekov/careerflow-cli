@@ -20,13 +20,14 @@ Daily-updated IT job-market data for `KZ` (default) and `RU` from `careerflow.li
 | Daily open-vacancy trend & % change for one role (7-90d) | `profession_trend` |
 | Daily demand share & pp change for skills (7-90d) | `skill_trend` |
 | Top rising (>=+1 pp) and falling (<=-1 pp) skills | `rising_skills` |
-| Daily monthly salary quantiles & transparency trend (7-365d) | `salary_trend` |
+| Monthly salary quantiles & transparency trend (7-365d) | `salary_trend` |
 | Daily share trend (`level`/`experience`/`work_format`/`eligibility`/`city`/`source`) | `market_breakdown_trend` |
-| Daily hiring velocity (new/closed/net, median days open, companies) | `hiring_velocity` |
+| Daily hiring velocity (new/closed/net) | `hiring_velocity` |
 | Weekly top hiring companies & WoW change (1-52w) | `top_companies_weekly` |
+| One skill: demand, pay, roles | `skill_brief` |
 | Top skills only | `top_skills` |
 | Salary percentiles only (`p25`/`median`/`p75`/`n`) | `salary_stats` |
-| Saved skills, default market & saved search names | `get_my_profile` |
+| Saved skills, market & search names | `get_my_profile` |
 | Saved CLI searches & unseen new vacancies | `saved_searches` |
 | Mark/unmark/list/clear shown URLs | `manage_seen` |
 | Track/update or list applications (only on explicit request) | `track_application`, `list_applications` |

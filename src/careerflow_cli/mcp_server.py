@@ -476,6 +476,37 @@ async def tool_top_skills(
     }
 
 
+def _percent(share: float | None) -> float | None:
+    return None if share is None else round(float(share) * 100, 1)
+
+
+def _salary_groups(data: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            'currency': str(g.get('currency') or ''),
+            'period': str(g.get('period') or 'month'),
+            'p25': g.get('p25'),
+            'median': g.get('median'),
+            'p75': g.get('p75'),
+            'count': int(g.get('count') or 0),
+        }
+        for g in (data.get('groups') or [])
+    ]
+
+
+def _level_salaries(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every level's open count and salaries; empty when one level was asked for or the server is older."""
+    return [
+        {
+            'level': row.get('level'),
+            'open': int(row.get('open') or 0),
+            'with_salary': int(row.get('with_salary') or 0),
+            'groups': _salary_groups(row),
+        }
+        for row in (data.get('levels') or [])
+    ]
+
+
 async def tool_salary_stats(
     client: CareerFlowClient,
     *,
@@ -496,17 +527,6 @@ async def tool_salary_stats(
         level=resolved_level,
         country=resolved_country,
     )
-    groups = [
-        {
-            'currency': str(g.get('currency') or ''),
-            'period': str(g.get('period') or 'month'),
-            'p25': g.get('p25'),
-            'median': g.get('median'),
-            'p75': g.get('p75'),
-            'count': int(g.get('count') or 0),
-        }
-        for g in (data.get('groups') or [])
-    ]
     return {
         'updated': data.get('updated'),
         'country': resolved_country.upper(),
@@ -516,7 +536,47 @@ async def tool_salary_stats(
         'total_open': int(data.get('open') or data.get('total') or 0),
         'with_salary': int(data.get('with_salary') or 0),
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
-        'groups': groups,
+        'groups': _salary_groups(data),
+        'levels': _level_salaries(data),
+    }
+
+
+async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str = 'KZ') -> dict[str, Any]:
+    """One skill on the market: demand, pay in total and by level, who asks for it and along with what."""
+    resolved_country = normalize_country(country)
+    asked = (skill or '').strip()
+    if not asked:
+        raise ValueError('`skill` is required.')
+    try:
+        data = await client.market_skill(asked, country=resolved_country)
+    except ApiError as error:
+        if error.status_code != 404:
+            raise
+        raise ValueError(f'Unknown skill: "{asked[:60]}". Pass one skill name, e.g. "python", "k8s" or "power bi".') from None
+    return {
+        'updated': data.get('updated'),
+        'country': resolved_country.upper(),
+        'skill': data.get('skill'),
+        'open': int(data.get('open') or 0),
+        'share_pct': _percent(data.get('share')),
+        'in_country': int(data.get('in_country') or 0),
+        'remote': int(data.get('remote') or 0),
+        'new_7d': int(data.get('new_7d') or 0),
+        'junior_open': int(data.get('junior') or 0),
+        'min_sample_per_currency': MIN_SALARY_SAMPLE,
+        'with_salary': int(data.get('with_salary') or 0),
+        'salaries': _salary_groups(data),
+        'levels': _level_salaries(data),
+        'professions': [
+            {'profession': row.get('profession'), 'open': int(row.get('open') or 0), 'share_pct': _percent(row.get('share'))}
+            for row in data.get('professions') or []
+        ],
+        'asked_with': [
+            {'skill': row.get('skill'), 'open': int(row.get('open') or 0), 'share_pct': _percent(row.get('share'))}
+            for row in data.get('with') or []
+        ],
+        'shares_note': 'share_pct: of all open vacancies; in professions, of that profession\'s own; in asked_with, of the '
+                       'vacancies that ask for this skill.',
     }
 
 

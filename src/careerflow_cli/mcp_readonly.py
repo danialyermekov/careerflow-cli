@@ -49,6 +49,7 @@ READONLY_MARKET_TOOL_NAMES: tuple[str, ...] = (
     'search_vacancies',
     'top_skills',
     'salary_stats',
+    'skill_brief',
     'compare_professions',
     'match_skills_to_vacancies',
     'role_brief',
@@ -90,6 +91,7 @@ def register_readonly_market_tools(
         tool_match_skills_to_vacancies,
         tool_salary_stats,
         tool_search_vacancies,
+        tool_skill_brief,
         tool_top_skills,
     )
     from careerflow_cli.trends import tool_profession_trend, tool_rising_skills, tool_skill_trend
@@ -188,7 +190,7 @@ def register_readonly_market_tools(
 
     @server.tool(
         name='salary_stats',
-        description='Monthly salary p25/median/p75/n by currency (excludes hourly; min_sample=5). Pass role + optional filters.',
+        description='Monthly salary p25/median/p75/n by currency (excludes hourly; min_sample=5), in total and by level. Pass role + optional filters.',
         **tool_opts,
     )
     async def salary_stats(
@@ -200,6 +202,17 @@ def register_readonly_market_tools(
         return await safe_wrap(tool_salary_stats)(
             get_client(), profession=profession, place=place, level=level, country=country,
         )
+
+    @server.tool(
+        name='skill_brief',
+        description=(
+            'One skill on the market: open vacancies asking for it, 7d new, junior, salaries (with n) in total and by level, '
+            'professions that ask for it, skills asked for along with it.'
+        ),
+        **tool_opts,
+    )
+    async def skill_brief(skill: str, country: _CountryParam = 'KZ') -> dict[str, Any]:
+        return await safe_wrap(tool_skill_brief)(get_client(), skill=skill, country=country)
 
     @server.tool(
         name='compare_professions',
