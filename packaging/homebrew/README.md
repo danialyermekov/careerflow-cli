@@ -20,10 +20,12 @@ This directory holds a ready-to-publish Homebrew formula for `careerflow-cli`.
    brew upgrade careerflow
    ```
 
-## Updating for a new release (`0.5.0`, etc.)
+## Updating for a new release
 
-Update `url` and `sha256` from `https://pypi.org/pypi/careerflow-cli/<version>/json` (`sdist`), then refresh Python resources on macOS with:
+Once the version is on PyPI, on its tag:
 
 ```bash
-brew update-python-resources Formula/careerflow.rb
+uv run --locked --no-dev python packaging/homebrew/update_formula.py 0.5.4
 ```
+
+It takes the source and its hash from PyPI and the Python resources from `uv.lock`, for macOS and Python 3.13. The formula has not been run by Homebrew itself: check it on macOS with the commands above before publishing the tap.
