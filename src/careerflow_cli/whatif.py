@@ -24,6 +24,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, skill_label
 from careerflow_cli.config import UserConfig, load_config, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.export import (
     format_vacancy_age,
     format_vacancy_level,
@@ -303,21 +304,15 @@ async def run_whatif(
     eff_country = normalize_country(country or cfg.country)
     base_skills = await resolve_user_skills(getattr(args, 'skills', None), client, cfg)
     if not base_skills:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] "
-            + say(
-                'No baseline skills configured. Pass `--skills "python, sql"`, save them with '
-                '`careerflow config --skills ...`, or run `careerflow login`.'
-            )
-        )
+        print_error(console, cli, say(
+            'No baseline skills configured. Pass `--skills "python, sql"`, save them with '
+            '`careerflow config --skills ...`, or run `careerflow login`.'
+        ))
         return 2
 
     requested = parse_added_skills(getattr(args, 'add_skills', None) or ())
     if not requested:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] "
-            + say('Provide at least one skill to add, e.g. `careerflow whatif +pytorch +airflow`.')
-        )
+        print_error(console, cli, say('Provide at least one skill to add, e.g. `careerflow whatif +pytorch +airflow`.'))
         return 2
 
     base_norms = {normalize_skill(canonicalize_skill(s)) for s in base_skills}
@@ -330,14 +325,12 @@ async def run_whatif(
             added_skills.append(sk)
 
     if not added_skills:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] {say('You already have all specified skills ({skills}).', skills=', '.join(already_have))}"
-        )
+        print_error(console, cli, say('You already have all specified skills ({skills}).', skills=', '.join(already_have)))
         return 2
 
     missing_max = int(getattr(args, 'missing_max', 1))
     if missing_max < 0:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
+        print_error(console, cli, cli['vac_missing_max_negative'])
         return 2
 
     professions = resolve_professions(getattr(args, 'profession', None))
@@ -461,7 +454,7 @@ async def run_whatif(
             header_style='bold #A1A1AA',
         )
         tbl.add_column('#', justify='right', style=TEXT_MUTED)
-        tbl.add_column(say('Title'), max_width=36)
+        tbl.add_column(say('Title'), min_width=18, max_width=36)
         tbl.add_column(say('Company'), max_width=18)
         tbl.add_column(say('Lvl'), style=TEXT_MUTED)
         tbl.add_column(say('Place'))

@@ -32,6 +32,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.export import (
     build_applied_map,
     parse_published_at,
@@ -125,7 +126,7 @@ async def run_compare(
         if canonical not in resolved:
             resolved.append(canonical)
     if len(resolved) < 2:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['compare_need_two']}")
+        print_error(console, cli, cli['compare_need_two'])
         return 2
 
     place = normalize_place(args.place) if args.place else (cfg.default_place or None)
@@ -143,7 +144,8 @@ async def run_compare(
     histories: list[dict[str, Any]] = list(results[1 : 1 + len(resolved)])
     salaries: list[dict[str, Any]] = list(results[1 + len(resolved) :])
 
-    juniors_by_prof = {
+    # The junior count of the server covers the whole market, so it is left out next to filtered numbers.
+    juniors_by_prof = {} if place or level else {
         str(row.get('profession')): row
         for row in (juniors_data.get('professions') or [])
         if row.get('profession')
@@ -309,6 +311,9 @@ async def _run_skills_trend(
     country: str = 'kz',
 ) -> int:
     cli = tr_cli(lang)
+    if args.place or args.level:
+        print_error(console, cli, cli['skills_trend_unfiltered'])
+        return 2
     days = max(7, min(int(getattr(args, 'days', 30) or 30), 90))
     skills_filter = getattr(args, 'skills', None)
     data = await client.market_skills_history(
@@ -598,7 +603,7 @@ async def run_companies(
     eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     limit = int(args.top if args.top is not None else args.limit)
     if not 1 <= limit <= MAX_COMPANIES:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['companies_limit_range'].format(max_limit=MAX_COMPANIES)}")
+        print_error(console, cli, cli['companies_limit_range'].format(max_limit=MAX_COMPANIES))
         return 2
     professions = resolve_professions(args.profession)
     profession = profession_value(professions)
@@ -775,10 +780,9 @@ async def run_digest(
                 new_count += 1
                 if fits is not None and fits[idx].total > 0 and len(fits[idx].missing) <= 1:
                     ready_new += 1
-        if mark_seen:
-            update_seen(s_name, fetched_ids)
         return {
             'name': s_name,
+            'ids': fetched_ids,
             'new_count': new_count,
             'ready_new': ready_new if fits is not None else None,
         }
@@ -786,6 +790,14 @@ async def run_digest(
     search_reports = list(
         await asyncio.gather(*(_evaluate_search(s_name, spec) for s_name, spec in all_searches.items()))
     )
+    fetched = {rep['name']: rep.pop('ids') for rep in search_reports}
+
+    def remember() -> None:
+        """Called once the digest is on the screen: what a failure kept from being shown is new again."""
+        if mark_seen:
+            sys.stdout.flush()
+            for name, ids in fetched.items():
+                update_seen(name, ids)
 
     apps_summary: dict[str, Any] | None = None
     stale_apps: list[dict[str, Any]] = []
@@ -834,12 +846,13 @@ async def run_digest(
 
     if args.as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
+        remember()
         return 0
 
     if getattr(args, 'short', False):
         short_lines: list[str] = []
         c_lbl = country_short(eff_country, lang)
-        mkt_short = f"{c_lbl}: {fmt_count(payload['market']['open'])} open"
+        mkt_short = f"{c_lbl}: {cli['digest_short_open'].format(count=fmt_count(payload['market']['open']))}"
         if latest_pt is not None:
             new_s = cli['digest_market_new'].format(
                 count=fmt_count(int(latest_pt.get('new', 0))),
@@ -853,7 +866,7 @@ async def run_digest(
                 if rep['new_count'] > 0:
                     entry = f"{rep['name']} +{rep['new_count']}"
                     if rep['ready_new']:
-                        entry += f" ({rep['ready_new']} ready)"
+                        entry += f" ({cli['digest_search_ready'].format(ready=rep['ready_new']).split(' (')[0]})"
                 else:
                     entry = f"{rep['name']} 0"
                 parts.append(entry)
@@ -861,13 +874,18 @@ async def run_digest(
         if apps_summary is not None:
             reached = apps_summary.get('reached') or {}
             apps_line = (
-                f"{cli['digest_apps_head']}: {int(apps_summary.get('total', 0))} total, "
-                f"{int(reached.get('interview', 0))} interview, {int(reached.get('offer', 0))} offer"
+                f"{cli['digest_apps_head']}: "
+                + cli['digest_apps_summary'].format(
+                    total=int(apps_summary.get('total', 0)),
+                    interviews=int(reached.get('interview', 0)),
+                    offers=int(reached.get('offer', 0)),
+                )
             )
             if stale_apps:
-                apps_line += f', {len(stale_apps)} stale >={stale_days}d'
+                apps_line += ' · ' + cli['digest_apps_stale_head'].format(days=stale_days) + f' {len(stale_apps)}'
             short_lines.append(apps_line)
         console.print(markup_escape('\n'.join(short_lines)))
+        remember()
         return 0
 
     lines: list[str] = []
@@ -933,4 +951,5 @@ async def run_digest(
     upd = fmt_short_day(history.get('updated'), lang)
     title = f"{cli['digest_title']}" + (f' · {upd}' if upd else '')
     console.print(Panel('\n'.join(lines), title=title, border_style='#27272A'))
+    remember()
     return 0

@@ -149,13 +149,13 @@ def test_whatif_errors_when_no_baseline_or_all_already_owned(
     monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en', skills=[]))
     c1 = CareerFlowClient(transport=httpx.MockTransport(_whatif_handler), retries=0)
     assert main_mod.main(['whatif', '+pytorch'], client=c1) == 2
-    assert 'skills' in capsys.readouterr().out.lower()
+    assert 'skills' in capsys.readouterr().err.lower()
 
     # Every requested skill already in stack
     monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en', skills=['Python', 'PyTorch']))
     c2 = CareerFlowClient(transport=httpx.MockTransport(_whatif_handler), retries=0)
     assert main_mod.main(['whatif', '+pytorch'], client=c2) == 2
-    assert 'already' in capsys.readouterr().out.lower()
+    assert 'already' in capsys.readouterr().err.lower()
 
 
 async def test_mcp_what_if_skills_returns_exact_deltas_and_compact_unlocked() -> None:

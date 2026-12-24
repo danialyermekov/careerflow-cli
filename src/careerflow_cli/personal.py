@@ -18,18 +18,21 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.api import ApiError, CareerFlowClient
-from careerflow_cli.auth_store import clear_token, save_token
+from careerflow_cli.auth_store import clear_token, credentials_path, get_token, save_token
 from careerflow_cli.charts import AMBER, GREEN, RED, TEXT_MUTED, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.i18n import (
     country_market_label,
     fmt_app_status,
     fmt_course_price,
     fmt_short_day,
     fmt_vacancies_gain,
+    format_api_error,
     tr,
     tr_cli,
 )
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import local_profession, resolve_profession
 from careerflow_cli.vacancies_store import load_last_vacancies
 
@@ -177,15 +180,23 @@ async def run_login(
 
 
 async def run_logout(console: Console, client: CareerFlowClient, lang: str = 'en') -> int:
+    cli = tr_cli(lang)
+    unreached: ApiError | None = None
     if client.is_authenticated:
         try:
             await client.cli_auth_logout()
         except ApiError as error:
             if error.status_code != 401:
-                raise
-    clear_token(client.base_url)
+                unreached = error
+    clear_token(client.base_url)  # on this computer in any case
     client.set_token(None)
-    cli = tr_cli(lang)
+    if get_token(client.base_url):
+        print_error(console, cli, cli['logout_kept'].format(path=credentials_path()))
+        return 1
+    if unreached is not None:
+        reason = format_api_error(unreached, lang, default_url=client.base_url)
+        print_error(console, cli, f"{reason} {cli['logout_offline']}")
+        return 1
     rest = cli['logout_rest']
     console.print(f"[bold {GREEN}]{cli['logout_done']}[/]{'' if rest.startswith(',') else ' '}{rest}")
     return 0
@@ -278,7 +289,7 @@ async def run_applications(
         try:
             target = _match_id_prefix(items, args.id, lang)
         except ValueError as error:
-            console.print(f"[bold {RED}]{cli['error']}:[/] {error}")
+            print_error(console, cli, error)
             return 2
 
         if action == 'delete':
@@ -296,7 +307,7 @@ async def run_applications(
         if args.note is not None:
             changes['note'] = args.note
         if not changes:
-            console.print(f"[bold {RED}]{cli['error']}:[/] {cli['apps_update_empty']}")
+            print_error(console, cli, cli['apps_update_empty'])
             return 2
         updated = await client.update_application(target['id'], changes)
         if args.as_json:
@@ -422,21 +433,18 @@ async def run_apply(
     try:
         targets = _expand_apply_targets(list(raw_targets), lang=lang)
     except ValueError as error:
-        console.print(f"[bold {RED}]{cli['error']}:[/] {error}")
+        print_error(console, cli, error)
         return 2
 
     cached: list[dict[str, Any]] | None = None
     if any(isinstance(t, int) for t in targets):
         cached = load_last_vacancies()
         if not cached:
-            console.print(f"[bold {RED}]{cli['error']}:[/] {cli['open_empty_cache']}")
+            print_error(console, cli, cli['open_empty_cache'])
             return 2
         for t in targets:
             if isinstance(t, int) and (t < 1 or t > len(cached)):
-                console.print(
-                    f"[bold {RED}]{cli['error']}:[/] "
-                    + cli['open_out_of_range'].format(index=t, total=len(cached))
-                )
+                print_error(console, cli, cli['open_out_of_range'].format(index=t, total=len(cached)))
                 return 2
 
     is_batch = len(targets) > 1
@@ -477,7 +485,7 @@ async def run_apply(
                 else:
                     msg = cli['open_no_url'].format(index=target)
                     if not is_batch:
-                        console.print(f"[bold {RED}]{cli['error']}:[/] {markup_escape(msg)}")
+                        print_error(console, cli, msg)
                         return 2
                     outcomes.append({'target': target, 'ok': False, 'error': msg})
                     continue
@@ -640,7 +648,7 @@ async def run_roadmap(
         try:
             chosen = _match_id_prefix(items, args.session_id, lang)
         except ValueError as error:
-            console.print(f"[bold {RED}]{cli['error']}:[/] {error}")
+            print_error(console, cli, error)
             return 2
         session_id = str(chosen['id'])
     else:
@@ -661,10 +669,7 @@ async def run_roadmap(
     for raw_skill in (args.done or []):
         key = _find_roadmap_key(roadmap, raw_skill)
         if not key:
-            console.print(
-                f"[bold {RED}]{cli['error']}:[/] "
-                + cli['roadmap_skill_missing'].format(skill=raw_skill, profession=local_profession(str(profession), lang))
-            )
+            print_error(console, cli, cli['roadmap_skill_missing'].format(skill=raw_skill, profession=local_profession(str(profession), lang)))
             return 2
         if key not in done_skills:
             done_skills.append(key)
@@ -672,10 +677,7 @@ async def run_roadmap(
     for raw_skill in (args.undone or []):
         key = _find_roadmap_key(roadmap, raw_skill)
         if not key:
-            console.print(
-                f"[bold {RED}]{cli['error']}:[/] "
-                + cli['roadmap_skill_missing'].format(skill=raw_skill, profession=local_profession(str(profession), lang))
-            )
+            print_error(console, cli, cli['roadmap_skill_missing'].format(skill=raw_skill, profession=local_profession(str(profession), lang)))
             return 2
         if key in done_skills:
             done_skills.remove(key)
@@ -874,9 +876,9 @@ async def run_courses(
     cli = tr_cli(lang)
     skill = args.skill.strip()
     if not skill:
-        console.print(f"[bold {RED}]{cli['error']}:[/] {cli['courses_missing_skill']}")
+        print_error(console, cli, cli['courses_missing_skill'])
         return 2
-    filters = {'price': 'free'} if args.free else {}
+    filters = {'price_types': ['free']} if args.free else {}
     data = await client.filter_courses([skill], lang=lang, filters=filters)
     by_skill = data.get('courses_by_skills') or {}
     courses = by_skill.get(skill) or by_skill.get(skill.lower()) or next(iter(by_skill.values()), [])
@@ -915,14 +917,13 @@ async def run_ask(
 ) -> int:
     question = args.question.strip()
     if not question:
-        console.print(f'[bold {RED}]Error:[/] Provide a career question, e.g. `careerflow ask "What should I learn next?"`.')
+        print_error(console, tr_cli(lang), phrases(lang)('Provide a career question, e.g. `careerflow ask "What should I learn next?"`.'))
         return 2
     creds = resolve_llm_env(args.provider)
     if creds is None:
-        console.print(
-            f'[bold {RED}]Missing AI API key in environment.[/] Set [bold #FAFAFA]GEMINI_API_KEY[/] '
-            f'or [bold #FAFAFA]ANTHROPIC_API_KEY[/] in your shell (keys are never saved to disk).'
-        )
+        print_error(console, tr_cli(lang), phrases(lang)(
+            'Missing AI API key in environment. Set GEMINI_API_KEY or ANTHROPIC_API_KEY in your shell (keys are never saved to disk).'
+        ))
         return 2
     provider, api_key = creds
 

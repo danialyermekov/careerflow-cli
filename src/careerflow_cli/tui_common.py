@@ -1,5 +1,6 @@
 """Constants and formatting used by every part of the terminal dashboard."""
 from rich.text import Text
+from textual.widgets import DataTable
 
 from careerflow_cli.charts import TEXT, TEXT_MUTED, TEXT_SOFT, fmt_money
 
@@ -30,6 +31,11 @@ def _kpi_markup(label: str, value: str, sub: str = '', *, accent: str = TEXT, co
 
 def _money(amount: float, currency: str) -> str:
     return fmt_money(amount, currency).replace('KZT', '₸')
+
+
+def row_key(event: DataTable.RowSelected | DataTable.RowHighlighted) -> str | None:
+    """The key of the row under the cursor. An empty table reports row -1, which has no key at all."""
+    return event.row_key.value if event.row_key is not None else None
 
 
 def _clip(text: str, width: int) -> Text:

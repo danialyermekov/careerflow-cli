@@ -12,7 +12,7 @@ from careerflow_cli.charts import TEXT_MUTED, fmt_count, fmt_signed, pixel_line_
 from careerflow_cli.i18n import country_in_short, country_market_label, country_short, fmt_short_day, tr, tr_ui
 from careerflow_cli.professions import local_profession
 from careerflow_cli.tui_base import TuiBase
-from careerflow_cli.tui_common import ALL_PROFESSIONS, _clip, _kpi_markup, _money, _number
+from careerflow_cli.tui_common import ALL_PROFESSIONS, _clip, _kpi_markup, _money, _number, row_key
 
 
 class MarketTab(TuiBase):
@@ -32,7 +32,7 @@ class MarketTab(TuiBase):
         total_open = sum(int(row.get('open', 0)) for row in rows)
         row_keys: list[str] = []
         if not needle or all_label.lower().startswith(needle) or 'all professions'.startswith(needle):
-            table.add_row(_clip(all_label, max_name), _number(fmt_count(total_open)), *([''] if has_changes else []), key=ALL_PROFESSIONS)
+            table.add_row(_clip(all_label, max_name), _number(fmt_count(total_open) if rows else '—'), *([''] if has_changes else []), key=ALL_PROFESSIONS)
             row_keys.append(ALL_PROFESSIONS)
         for row in rows:
             canonical = str(row['profession'])
@@ -63,50 +63,27 @@ class MarketTab(TuiBase):
 
     @work(exclusive=True, group='market-detail')
     async def _load_market_view(self, *, refresh_professions: bool = False) -> None:
+        asked = (self._country, self._selected_profession, self._market_place, self._market_level)
+        scope: dict[str, Any] = {'place': self._market_place or None, 'level': self._market_level or None, 'country': self._country}
+        all_hist: dict[str, Any] | None = None
         try:
             if self._selected_profession:
-                if refresh_professions:
-                    history, salary, all_hist = await asyncio.gather(
-                        self.client.market_history(
-                            profession=self._selected_profession,
-                            place=self._market_place or None,
-                            level=self._market_level or None,
-                            country=self._country,
-                        ),
-                        self.client.market_salaries(self._selected_profession, country=self._country),
-                        self.client.market_history(
-                            profession=None,
-                            place=self._market_place or None,
-                            level=self._market_level or None,
-                            country=self._country,
-                        ),
-                    )
-                    self._market_professions = list(all_hist.get('professions') or [])
-                    self._populate_professions_table()
-                else:
-                    history, salary = await asyncio.gather(
-                        self.client.market_history(
-                            profession=self._selected_profession,
-                            place=self._market_place or None,
-                            level=self._market_level or None,
-                            country=self._country,
-                        ),
-                        self.client.market_salaries(self._selected_profession, country=self._country),
-                    )
-            else:
-                history = await self.client.market_history(
-                    profession=None,
-                    place=self._market_place or None,
-                    level=self._market_level or None,
-                    country=self._country,
+                history, salary, all_hist = await asyncio.gather(
+                    self.client.market_history(profession=self._selected_profession, **scope),
+                    self.client.market_salaries(self._selected_profession, **scope),
+                    self.client.market_history(profession=None, **scope) if refresh_professions else asyncio.sleep(0),
                 )
+            else:
+                history = all_hist = await self.client.market_history(profession=None, **scope)
                 salary = None
-                if history.get('professions') is not None:
-                    self._market_professions = list(history.get('professions') or [])
-                    self._populate_professions_table()
         except ApiError as error:
             self._show_load_error(error)
             return
+        if asked != (self._country, self._selected_profession, self._market_place, self._market_level):
+            return  # the answer to a view that is no longer on the screen
+        if all_hist is not None and all_hist.get('professions') is not None:
+            self._market_professions = list(all_hist['professions'] or [])
+            self._populate_professions_table()
         self._render_market_data(history, salary=salary)
 
     def _render_market_data(self, history: dict[str, Any], salary: dict[str, Any] | None) -> None:
@@ -201,7 +178,7 @@ class MarketTab(TuiBase):
     def _on_market_prof_highlight(self, event: DataTable.RowHighlighted) -> None:
         if self._populating_profs:
             return
-        key = event.row_key.value
+        key = row_key(event)
         if key is None:
             return
         picked = None if key == ALL_PROFESSIONS else str(key)
@@ -211,7 +188,7 @@ class MarketTab(TuiBase):
 
     @on(DataTable.RowSelected, '#market-prof-table')
     def _on_market_prof_select(self, event: DataTable.RowSelected) -> None:
-        key = event.row_key.value
+        key = row_key(event)
         if key is None:
             return
         self._selected_profession = None if key == ALL_PROFESSIONS else str(key)

@@ -1,5 +1,6 @@
 """In-CLI self-update: install method detection, Codex-style startup prompt, and upgrade runner."""
 import importlib.metadata
+import importlib.util
 import json
 import os
 import shutil
@@ -23,7 +24,7 @@ from careerflow_cli.update_check import (
     skip_version,
 )
 
-InstallKind = Literal['uv', 'scoop', 'pipx', 'pip', 'editable']
+InstallKind = Literal['uv', 'uvx', 'scoop', 'pipx', 'pip', 'editable']
 PromptChoice = Literal['update', 'skip_once', 'skip_version']
 
 
@@ -61,6 +62,7 @@ def detect_install_method(
     *,
     which: Callable[[str], str | None] = shutil.which,
     is_editable: bool | None = None,
+    has_pip: bool | None = None,
 ) -> InstallMethod:
     """Detect how careerflow-cli was installed so self-update runs the matching package manager."""
     exe = executable or sys.executable
@@ -81,6 +83,18 @@ def detect_install_method(
     editable = _is_editable_install() if is_editable is None else is_editable
     if editable:
         return InstallMethod('editable', (), 'git pull')
+
+    if '/uv/archive-v' in norm or '/uv/cache/archive-v' in norm:  # the environment `uvx` makes for one run
+        return InstallMethod('uvx', (), 'uvx --from careerflow-cli@latest careerflow')
+
+    if has_pip is None:
+        has_pip = executable is not None or importlib.util.find_spec('pip') is not None
+    if not has_pip and (uv_bin := which('uv')):  # `uv venv` leaves pip out
+        return InstallMethod(
+            'pip',
+            (uv_bin, 'pip', 'install', '--python', exe, '--upgrade', 'careerflow-cli'),
+            'uv pip install --upgrade careerflow-cli',
+        )
 
     return InstallMethod(
         'pip',
@@ -126,6 +140,16 @@ def prompt_startup_update(
     return 'skip_once'
 
 
+def installed_version() -> str | None:
+    """The version on disk now: this process still runs the old one."""
+    code = 'import importlib.metadata as m; print(m.version("careerflow-cli"))'
+    try:
+        done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() or None
+
+
 def run_upgrade(
     method: InstallMethod | None = None,
     *,
@@ -134,12 +158,16 @@ def run_upgrade(
     lang: str = 'en',
     runner: Any = subprocess.run,
     cache_file: Path | None = None,
+    installed: Callable[[], str | None] = installed_version,
 ) -> int:
     """Execute the detected package-manager upgrade command and clear the update cache on success."""
     cli = tr_cli(lang)
     resolved = method or detect_install_method()
     if resolved.kind == 'editable':
         console.print(f"[{AMBER}]{cli['update_editable']}[/]")
+        return 0
+    if resolved.kind == 'uvx':
+        console.print(f"[{AMBER}]{cli['update_uvx'].format(command=resolved.display)}[/]")
         return 0
 
     console.print(f"[{TEXT_MUTED}]{cli['update_running'].format(command=resolved.display)}[/]")
@@ -155,6 +183,10 @@ def run_upgrade(
 
     code = int(getattr(proc, 'returncode', 1))
     if code == 0:
+        now = installed() if latest else None
+        if latest and now and is_newer(latest, now):
+            console.print(f"[{AMBER}]{cli['update_unchanged'].format(current=now, command=resolved.display)}[/]")
+            return 1
         clear_update_cache(cache_file)
         version_label = latest or 'latest'
         console.print(f"[bold {GREEN}]{cli['update_success'].format(latest=version_label)}[/]")
@@ -241,9 +273,8 @@ async def run_update_command(
     if check_only:
         return 0
 
-    if resolved.kind == 'editable':
-        console.print(f"[{AMBER}]{cli['update_editable']}[/]")
-        return 0
+    if resolved.kind in {'editable', 'uvx'}:
+        return run_upgrade(resolved, console=console, lang=lang)
 
     if not assume_yes:
         try:

@@ -22,6 +22,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.export import (
     filter_by_eligibility,
     format_vacancy_eligibility,
@@ -189,19 +190,16 @@ async def run_roi(
     eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     limit = int(getattr(args, 'limit', DEFAULT_ROI_LIMIT) or DEFAULT_ROI_LIMIT)
     if limit < 1 or limit > MAX_VACANCIES_LIMIT:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] "
-            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
-        )
+        print_error(console, cli, cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT))
         return 2
     top = int(getattr(args, 'top', DEFAULT_ROI_TOP) or DEFAULT_ROI_TOP)
     if top < 1 or top > 30:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['roi_top_range']}")
+        print_error(console, cli, cli['roi_top_range'])
         return 2
 
     user_skills = await resolve_user_skills(getattr(args, 'skills', None), client, cfg)
     if not user_skills:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_no_skills']}")
+        print_error(console, cli, cli['me_no_skills'])
         return 2
 
     professions = resolve_professions(getattr(args, 'profession', None))

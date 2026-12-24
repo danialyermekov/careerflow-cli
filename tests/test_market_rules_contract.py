@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from careerflow_cli.api import CITY_LABELS, city_country, normalize_city
-from careerflow_cli.export import _CURRENCY_TO_KZT
+from careerflow_cli.export import CURRENCY_TO_KZT
 from careerflow_cli.professions import LANGUAGE_ALIASES, LANGUAGES, PROFESSIONS, profession_slug, resolve_profession
 
 RULES = json.loads((Path(__file__).parent / 'contracts' / 'market_rules.json').read_text(encoding='utf-8'))
@@ -30,4 +30,4 @@ def test_the_cli_knows_every_city_of_the_server(country: str):
 
 
 def test_salaries_are_compared_at_the_same_rates():
-    assert RULES['currency_to_kzt'] == _CURRENCY_TO_KZT
+    assert RULES['currency_to_kzt'] == CURRENCY_TO_KZT

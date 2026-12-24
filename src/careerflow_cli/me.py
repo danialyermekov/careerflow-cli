@@ -22,6 +22,7 @@ from careerflow_cli.api import (
 )
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.export import (
     format_vacancy_eligibility,
     format_vacancy_place,
@@ -258,23 +259,20 @@ async def run_me(
     eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     days = int(getattr(args, 'days', DEFAULT_ME_DAYS) or DEFAULT_ME_DAYS)
     if days < 1 or days > 30:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_days_range']}")
+        print_error(console, cli, cli['me_days_range'])
         return 2
     missing_max = int(getattr(args, 'missing_max', DEFAULT_ME_MISSING_MAX))
     if missing_max < 0:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_missing_max_negative']}")
+        print_error(console, cli, cli['vac_missing_max_negative'])
         return 2
     limit = int(getattr(args, 'limit', DEFAULT_ME_LIMIT) or DEFAULT_ME_LIMIT)
     if limit < 1 or limit > MAX_VACANCIES_LIMIT:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] "
-            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
-        )
+        print_error(console, cli, cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT))
         return 2
 
     user_skills = await resolve_user_skills(getattr(args, 'skills', None), client, cfg)
     if not user_skills:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['me_no_skills']}")
+        print_error(console, cli, cli['me_no_skills'])
         return 2
 
     professions = resolve_professions(getattr(args, 'profession', None))
@@ -320,8 +318,7 @@ async def run_me(
             **filters.query(),
             missing_max=missing_max,
             sort='fit',
-            limit=limit,
-            max_pages=4,
+            limit=MAX_VACANCIES_LIMIT,  # the sample for salaries; the counts are the server's
             fresh=False,
         )
         recent_match = await client.market_vacancies_match_all(
@@ -334,8 +331,7 @@ async def run_me(
             **recent.query(now=ref_now),
             missing_max=missing_max,
             sort='fit',
-            limit=min(limit, 50),
-            max_pages=2,
+            limit=50,
             fresh=False,
         )
         used_server_match = True

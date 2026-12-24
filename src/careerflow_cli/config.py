@@ -77,7 +77,7 @@ def load_config(path: Path | None = None) -> UserConfig:
     if not target.is_file():
         return UserConfig()
     try:
-        data = tomllib.loads(target.read_text(encoding='utf8'))
+        data = tomllib.loads(target.read_text(encoding='utf-8-sig'))
     except (OSError, ValueError) as error:
         keep_broken(target, error)
         return UserConfig()

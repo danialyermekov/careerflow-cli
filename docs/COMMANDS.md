@@ -168,7 +168,7 @@ careerflow open 1                                # open posting #1 in your defau
 careerflow open 1 3-5                            # open multiple postings or a range
 careerflow open 3 --print-url                    # print URL(s) to stdout instead of opening a browser
 careerflow seen list [--bucket ml] [--json]      # list seen buckets in agent_seen.json
-careerflow seen mark 1 2 --bucket ml             # mark listing numbers or URLs as seen
+careerflow seen mark 1 3-5 --bucket ml           # mark listing numbers, ranges or URLs as seen
 careerflow seen unmark <url> --bucket ml         # remove URL from bucket (alias: rm)
 careerflow seen clear [--bucket ml]              # clear one bucket or all buckets
 ```
@@ -244,7 +244,7 @@ careerflow me --json
 | `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter by seniority level |
 | `--days N` | Lookback window in days (`1`–`30`, default `7`) |
 | `--missing-max N` | Maximum missing skills to count as matching (default `1`) |
-| `--limit N` | Maximum postings to scan (`1`–`200`, default `200`) |
+| `--limit N` | Maximum postings to scan with a server that cannot match skills itself (`1`–`200`, default `200`) |
 | `--md` | Output Markdown summary to stdout |
 | `--json` | Output structured JSON |
 
@@ -611,7 +611,7 @@ careerflow mcp install claude-code|claude-desktop|cursor|codex [--mode auto|uvx|
 careerflow mcp uninstall claude-code|claude-desktop|cursor|codex [--project] [--dry-run] [--json]
 ```
 
-See [docs/MCP.md](MCP.md) for all 13 MCP tools and client configuration snippets.
+See [docs/MCP.md](MCP.md) for all 22 MCP tools and client configuration snippets.
 
 ### `careerflow config`
 

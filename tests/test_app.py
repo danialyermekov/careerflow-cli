@@ -261,7 +261,7 @@ def test_cli_subcommands_validation_aliases_csv_and_json(capsys):
 
     # Unknown profession returns exit code 2 with suggestions.
     assert main(['market', 'data analist'], client=mock_client()) == 2
-    assert 'Data Analyst' in capsys.readouterr().out
+    assert 'Data Analyst' in capsys.readouterr().err
 
     # Case-insensitive alias + --place KZ work cleanly.
     recorded: list[tuple[str, str, dict[str, str]]] = []

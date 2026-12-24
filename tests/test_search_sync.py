@@ -100,7 +100,7 @@ def test_the_same_name_with_other_filters_is_left_to_the_user(account: Account, 
 
 def test_guests_are_asked_to_sign_in(account: Account, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(account, 'search', 'sync', token=None) == 2
-    assert 'careerflow login' in capsys.readouterr().out
+    assert 'careerflow login' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('filters', [

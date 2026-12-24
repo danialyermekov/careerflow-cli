@@ -14,7 +14,7 @@ from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, format_api_er
 from careerflow_cli.personal import extract_profile_skills, extract_roadmap, main_course, order_steps, step_dates
 from careerflow_cli.professions import local_profession
 from careerflow_cli.tui_base import TuiBase
-from careerflow_cli.tui_common import _clip, _number
+from careerflow_cli.tui_common import _clip, _number, row_key
 
 
 class MatchTab(TuiBase):
@@ -398,6 +398,6 @@ class MatchTab(TuiBase):
     @on(DataTable.RowSelected, '#match-table')
     @on(DataTable.RowHighlighted, '#match-table')
     def _on_match_pick(self, event: DataTable.RowSelected | DataTable.RowHighlighted) -> None:
-        key = event.row_key.value
+        key = row_key(event)
         if key is not None:
             self._select_match_profession(str(key))

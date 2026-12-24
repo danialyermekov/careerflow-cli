@@ -23,10 +23,12 @@ from careerflow_cli.api import (
     city_country,
     city_label,
     normalize_city,
+    similar_cities,
     source_name,
 )
-from careerflow_cli.charts import TEXT_MUTED, fmt_count, fmt_money, skill_label
+from careerflow_cli.charts import AMBER, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import COUNTRIES, UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.fit import normalize_skill
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.me import (
@@ -308,8 +310,14 @@ async def run_compare_cities(
             default_country=cfg.country,
         )
     except ValueError as err:
-        console.print(f"[bold #EF4444]{tr_cli(lang)['error']}:[/] {escape(str(err))}")
+        print_error(console, tr_cli(lang), err)
         return 2
+    for row in data['cities']:
+        if not row['open'] and city_country(row['city']) is None:  # a misspelt name would look like a city without vacancies
+            hint = tr_cli(lang)['city_unknown'].format(city=row['city'])
+            if close := similar_cities(row['city']):
+                hint += ' ' + tr_cli(lang)['vac_none_city'].format(cities=', '.join(close))
+            Console(stderr=True).print(Text(hint, style=AMBER))
 
     if getattr(args, 'as_json', False):
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')

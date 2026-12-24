@@ -6,12 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from careerflow_cli.api import MAX_VACANCIES_LIMIT, ApiError, CareerFlowClient
+from careerflow_cli.api import MAX_VACANCIES_LIMIT, ApiError, CareerFlowClient, salary_sort_key
 from careerflow_cli.config import normalize_country
 from careerflow_cli.export import (
     applied_status_for,
     dedupe_vacancies,
-    salary_sort_key,
 )
 from careerflow_cli.fit import VacancyFit, apply_fit_and_filter, fit_from_match_item, fit_sort_key
 from careerflow_cli.searches import vacancy_id
@@ -59,6 +58,10 @@ async def fetch_saved_search(
         salary_only=bool(spec.get('salary_only')),
         lenient=True,
     )
+    # Reposts are merged after the pages are read, so twice as many are read to have `limit` of them left.
+    wanted = min(limit * 2, MAX_VACANCIES_LIMIT) if spec.get('dedupe') else limit
+    # Newest first when looking for new ones: how far back to read is decided by date.
+    server_sort = 'newest' if seen is not None else {'date': 'newest', 'salary': 'salary'}.get(sort_mode, 'fit')
     query: dict[str, Any] = {
         **filters.query(now=now),
         'profession': spec.get('profession'),
@@ -68,7 +71,7 @@ async def fetch_saved_search(
         'work_format': spec.get('work_format'),
         'q': spec.get('query'),
         'source': spec.get('source'),
-        'limit': MAX_VACANCIES_LIMIT if seen else limit,
+        'limit': MAX_VACANCIES_LIMIT if seen else wanted,
         'fresh': fresh,
     }
     hidden = applied_map if spec.get('hide_applied') else None
@@ -79,8 +82,6 @@ async def fetch_saved_search(
     by_fit = bool(spec.get('skills') or spec.get('fit') or sort_mode == 'fit' or missing_max is not None)
     data: dict[str, Any] | None = None
     if by_fit and user_skills:
-        # Newest first when looking for new ones: how far back to read is decided by date.
-        server_sort = 'newest' if seen is not None else {'date': 'newest', 'salary': 'salary'}.get(sort_mode, 'fit')
         try:
             data = await client.market_vacancies_match_all(
                 skills=user_skills, sort=server_sort, missing_max=missing_max, item_filter=keep, **query,
@@ -90,12 +91,13 @@ async def fetch_saved_search(
                 raise
     matched = data is not None
     if data is None:
-        data = await client.market_vacancies_all(**query)
+        data = await client.market_vacancies_all(sort=server_sort, item_filter=keep if filters.active or hidden else None, **query)
     items = [item for item in data.get('items') or [] if keep(item)]
     if seen:
         items = _since_last_check(items, seen, limit)
     if spec.get('dedupe'):
         items, _ = dedupe_vacancies(items, country=country)
+        items = items if seen else items[:limit]
     total = int(data.get('total') or 0)
 
     fits: list[VacancyFit] | None = None

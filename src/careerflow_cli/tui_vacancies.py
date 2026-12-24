@@ -8,7 +8,7 @@ from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.widgets import Button, ContentSwitcher, DataTable, Input, Static
 
-from careerflow_cli.api import VACANCY_SOURCES, WORK_FORMATS, ApiError, city_label, source_name
+from careerflow_cli.api import VACANCY_SOURCES, WORK_FORMATS, ApiError, city_label, salary_sort_key, source_name
 from careerflow_cli.charts import GREEN, TEXT, TEXT_MUTED, TEXT_SOFT, fmt_count, skill_label
 from careerflow_cli.config import normalize_country
 from careerflow_cli.export import (
@@ -18,16 +18,33 @@ from careerflow_cli.export import (
     format_vacancy_place,
     format_vacancy_salary,
     format_work_format,
-    salary_sort_key,
 )
-from careerflow_cli.fit import compute_fit, fit_sort_key, normalize_skill
+from careerflow_cli.fit import VacancyFit, fit_from_match_item, fit_sort_key, normalize_skill
 from careerflow_cli.i18n import country_market_label, country_name, fmt_app_status, fmt_short_day, tr, tr_cli, tr_ui
 from careerflow_cli.personal import STATUS_STYLES
 from careerflow_cli.professions import local_profession
 from careerflow_cli.searches import load_searches
 from careerflow_cli.tui_base import TuiBase
-from careerflow_cli.tui_common import ALL_PROFESSIONS, TUI_CITIES, TUI_CITIES_BY_COUNTRY, VAC_SORTS, _clip, _number
+from careerflow_cli.tui_common import (
+    ALL_PROFESSIONS,
+    TUI_CITIES,
+    TUI_CITIES_BY_COUNTRY,
+    VAC_SORTS,
+    _clip,
+    _number,
+    row_key,
+)
 from careerflow_cli.tui_screens import ProfessionPickerScreen, SavedSearchPickerScreen
+
+
+def _filters_not_shown(spec: dict[str, Any]) -> list[str]:
+    """The filters of a saved search this tab has no control for: `careerflow search run` applies them."""
+    names = [f'--{key.replace("_", "-")}' for key in ('eligibility', 'min_salary', 'exclude', 'since', 'dedupe', 'hide_applied') if spec.get(key)]
+    if isinstance(spec.get('profession'), list) and len(spec['profession']) > 1:
+        names.append('--profession')
+    if spec.get('missing_max') is not None and int(spec['missing_max']) != 1:
+        names.append('--missing-max')
+    return names
 
 
 class VacanciesTab(TuiBase):
@@ -64,7 +81,7 @@ class VacanciesTab(TuiBase):
         if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
             return
         choices = ('', *VACANCY_SOURCES)
-        idx = (choices.index(self._vac_source) + 1) % len(choices)
+        idx = (choices.index(self._vac_source) + 1) % len(choices) if self._vac_source in choices else 0
         self._vac_source = choices[idx]
         self._update_vac_source_pill()
         self._active_table().focus()
@@ -88,7 +105,7 @@ class VacanciesTab(TuiBase):
         if self.query_one('#switcher', ContentSwitcher).current != 'pane-vacancies':
             return
         choices = ('', *WORK_FORMATS)
-        idx = (choices.index(self._vac_format) + 1) % len(choices)
+        idx = (choices.index(self._vac_format) + 1) % len(choices) if self._vac_format in choices else 0
         self._vac_format = choices[idx]
         self._update_vac_format_pill()
         self._active_table().focus()
@@ -105,7 +122,7 @@ class VacanciesTab(TuiBase):
         self._vac_ready_only = not self._vac_ready_only
         self._update_vac_ready_pill()
         self._active_table().focus()
-        self._render_vacancies_table()
+        self._load_vacancies(reset=True)
 
     def action_pick_saved_search(self) -> None:
         if isinstance(self.focused, Input):
@@ -158,6 +175,8 @@ class VacanciesTab(TuiBase):
         self._update_vac_ready_pill()
         self._update_vac_sort_pill()
         self.notify(str(tr(self._lang)['saved_loaded_notify']).format(name=name))
+        if left_out := _filters_not_shown(spec):
+            self.notify(str(tr(self._lang)['saved_left_out']).format(filters=', '.join(left_out)), severity='warning', timeout=10)
         self._load_vacancies(reset=True)
 
     def _open_profession_picker(self) -> None:
@@ -291,24 +310,32 @@ class VacanciesTab(TuiBase):
 
     @work(exclusive=True, group='vacancies')
     async def _load_vacancies(self, *, reset: bool = False, fresh: bool = False) -> None:
-        offset = 0 if reset else len(self._vac_items)
+        query: dict[str, Any] = {
+            'profession': self._vac_profession,
+            'place': self._vac_place or None,
+            'level': self._vac_level or None,
+            'city': self._vac_city or None,
+            'work_format': self._vac_format or None,
+            'q': self._vac_query or None,
+            'has_salary': True if self._vac_salary_only else None,
+            'source': self._vac_source or None,
+            'country': self._country,
+            'offset': 0 if reset else len(self._vac_items),
+            'limit': 25,
+            'fresh': fresh,
+        }
+        ready_only = self._vac_ready_only and bool(self._saved_skills)
+        by_skills = bool(self._saved_skills) and (ready_only or self._vac_sort == 'match')
         try:
-            data = await self.client.market_vacancies(
-                profession=self._vac_profession,
-                place=self._vac_place or None,
-                level=self._vac_level or None,
-                city=self._vac_city or None,
-                work_format=self._vac_format or None,
-                q=self._vac_query or None,
-                has_salary=True if self._vac_salary_only else None,
-                source=self._vac_source or None,
-                country=self._country,
-                offset=offset,
-                limit=25,
-                fresh=fresh,
-            )
+            data = await self._matching_vacancies(query, ready_only=ready_only) if by_skills else None
+            if data is None:
+                data = await self.client.market_vacancies(sort=self._vac_sort, **query)
         except ApiError as error:
             self._show_load_error(error)
+            if reset:  # the rows on the screen answer other filters
+                self._vac_items = []
+                self._vac_total = 0
+                self._render_vacancies_table()
             if not self._vac_items:
                 self.query_one('#vac-detail-body', Static).update(self._load_error_text(error))
             return
@@ -326,13 +353,30 @@ class VacanciesTab(TuiBase):
         self._vac_items = items if reset else [*self._vac_items, *items]
         self._render_vacancies_table()
 
+    async def _matching_vacancies(self, query: dict[str, Any], *, ready_only: bool) -> dict[str, Any] | None:
+        """The page of the whole market in the order of the skills; None from a server that cannot match them."""
+        try:
+            return await self.client.market_vacancies_match(
+                skills=self._saved_skills,
+                sort={'date': 'newest', 'match': 'fit'}.get(self._vac_sort, self._vac_sort),
+                missing_max=1 if ready_only else None,
+                **query,
+            )
+        except ApiError as error:
+            if error.status_code not in {404, 405}:
+                raise
+            return None
+
+    def _vacancy_fit(self, item: dict[str, Any]) -> VacancyFit:
+        return fit_from_match_item(item, self._saved_skills)
+
     def _vacancy_cells(self, item: dict[str, Any]) -> list[Text | str]:
         """One posting in the order of i18n `tables.vac`: title, company, salary, skills, place, format, source."""
         title = str(item.get('title') or '')
         if applied_status_for(item, self._applied_map):
             title = f'✓ {title}'
         salary = format_vacancy_salary(item).replace('KZT', '₸')
-        fit = compute_fit(item.get('skills'), self._saved_skills)
+        fit = self._vacancy_fit(item)
         if not self._saved_skills or fit.total == 0:
             fit_cell = _number('—', TEXT_MUTED)
         elif len(fit.missing) <= 1:
@@ -355,14 +399,14 @@ class VacanciesTab(TuiBase):
         if self._vac_ready_only and self._saved_skills:
             indexed = [
                 pair for pair in indexed
-                if (fit := compute_fit(pair[1].get('skills'), self._saved_skills)).total > 0 and len(fit.missing) <= 1
+                if (fit := self._vacancy_fit(pair[1])).total > 0 and len(fit.missing) <= 1
             ]
 
         if self._vac_sort == 'salary':
             indexed.sort(key=lambda pair: salary_sort_key(pair[1]), reverse=True)
         elif self._vac_sort == 'match':
             indexed.sort(
-                key=lambda pair: fit_sort_key(compute_fit(pair[1].get('skills'), self._saved_skills)),
+                key=lambda pair: fit_sort_key(self._vacancy_fit(pair[1])),
                 reverse=True,
             )
 
@@ -452,7 +496,7 @@ class VacanciesTab(TuiBase):
         if skills:
             user_set = {normalize_skill(s) for s in self._saved_skills}
             if user_set:
-                fit = compute_fit(skills, self._saved_skills)
+                fit = self._vacancy_fit(item)
                 have = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) in user_set]
                 missing = [skill_label(str(raw)) for raw in skills if normalize_skill(str(raw)) not in user_set]
                 out.append('\n' + ui['skills_have'].format(matched=fit.matched, total=fit.total) + '\n', style=f'bold {TEXT}')
@@ -499,7 +543,7 @@ class VacanciesTab(TuiBase):
     @on(DataTable.RowSelected, '#vac-table')
     @on(DataTable.RowHighlighted, '#vac-table')
     def _on_vac_pick(self, event: DataTable.RowSelected | DataTable.RowHighlighted) -> None:
-        key = event.row_key.value
+        key = row_key(event)
         if key is None:
             return
         idx = int(str(key))

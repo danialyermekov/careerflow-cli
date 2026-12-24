@@ -16,6 +16,7 @@ from rich.text import Text
 
 from careerflow_cli.api import CareerFlowClient, source_name
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, pixel_bars
+from careerflow_cli.console import print_error
 from careerflow_cli.export import parse_published_at
 from careerflow_cli.i18n import fmt_app_status, fmt_short_day, tr_cli
 from careerflow_cli.phrases import phrases
@@ -159,7 +160,7 @@ async def run_applications_stats(
     cli = tr_cli(lang)
     stale_days = int(getattr(args, 'stale_days', 7) or 7)
     if stale_days < 1 or stale_days > 90:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] --stale-days must be between 1 and 90.")
+        print_error(console, cli, '--stale-days must be between 1 and 90.')
         return 2
 
     data = await client.list_applications(fresh=True)
@@ -248,7 +249,7 @@ async def run_applications_export(
         ext = out_path.suffix.lower()
         fmt = {'.csv': 'csv', '.json': 'json', '.md': 'md', '.markdown': 'md'}.get(ext, '')
         if not fmt:
-            console.print(f"[bold #EF4444]{cli['error']}:[/] Unsupported extension \"{out_path.name}\". Use .csv, .json, or .md.")
+            print_error(console, cli, f'Unsupported extension "{out_path.name}". Use .csv, .json, or .md.')
             return 2
 
     if fmt == 'json':

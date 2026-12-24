@@ -92,7 +92,10 @@ def test_cli_cities_json_csv_md_and_ru_table(
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
-            return httpx.Response(200, json={'total': len(VACANCIES), 'items': VACANCIES})
+            if request.url.params.get('eligibility'):
+                return httpx.Response(200, json={'total': 1, 'items': []})
+            cities = [{'city': 'almaty', 'count': 612}, {'city': 'astana', 'count': 86}]
+            return httpx.Response(200, json={'total': 700, 'cities': cities, 'items': VACANCIES})
         return httpx.Response(404)
 
     # JSON
@@ -106,7 +109,7 @@ def test_cli_cities_json_csv_md_and_ru_table(
     client_csv = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
     assert main(['cities', '--csv'], client=client_csv) == 0
     rows = list(csv.DictReader(io.StringIO(capsys.readouterr().out)))
-    assert rows[0]['open'] == '2'
+    assert rows[0]['open'] == '612' and rows[0]['sampled'] == '2'  # the market, not the postings that were read
     assert rows[0]['office'] == '1'
     assert rows[0]['hybrid'] == '1'
 
@@ -115,7 +118,7 @@ def test_cli_cities_json_csv_md_and_ru_table(
     assert main(['--lang', 'en', 'cities', '--md'], client=client_md) == 0
     md = capsys.readouterr().out
     assert '| # | Location | Open |' in md
-    assert '| 1 | Almaty | 2 | 40.0% | 1 / 1 / 0 |' in md
+    assert '| 1 | Almaty | 612 | 87.4% | 1 / 1 / 0 |' in md
 
     # Russian Rich output
     client_ru = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)

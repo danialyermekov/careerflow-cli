@@ -286,7 +286,7 @@ def test_personal_subcommands_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys
     monkeypatch.delenv('GOOGLE_API_KEY', raising=False)
     monkeypatch.delenv('ANTHROPIC_API_KEY', raising=False)
     assert main(['ask', 'What should I learn?'], client=make_client()) == 2
-    assert 'GEMINI_API_KEY' in capsys.readouterr().out
+    assert 'GEMINI_API_KEY' in capsys.readouterr().err
 
     # ask with env key -> calls /chat/stream
     monkeypatch.setenv('GEMINI_API_KEY', 'env-only-gemini-key')

@@ -36,21 +36,19 @@ def test_completion_rejects_unknown_shell() -> None:
 def test_completion_stays_in_sync_with_cli_parser_subcommands_and_key_flags() -> None:
     import argparse
 
-    from careerflow_cli.completion import SUBCOMMAND_FLAGS, SUBCOMMANDS
+    from careerflow_cli.completion import grammar
     from careerflow_cli.main import build_parser
 
-    parser = build_parser()
-    sub_action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
-    parser_cmds = set(sub_action.choices.keys())
-
-    assert set(SUBCOMMANDS) == parser_cmds
-    assert set(SUBCOMMAND_FLAGS.keys()) == set(SUBCOMMANDS)
-    assert '--dedupe' in SUBCOMMAND_FLAGS['vacancies']
-    assert '--short' in SUBCOMMAND_FLAGS['digest']
-    assert 'install' in SUBCOMMAND_FLAGS['mcp']
-    assert 'uninstall' in SUBCOMMAND_FLAGS['mcp']
-    assert 'codex' in SUBCOMMAND_FLAGS['mcp']
-    assert '--json' in SUBCOMMAND_FLAGS['show']
+    sub_action = next(a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction))
+    commands = grammar().commands
+    assert set(commands) == set(sub_action.choices)
+    assert {'--dedupe', '--exclude-seen', '--no-cache'} <= {*commands['vacancies'], *grammar().global_flags}
+    assert '--short' in commands['digest']
+    assert {'install', 'uninstall', 'codex', '--dry-run'} <= set(commands['mcp'])
+    assert {'--json', '--skills'} <= set(commands['show'])
+    assert {'stats', '--reason', '--stale-days'} <= set(commands['apps'])
+    assert '--dedupe' in grammar().search_save
+    assert not any(flag in {'-h', '--help'} for words in commands.values() for flag in words)
 
 
 def test_completion_syntax_check_with_host_shell() -> None:

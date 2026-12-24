@@ -115,6 +115,7 @@ TEXT: dict[str, dict[str, object]] = {
         'saved_picker_title': 'LOAD SAVED VACANCY SEARCH',
         'saved_picker_empty': 'No saved searches yet. Save one with: careerflow search save da-kz --profession da --place kz',
         'saved_loaded_notify': 'Loaded saved search: {name}',
+        'saved_left_out': 'Not applied in this tab: {filters}. Run `careerflow search run` for the full search.',
         'picker_hint': 'Enter: select · ↑/↓: move · Esc: cancel',
         'help_close_hint': 'Esc / ? to close',
         'tables': {
@@ -178,11 +179,13 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Open vacancies for selected role (Match/Market/Juniors)\n'
             '  p                 Filter vacancies by profession (on Vacancies)\n'
             '  s                 Cycle vacancy source filter (on Vacancies)\n'
+            '  c / w             Cycle city / work format filter (on Vacancies)\n'
             '  f                 Toggle ready vacancies (<=1 missing skill, on Vacancies)\n'
             '  S                 Load a saved vacancy search (on Vacancies)\n'
             '  a                 Add selected vacancy to Applications (on Vacancies)\n'
             '  d / D             Mark next plan step done / undo (on Match, signed in)\n'
             '  u                 Sign in to CareerFlow account (or open Apps)\n'
+            '  U                 Install the new version, when one is out\n'
             '  e / t             1-3 yrs toggle / Telegram digest (on Juniors)\n'
             '  g                 Switch market country (KZ / RU)\n'
             '  l / r / ? / q     Language / Refresh / Help / Quit\n\n'
@@ -220,6 +223,7 @@ TEXT: dict[str, dict[str, object]] = {
             'vac_table_title': 'Open vacancies ({total} total)',
             'vac_none': 'No vacancies match: {filters}.',
             'vac_none_city': 'Did you mean {cities}?',
+            'city_unknown': 'No city "{city}" in the list of known ones.',
             'vac_none_plain': 'No open vacancies right now.',
             'market_title': 'IT job market {where}',
             'market_counts': '{open} open ({country}: {local}, remote: {remote})',
@@ -270,6 +274,8 @@ TEXT: dict[str, dict[str, object]] = {
             'login_file': 'owner-only credentials file',
             'login_user': 'CareerFlow user',
             'logout_done': 'Signed out',
+            'logout_offline': 'This computer is signed out; remove it from the devices on the account page too.',
+            'logout_kept': 'the sign-in could not be removed: {path} cannot be written.',
             'logout_rest': 'and removed local credentials.',
             'seen_none': 'No seen vacancies recorded yet.',
             'seen_title': 'Seen vacancies ({total} total)',
@@ -383,6 +389,8 @@ TEXT: dict[str, dict[str, object]] = {
             'update_already_latest': 'Already on the latest version ({current}).',
             'update_check_failed': 'Could not check PyPI for updates right now.',
             'update_editable': 'Editable/development install detected. Update with `git pull` instead.',
+            'update_uvx': 'uvx keeps nothing installed to update. For the newest version run `{command}`.',
+            'update_unchanged': 'The update finished, but version {current} is still installed. Close careerflow and run `{command}`.',
             'update_failed': 'Update failed (exit code {code}). Run `{command}` manually after closing careerflow.',
             'update_not_found': 'Installer `{tool}` was not found on PATH. Run `{command}` manually.',
             'update_skipped_version': 'Skipped {latest}. You will be notified again on the next release.',
@@ -460,7 +468,7 @@ TEXT: dict[str, dict[str, object]] = {
             'cities_col_location': 'Location',
             'cities_col_salary': 'Median salary / mo',
             'cities_empty': 'No vacancies matched these filters.',
-            'cities_footnote': 'O / H / R = Office / Hybrid / Remote postings in the scanned sample.',
+            'cities_footnote': 'Open and Share cover the whole market. O / H / R (office / hybrid / remote), salary and skills: the {count} newest postings.',
             'cities_top_range': '--top must be between 1 and 30.',
             # careerflow apps stats / export
             'apps_stats_title': 'Application funnel & stats',
@@ -509,6 +517,7 @@ TEXT: dict[str, dict[str, object]] = {
             'new_none': 'No new vacancies for "{name}".',
             'new_header': 'New vacancies for "{name}" ({count})',
             'new_watching': 'Watching saved searches every {sec}s (Ctrl+C to stop)...',
+            'watch_text_only': '--watch keeps printing to the terminal: use it without --json, --csv, --md and -o.',
             'new_notify_title': 'CareerFlow: {count} new ({name})',
             'watch_min_hint': 'Minimum watch interval is {sec}s (using {sec}s).',
             # analytics: compare, skills, salaries
@@ -533,6 +542,7 @@ TEXT: dict[str, dict[str, object]] = {
             'skills_col_open': 'Open',
             'skills_col_change': 'Δ (pp)',
             'skills_col_trend': 'Trend',
+            'skills_trend_unfiltered': 'The daily history of skills covers the whole market: use --trend without --place and --level.',
             'skills_open_word': 'open',
             'skills_empty': 'No skill breakdown available for these filters.',
             'salaries_header': '{with_salary} of {open} postings state a salary ({pct}%)',
@@ -558,6 +568,7 @@ TEXT: dict[str, dict[str, object]] = {
             'sync_pushed': 'To the account:',
             'sync_linked': 'Already on both sides:',
             'sync_removed': 'Deleted on the site, removed here:',
+            'sync_renamed': 'Renamed on the site and here:',
             'sync_skipped': 'Skipped',
             'sync_nothing': 'Saved searches are the same here and in the account.',
             'sync_unsupported': 'the account has no filter for several professions, --missing-max or --hide-applied',
@@ -570,6 +581,7 @@ TEXT: dict[str, dict[str, object]] = {
             'market_no_data': 'No market data for {market} yet. Check back after the next collection run.',
             'doctor_market': 'Market',
             'digest_market_new': '+{count} new on {day}',
+            'digest_short_open': '{count} open',
             'digest_searches_head': 'Saved searches',
             'digest_searches_empty': 'No saved searches yet. Save one with `careerflow search save <name> --profession da --place kz`.',
             'digest_search_new': '+{count} new',
@@ -698,6 +710,7 @@ TEXT: dict[str, dict[str, object]] = {
         'saved_picker_title': 'ЗАГРУЗИТЬ СОХРАНЁННЫЙ ПОИСК',
         'saved_picker_empty': 'Сохранённых поисков пока нет. Сохрани через: careerflow search save da-kz --profession da --place kz',
         'saved_loaded_notify': 'Загружен поиск: {name}',
+        'saved_left_out': 'В этой вкладке не применены: {filters}. Полный поиск: `careerflow search run`.',
         'picker_hint': 'Enter: выбрать · ↑/↓: перемещение · Esc: отмена',
         'help_close_hint': 'Esc / ? — закрыть',
         'tables': {
@@ -761,11 +774,13 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Вакансии по выбранной профессии (Подбор/Рынок/Джуниоры)\n'
             '  p                 Выбрать профессию для фильтра (на вкладке Вакансии)\n'
             '  s                 Переключить источник вакансий (на вкладке Вакансии)\n'
+            '  c / w             Переключить город / формат работы (на вкладке Вакансии)\n'
             '  f                 Только подходящие (<=1 пробел, на вкладке Вакансии)\n'
             '  S                 Загрузить сохранённый поиск (на вкладке Вакансии)\n'
             '  a                 Добавить выбранную вакансию в отклики (Вакансии)\n'
             '  d / D             Отметить следующий шаг плана / отменить (Подбор, после входа)\n'
             '  u                 Войти в аккаунт CareerFlow (или открыть Отклики)\n'
+            '  U                 Установить новую версию, когда она вышла\n'
             '  e / t             Опыт 1-3 года / Telegram-дайджест (Джуниоры)\n'
             '  g                 Переключить рынок (КЗ / РФ)\n'
             '  l / r / ? / q     Язык / Обновить / Справка / Выход\n\n'
@@ -803,6 +818,7 @@ TEXT: dict[str, dict[str, object]] = {
             'vac_table_title': 'Открытые вакансии (всего {total})',
             'vac_none': 'По фильтрам ничего нет: {filters}.',
             'vac_none_city': 'Возможно, вы имели в виду {cities}?',
+            'city_unknown': 'Города «{city}» нет в списке известных.',
             'vac_none_plain': 'Открытых вакансий сейчас нет.',
             'market_title': 'Рынок IT {where}',
             'market_counts': '{open} открыто ({country}: {local}, удалённо: {remote})',
@@ -853,6 +869,8 @@ TEXT: dict[str, dict[str, object]] = {
             'login_file': 'файл, доступный только вам',
             'login_user': 'пользователь CareerFlow',
             'logout_done': 'Вы вышли',
+            'logout_offline': 'На этом компьютере выход выполнен; убери устройство ещё и на странице аккаунта.',
+            'logout_kept': 'вход не удалён: нет доступа на запись к {path}.',
             'logout_rest': ', ключ на этом компьютере удалён.',
             'seen_none': 'Просмотренных вакансий пока нет.',
             'seen_title': 'Просмотренные вакансии (всего {total})',
@@ -966,6 +984,8 @@ TEXT: dict[str, dict[str, object]] = {
             'update_already_latest': 'Уже установлена последняя версия ({current}).',
             'update_check_failed': 'Не удалось проверить обновления на PyPI.',
             'update_editable': 'Обнаружена editable/dev-установка. Обнови репозиторий через `git pull`.',
+            'update_uvx': 'uvx ничего не устанавливает, обновлять нечего. Новая версия: `{command}`.',
+            'update_unchanged': 'Обновление завершилось, но установлена по-прежнему версия {current}. Закрой careerflow и выполни `{command}`.',
             'update_failed': 'Не удалось обновиться (код {code}). Закрой careerflow и выполни `{command}` вручную.',
             'update_not_found': 'Установщик `{tool}` не найден в PATH. Выполни `{command}` вручную.',
             'update_skipped_version': 'Версия {latest} пропущена. Напомню при следующем релизе.',
@@ -1043,7 +1063,7 @@ TEXT: dict[str, dict[str, object]] = {
             'cities_col_location': 'Локация',
             'cities_col_salary': 'Медианная ЗП / мес',
             'cities_empty': 'По этим фильтрам вакансии не найдены.',
-            'cities_footnote': 'O / H / R = Офис / Гибрид / Удалённо среди проверенных вакансий.',
+            'cities_footnote': 'Число вакансий и доля: весь рынок. O / H / R (офис / гибрид / удалённо), зарплата и навыки: {count} самых новых вакансий.',
             'cities_top_range': 'Значение --top должно быть от 1 до 30.',
             # careerflow apps stats / export
             'apps_stats_title': 'Воронка и статистика откликов',
@@ -1092,6 +1112,7 @@ TEXT: dict[str, dict[str, object]] = {
             'new_none': 'Новых вакансий по поиску "{name}" нет.',
             'new_header': 'Новые вакансии по поиску "{name}" ({count})',
             'new_watching': 'Отслеживаем сохранённые поиски каждые {sec} с (Ctrl+C — выход)...',
+            'watch_text_only': '--watch всё время пишет в терминал: он работает без --json, --csv, --md и -o.',
             'new_notify_title': 'CareerFlow: {count} новых ({name})',
             'watch_min_hint': 'Минимальный интервал опроса — {sec} с (используем {sec} с).',
             # analytics: compare, skills, salaries
@@ -1116,6 +1137,7 @@ TEXT: dict[str, dict[str, object]] = {
             'skills_col_open': 'Откр.',
             'skills_col_change': 'Δ (п.п.)',
             'skills_col_trend': 'Тренд',
+            'skills_trend_unfiltered': 'История навыков по дням есть только по всему рынку: --trend работает без --place и --level.',
             'skills_open_word': 'откр.',
             'skills_empty': 'По этим фильтрам нет данных по навыкам.',
             'salaries_header': 'зарплата указана в {with_salary} из {open} вакансий ({pct}%)',
@@ -1141,6 +1163,7 @@ TEXT: dict[str, dict[str, object]] = {
             'sync_pushed': 'В аккаунт:',
             'sync_linked': 'Уже есть с обеих сторон:',
             'sync_removed': 'Удалены на сайте, убраны и здесь:',
+            'sync_renamed': 'Переименованы на сайте и здесь:',
             'sync_skipped': 'Пропущен',
             'sync_nothing': 'Поиски здесь и в аккаунте совпадают.',
             'sync_unsupported': 'в аккаунте нет фильтров для нескольких профессий, --missing-max и --hide-applied',
@@ -1153,6 +1176,7 @@ TEXT: dict[str, dict[str, object]] = {
             'market_no_data': 'Данных по рынку ({market}) пока нет. Загляни после следующего сбора вакансий.',
             'doctor_market': 'Рынок',
             'digest_market_new': '+{count} новых за {day}',
+            'digest_short_open': '{count} открыто',
             'digest_searches_head': 'Сохранённые поиски',
             'digest_searches_empty': 'Сохранённых поисков пока нет. Сохрани первый: `careerflow search save <name> --profession da --place kz`.',
             'digest_search_new': '+{count} новых',
@@ -1281,6 +1305,7 @@ TEXT: dict[str, dict[str, object]] = {
         'saved_picker_title': 'САҚТАЛҒАН ІЗДЕУДІ ЖҮКТЕУ',
         'saved_picker_empty': 'Сақталған іздеулер жоқ. Мысалы: careerflow search save da-kz --profession da --place kz',
         'saved_loaded_notify': 'Іздеу жүктелді: {name}',
+        'saved_left_out': 'Бұл қойындыда қолданылмады: {filters}. Толық іздеу: `careerflow search run`.',
         'picker_hint': 'Enter: таңдау · ↑/↓: жылжу · Esc: бас тарту',
         'help_close_hint': 'Esc / ? — жабу',
         'tables': {
@@ -1344,11 +1369,13 @@ TEXT: dict[str, dict[str, object]] = {
             '  v                 Таңдалған мамандықтың бос орындары (Іріктеу/Нарық)\n'
             '  p                 Мамандық бойынша сүзу (Бос орындар)\n'
             '  s                 Дереккөз сүзгісін ауыстыру (Бос орындар)\n'
+            '  c / w             Қала / жұмыс форматы сүзгісін ауыстыру (Бос орындар)\n'
             '  f                 Тек қолайлы (<=1 кемшілік, Бос орындар)\n'
             '  S                 Сақталған іздеуді жүктеу (Бос орындар)\n'
             '  a                 Бос орынды өтінімдерге қосу (Бос орындар)\n'
             '  d / D             Келесі қадамды белгілеу / қайтару (Іріктеу, кірген соң)\n'
             '  u                 CareerFlow аккаунтына кіру (немесе Өтінімдер)\n'
+            '  U                 Жаңа нұсқа шыққанда оны орнату\n'
             '  e / t             1-3 жыл тәжірибе / Telegram дайджесті (Джуниорлар)\n'
             '  g                 Нарықты ауыстыру (ҚЗ / РФ)\n'
             '  l / r / ? / q     Тіл / Жаңарту / Анықтама / Шығу\n\n'
@@ -1386,6 +1413,7 @@ TEXT: dict[str, dict[str, object]] = {
             'vac_table_title': 'Ашық бос орындар (барлығы {total})',
             'vac_none': 'Сүзгілер бойынша ештеңе жоқ: {filters}.',
             'vac_none_city': 'Мүмкін, {cities} болар?',
+            'city_unknown': '«{city}» қаласы белгілі қалалар тізімінде жоқ.',
             'vac_none_plain': 'Қазір ашық бос орын жоқ.',
             'market_title': '{where} IT нарығы',
             'market_counts': '{open} ашық ({country}: {local}, қашықтан: {remote})',
@@ -1436,6 +1464,8 @@ TEXT: dict[str, dict[str, object]] = {
             'login_file': 'тек сізге ашық файл',
             'login_user': 'CareerFlow пайдаланушысы',
             'logout_done': 'Сіз шықтыңыз',
+            'logout_offline': 'Бұл компьютерден шықтыңыз; құрылғыны аккаунт бетінен де алып тастаңыз.',
+            'logout_kept': 'кіру деректері өшірілмеді: {path} файлына жазу мүмкін емес.',
             'logout_rest': ', осы компьютердегі кілт жойылды.',
             'seen_none': 'Қаралған бос орындар әзірге жоқ.',
             'seen_title': 'Қаралған бос орындар (барлығы {total})',
@@ -1549,6 +1579,8 @@ TEXT: dict[str, dict[str, object]] = {
             'update_already_latest': 'Соңғы нұсқа орнатылған ({current}).',
             'update_check_failed': 'PyPI жүйесінен жаңартуларды тексеру мүмкін болмады.',
             'update_editable': 'Editable/dev орнату анықталды. `git pull` арқылы жаңартыңыз.',
+            'update_uvx': 'uvx ештеңе орнатпайды, жаңартатын нәрсе жоқ. Жаңа нұсқа: `{command}`.',
+            'update_unchanged': 'Жаңарту аяқталды, бірақ әлі {current} нұсқасы тұр. careerflow жауып, `{command}` орындаңыз.',
             'update_failed': 'Жаңарту сәтсіз аяқталды (код {code}). careerflow жауып, `{command}` командасын қолмен орындаңыз.',
             'update_not_found': '`{tool}` орнатқышы PATH ішінен табылмады. `{command}` командасын қолмен орындаңыз.',
             'update_skipped_version': '{latest} өткізілді. Келесі релиз шыққанда еске саламын.',
@@ -1626,7 +1658,7 @@ TEXT: dict[str, dict[str, object]] = {
             'cities_col_location': 'Орналасуы',
             'cities_col_salary': 'Медиандық ЖА / ай',
             'cities_empty': 'Бұл сүзгілер бойынша бос орындар табылмады.',
-            'cities_footnote': 'O / H / R = Кеңсе / Гибрид / Қашықтан тексерілген бос орындар ішінен.',
+            'cities_footnote': 'Бос орын саны мен үлесі: бүкіл нарық. O / H / R (кеңсе / гибрид / қашықтан), жалақы мен дағдылар: ең жаңа {count} бос орын.',
             'cities_top_range': '--top мәні 1 мен 30 аралығында болуы керек.',
             # careerflow apps stats / export
             'apps_stats_title': 'Өтінімдер воронкасы мен статистикасы',
@@ -1675,6 +1707,7 @@ TEXT: dict[str, dict[str, object]] = {
             'new_none': '"{name}" іздеуі бойынша жаңа бос орындар жоқ.',
             'new_header': '"{name}" іздеуі бойынша жаңа бос орындар ({count})',
             'new_watching': 'Сақталған іздеулерді әр {sec} с сайын тексереміз (Ctrl+C — шығу)...',
+            'watch_text_only': '--watch терминалға үздіксіз жазады: --json, --csv, --md және -o параметрлерінсіз жұмыс істейді.',
             'new_notify_title': 'CareerFlow: {count} жаңа ({name})',
             'watch_min_hint': 'Ең аз интервал — {sec} с ({sec} с қолданылады).',
             # analytics: compare, skills, salaries
@@ -1699,6 +1732,7 @@ TEXT: dict[str, dict[str, object]] = {
             'skills_col_open': 'Ашық',
             'skills_col_change': 'Δ (п.т.)',
             'skills_col_trend': 'Тренд',
+            'skills_trend_unfiltered': 'Дағдылардың күндік тарихы тек бүкіл нарық бойынша бар: --trend --place және --level параметрлерінсіз жұмыс істейді.',
             'skills_open_word': 'ашық',
             'skills_empty': 'Бұл сүзгілер бойынша дағды деректері жоқ.',
             'salaries_header': '{open} бос орынның {with_salary}-де жалақы көрсетілген ({pct}%)',
@@ -1724,6 +1758,7 @@ TEXT: dict[str, dict[str, object]] = {
             'sync_pushed': 'Аккаунтқа:',
             'sync_linked': 'Екі жақта да бар:',
             'sync_removed': 'Сайтта жойылған, мұнда да алынды:',
+            'sync_renamed': 'Сайтта және мұнда атауы өзгерді:',
             'sync_skipped': 'Өткізілді',
             'sync_nothing': 'Мұндағы және аккаунттағы іздеулер бірдей.',
             'sync_unsupported': 'аккаунтта бірнеше мамандық, --missing-max және --hide-applied сүзгілері жоқ',
@@ -1736,6 +1771,7 @@ TEXT: dict[str, dict[str, object]] = {
             'market_no_data': '{market} нарығы бойынша деректер әлі жоқ. Келесі жинаудан кейін тексеріңіз.',
             'doctor_market': 'Нарық',
             'digest_market_new': '{day} күні +{count} жаңа',
+            'digest_short_open': '{count} ашық',
             'digest_searches_head': 'Сақталған іздеулер',
             'digest_searches_empty': 'Сақталған іздеулер әзірге жоқ. Мысалы: `careerflow search save <name> --profession da --place kz`.',
             'digest_search_new': '+{count} жаңа',
