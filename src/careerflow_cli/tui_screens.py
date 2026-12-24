@@ -22,7 +22,15 @@ from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count
 from careerflow_cli.config import normalize_country
 from careerflow_cli.i18n import country_name, country_short, tr
 from careerflow_cli.personal import default_device_name
-from careerflow_cli.professions import ALIASES, PROFESSIONS, format_professions, local_profession, profession_slug
+from careerflow_cli.professions import (
+    ALIASES,
+    LANGUAGE_ALIASES,
+    LANGUAGES,
+    PROFESSIONS,
+    format_professions,
+    local_profession,
+    profession_slug,
+)
 from careerflow_cli.tui_common import ALL_PROFESSIONS
 
 
@@ -99,7 +107,7 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
         self._current = current
         by_name = {str(row['profession']): int(row.get('open', 0)) for row in professions if row.get('profession')}
         ordered = [str(row['profession']) for row in professions if row.get('profession')]
-        for name in PROFESSIONS:
+        for name in PROFESSIONS + LANGUAGES:  # a language has no count here: it is counted in its professions
             if name not in by_name:
                 ordered.append(name)
         self._entries: list[tuple[str, int]] = [(name, by_name.get(name, 0)) for name in ordered]
@@ -126,7 +134,7 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
         table.clear()
         self._row_keys = []
         needle = query.strip().lower()
-        alias_target = ALIASES.get(needle)
+        alias_target = (ALIASES | LANGUAGE_ALIASES).get(needle)
         all_label = str(tr(self._lang)['all_professions'])
         total_open = sum(cnt for _, cnt in self._entries)
         if not needle or all_label.lower().startswith(needle) or 'all'.startswith(needle):
