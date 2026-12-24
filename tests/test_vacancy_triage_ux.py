@@ -46,7 +46,7 @@ def test_last_replays_cache_offline_in_all_formats(
 
     # Empty cache returns exit code 2.
     assert main(['last']) == 2
-    assert 'careerflow vacancies' in capsys.readouterr().out
+    assert 'careerflow vacancies' in capsys.readouterr().err
 
     # Populate cache and verify `last` makes zero HTTP calls.
     save_last_vacancies(_sample_vacancies(3), path=cache_file)
@@ -112,16 +112,16 @@ def test_open_supports_multiple_indices_ranges_and_guardrails(
 
     # Guardrail: >10 at once rejected cleanly without opening any tabs.
     assert main(['open', '1-11'], client=client) == 2
-    assert 'at most 10' in capsys.readouterr().out
+    assert 'at most 10' in capsys.readouterr().err
     assert opened_urls == []
 
     # Invalid range & non-numeric token rejected cleanly.
     assert main(['open', '5-2'], client=client) == 2
-    assert 'Invalid vacancy number or range' in capsys.readouterr().out
+    assert 'Invalid vacancy number or range' in capsys.readouterr().err
     assert main(['open', 'abc'], client=client) == 2
-    assert 'Invalid vacancy number or range' in capsys.readouterr().out
+    assert 'Invalid vacancy number or range' in capsys.readouterr().err
     assert main(['open', '99'], client=client) == 2
-    assert 'out of range' in capsys.readouterr().out
+    assert 'out of range' in capsys.readouterr().err
 
 
 def test_search_run_and_show_do_not_mutate_seen_and_support_exports(
@@ -153,7 +153,7 @@ def test_search_run_and_show_do_not_mutate_seen_and_support_exports(
 
     # Unknown search returns exit 2.
     assert main(['search', 'run', 'missing'], client=client) == 2
-    assert 'not found' in capsys.readouterr().out
+    assert 'not found' in capsys.readouterr().err
 
     # `search run` displays all 3 items (including already-seen hh-1001), does NOT modify seen, updates last cache.
     assert main(['search', 'run', 'ds-astana'], client=client) == 0

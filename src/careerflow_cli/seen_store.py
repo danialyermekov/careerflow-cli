@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from careerflow_cli.config import config_path
-from careerflow_cli.storage import read_json_dict, write_json
+from careerflow_cli.storage import file_lock, read_json_dict, write_json
 
 DEFAULT_SEEN_BUCKET = 'default'
 MAX_SEEN_PER_BUCKET = 2000
@@ -143,22 +143,17 @@ def mark_seen(
 ) -> tuple[int, int]:
     """Add URLs/items to `bucket`; returns `(newly_added_count, total_in_bucket)`."""
     norm = normalize_bucket(bucket)
-    buckets = load_seen_buckets(path)
-    entries = list(buckets.get(norm, []))
-    existing = {e['key'] for e in entries}
+    keys = dict.fromkeys(key for raw in values if (key := normalize_seen_key(raw)))
     now_iso = datetime.now(UTC).isoformat(timespec='seconds')
-    added = 0
-    for raw in values:
-        key = normalize_seen_key(raw)
-        if not key or key in existing:
-            continue
-        existing.add(key)
-        entries.append({'key': key, 'seen_at': now_iso})
-        added += 1
-    if added or entries:
-        buckets[norm] = entries[-MAX_SEEN_PER_BUCKET:]
-        save_seen_buckets(buckets, path)
-    return added, len(buckets.get(norm, []))
+    with file_lock(path or seen_store_path()):
+        buckets = load_seen_buckets(path)
+        entries = list(buckets.get(norm, []))
+        existing = {e['key'] for e in entries}
+        new = [{'key': key, 'seen_at': now_iso} for key in keys if key not in existing]
+        if new:
+            buckets[norm] = [*entries, *new][-MAX_SEEN_PER_BUCKET:]
+            save_seen_buckets(buckets, path)
+        return len(new), len(buckets.get(norm, []))
 
 
 def unmark_seen(
@@ -171,35 +166,32 @@ def unmark_seen(
     norm = normalize_bucket(bucket)
     to_remove = {normalize_seen_key(v) for v in values}
     to_remove.discard('')
-    buckets = load_seen_buckets(path)
-    entries = list(buckets.get(norm, []))
-    if not entries or not to_remove:
-        return 0, len(entries)
-    kept = [e for e in entries if e['key'] not in to_remove]
-    removed = len(entries) - len(kept)
-    if removed:
-        if kept:
-            buckets[norm] = kept
-        else:
-            buckets.pop(norm, None)
-        save_seen_buckets(buckets, path)
+    with file_lock(path or seen_store_path()):
+        buckets = load_seen_buckets(path)
+        entries = list(buckets.get(norm, []))
+        kept = [e for e in entries if e['key'] not in to_remove]
+        removed = len(entries) - len(kept)
+        if removed:
+            buckets[norm] = kept  # an emptied bucket is not written
+            save_seen_buckets(buckets, path)
     return removed, len(kept)
 
 
 def clear_seen(*, bucket: str | None = None, path: Path | None = None) -> dict[str, int]:
     """Clear one bucket or all buckets (`bucket=None` or `bucket='*'`); returns `{bucket: cleared_count}`."""
-    buckets = load_seen_buckets(path)
-    if not buckets:
-        return {}
-    if bucket is None or str(bucket).strip() in {'', '*', 'all'}:
-        cleared = {name: len(entries) for name, entries in buckets.items()}
-        save_seen_buckets({}, path)
-        return cleared
-    norm = normalize_bucket(bucket)
-    removed = len(buckets.pop(norm, []))
-    if removed:
-        save_seen_buckets(buckets, path)
-    return {norm: removed}
+    with file_lock(path or seen_store_path()):
+        buckets = load_seen_buckets(path)
+        if not buckets:
+            return {}
+        if bucket is None or str(bucket).strip() in {'', '*', 'all'}:
+            cleared = {name: len(entries) for name, entries in buckets.items()}
+            save_seen_buckets({}, path)
+            return cleared
+        norm = normalize_bucket(bucket)
+        removed = len(buckets.pop(norm, []))
+        if removed:
+            save_seen_buckets(buckets, path)
+        return {norm: removed}
 
 
 def list_seen_summary(

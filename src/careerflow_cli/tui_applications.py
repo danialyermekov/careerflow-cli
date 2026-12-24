@@ -15,7 +15,7 @@ from careerflow_cli.i18n import fmt_app_status, fmt_short_day, format_api_error,
 from careerflow_cli.personal import STATUS_STYLES
 from careerflow_cli.professions import local_profession
 from careerflow_cli.tui_base import TuiBase
-from careerflow_cli.tui_common import _clip, _kpi_markup
+from careerflow_cli.tui_common import _clip, _kpi_markup, row_key
 
 
 class ApplicationsTab(TuiBase):
@@ -82,7 +82,7 @@ class ApplicationsTab(TuiBase):
             data = await self.client.list_applications(fresh=fresh)
         except ApiError as error:
             base.query_one('#apps-detail-body', Static).update(
-                f'[{RED}]{format_api_error(error, self._lang, default_url=self.client.base_url)}[/]'
+                Text(format_api_error(error, self._lang, default_url=self.client.base_url), style=RED)
             )
             return
         self._apps_loaded = True
@@ -192,7 +192,7 @@ class ApplicationsTab(TuiBase):
     @on(DataTable.RowSelected, '#apps-table')
     @on(DataTable.RowHighlighted, '#apps-table')
     def _on_app_pick(self, event: DataTable.RowSelected | DataTable.RowHighlighted) -> None:
-        key = event.row_key.value
+        key = row_key(event)
         if key is None:
             return
         found = next((item for item in self._apps_items if str(item.get('id')) == str(key)), None)

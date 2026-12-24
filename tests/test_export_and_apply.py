@@ -192,7 +192,7 @@ def test_vacancies_cli_sort_since_hide_applied_md_and_output(
 
     # 4. --hide-applied while logged out returns exit 2 with clear guidance.
     assert main(['vacancies', '--hide-applied'], client=anon) == 2
-    assert 'careerflow login' in capsys.readouterr().out
+    assert 'careerflow login' in capsys.readouterr().err
 
     # 5. Export to CSV and append from a second run.
     csv_path = tmp_path / 'out' / 'shortlist.csv'
@@ -204,7 +204,7 @@ def test_vacancies_cli_sort_since_hide_applied_md_and_output(
 
     # 6. --append without -o fails with exit 2.
     assert main(['vacancies', '--append'], client=anon) == 2
-    assert '--append' in capsys.readouterr().out
+    assert '--append' in capsys.readouterr().err
 
 
 def test_apply_by_index_and_new_export_append(
@@ -243,7 +243,7 @@ def test_apply_by_index_and_new_export_append(
 
     # Empty cache -> exit 2.
     assert main(['apply', '1'], client=authed) == 2
-    assert 'Run `careerflow vacancies` first' in capsys.readouterr().out
+    assert 'Run `careerflow vacancies` first' in capsys.readouterr().err
 
     # Populate cache via `vacancies`, then `apply 2 --note "sent cv"`.
     assert main(['vacancies'], client=authed) == 0
@@ -260,9 +260,9 @@ def test_apply_by_index_and_new_export_append(
 
     # Out-of-range and invalid target -> exit 2.
     assert main(['apply', '99'], client=authed) == 2
-    assert 'out of range' in capsys.readouterr().out
+    assert 'out of range' in capsys.readouterr().err
     assert main(['apply', 'not-a-url'], client=authed) == 2
-    assert 'careerflow apply 2' in capsys.readouterr().out
+    assert 'careerflow apply 2' in capsys.readouterr().err
 
     # `careerflow new` supports `-o ... --append`.
     save_search('de-all', {'limit': 20}, path=searches_file)

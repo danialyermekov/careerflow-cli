@@ -138,6 +138,7 @@ class TuiBase(App[tuple[str, str] | None]):
     def _render_ticker(self) -> None:
         open_n, jun_n, updated = self._ticker_counts
         if not open_n and not updated:
+            self._base().query_one('#hud-ticker', Static).update('')
             return
         ui = tr_ui(self._lang)
         day = fmt_short_day(updated, self._lang)

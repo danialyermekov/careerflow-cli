@@ -107,12 +107,12 @@ def test_network_error_messages_are_localized(
 
     c1 = CareerFlowClient('https://careerflow.live', retries=0, retry_delay=0.0, transport=httpx.MockTransport(down))
     assert main(['--lang', lang, 'market'], client=c1) == 1
-    out1 = ' '.join(capsys.readouterr().out.split())
+    out1 = ' '.join(capsys.readouterr().err.split())
     assert unreachable_hint in out1 and 'Traceback' not in out1
 
     c2 = CareerFlowClient('https://careerflow.live', retries=0, retry_delay=0.0, transport=httpx.MockTransport(timeout))
     assert main(['--lang', lang, 'market'], client=c2) == 1
-    out2 = ' '.join(capsys.readouterr().out.split())
+    out2 = ' '.join(capsys.readouterr().err.split())
     assert cold_start_hint in out2 and 'Traceback' not in out2
 
 

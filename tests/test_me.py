@@ -188,7 +188,7 @@ def test_careerflow_me_missing_skills_returns_exit_2(
     monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en', skills=[]))
     client = CareerFlowClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={})), retries=0)
     assert main(['me'], client=client) == 2
-    assert 'careerflow config --skills' in capsys.readouterr().out
+    assert 'careerflow config --skills' in capsys.readouterr().err
 
 
 def test_careerflow_me_uses_account_skills_when_signed_in(

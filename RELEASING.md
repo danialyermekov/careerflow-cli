@@ -34,4 +34,4 @@
 7. **Update package-manager manifests** (separate PR after the GitHub Release wheel is live):
    - Download `careerflow_cli-X.Y.Z-py3-none-any.whl` from the GitHub Release and compute its SHA-256.
    - Update `bucket/careerflow.json` (Scoop) with the new `version`, `url`, and `hash`.
-   - Update `packaging/homebrew/careerflow.rb` (and tap repo if published) and `packaging/winget/` manifests when applicable.
+   - Run `uv run --locked --no-dev python packaging/homebrew/update_formula.py X.Y.Z` (and copy the formula to the tap repo if published), and update `packaging/winget/` manifests when applicable.

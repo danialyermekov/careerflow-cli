@@ -191,8 +191,8 @@ def test_digest_short_mode(
     joined = '\n'.join(out)
     assert '1 850' in joined
     assert 'ds-kz +1 (1 ready)' in joined
-    assert '5 total' in joined
-    assert '1 stale >=7d' in joined
+    assert '5 tracked' in joined
+    assert 'Waiting >=7d without reply: 1' in ' '.join(joined.split())
 
 
 def test_rich_markup_escaping_in_show_open_and_apply(

@@ -209,9 +209,12 @@ async def test_tool_compare_professions() -> None:
     client, _ = _make_mock_client()
     async with client:
         res = await tool_compare_professions(client, professions=['da', 'ds'], place='kz')
+        whole = await tool_compare_professions(client, professions=['da', 'ds'])
     assert res['updated'] == '2026-12-18'
     assert [p['profession'] for p in res['professions']] == ['Data Analyst', 'Data Scientist']
-    assert res['professions'][0]['junior_open'] == 8
+    # The server counts juniors in the whole market only, so they are not shown next to filtered numbers.
+    assert whole['professions'][0]['junior_open'] == 8
+    assert 'junior_open' not in res['professions'][0]
     assert res['professions'][0]['with_salary'] == 12
     assert res['professions'][0]['salaries'][0] == {
         'currency': 'KZT',

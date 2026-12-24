@@ -122,7 +122,7 @@ def test_vacancies_fit_sorting_missing_max_and_top_missing_summary(
     # 4. --fit with no skills from any source exits with code 2.
     monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='ru', skills=[]))
     assert main(['vacancies', '--fit'], client=client) == 2
-    assert 'Навыки для расчёта совпадения не найдены' in capsys.readouterr().out
+    assert 'Навыки для расчёта совпадения не найдены' in capsys.readouterr().err
 
 
 async def test_tui_vacancies_fit_column_and_match_sort() -> None:

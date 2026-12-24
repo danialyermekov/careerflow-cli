@@ -159,7 +159,7 @@ async def tool_get_cities_breakdown(
     limit: int = 150,
 ) -> dict[str, Any]:
     """Compare cities using authoritative server `cities` counts, plus sample-based format, salary, and skill stats."""
-    from careerflow_cli.cities import compute_city_breakdown
+    from careerflow_cli.cities import compute_city_breakdown, fetch_location_counts
 
     resolved_country = normalize_country(country)
     resolved_prof = profession_value(resolve_professions(profession)) if profession else None
@@ -178,70 +178,27 @@ async def tool_get_cities_breakdown(
     items = list(data.get('items') or [])
     total_open = int(data.get('total') or 0)
 
-    # Authoritative server-side city counts across the full filtered market
-    server_cities: dict[str, int] = {}
-    for entry in data.get('cities') or []:
-        if not isinstance(entry, dict):
-            continue
-        slug = str(entry.get('city') or '').strip().lower()
-        cnt = int(entry.get('count') or entry.get('open') or 0)
-        if slug and cnt > 0:
-            server_cities[slug] = server_cities.get(slug, 0) + cnt
-
-    sampled_rows = compute_city_breakdown(items, lang='en', top=max(clamped_top * 2, 50))
-    sampled_by_key = {str(r['key']).lower(): r for r in sampled_rows}
-
-    merged_rows: list[dict[str, Any]] = []
-    seen_keys: set[str] = set()
-
-    for slug, srv_count in server_cities.items():
-        seen_keys.add(slug)
-        sample_row = sampled_by_key.get(slug)
-        share_pct = round(srv_count / total_open * 100.0, 1) if total_open > 0 else 0.0
-        row: dict[str, Any] = {
-            'location': city_label(slug, 'en') or slug.capitalize(),
-            'slug': slug,
-            'open': srv_count,
+    counts = await fetch_location_counts(
+        client, data, profession=resolved_prof, level=resolved_level, source=resolved_source, country=resolved_country,
+    ) if total_open else {}
+    locations = [
+        {
+            'location': row['location'],
+            'slug': row['key'],
+            'open': row['open'],
             'count_source': 'server',
-            'share_pct': share_pct,
-            'sampled_open': int(sample_row['open']) if sample_row else 0,
+            'share_pct': row['share_pct'],
+            'sampled_open': row['sampled'],
+            **({
+                'sample_formats': {'office': row['office'], 'hybrid': row['hybrid'], 'remote': row['remote']},
+                'sample_with_salary': row['with_salary'],
+                'sample_hourly': row['hourly'],
+            } if row['sampled'] else {}),
+            **({'sample_salaries': row['medians']} if row['medians'] else {}),
+            **({'sample_top_skills': row['top_skills'][:4]} if row['top_skills'] else {}),
         }
-        if sample_row:
-            row['sample_formats'] = {
-                'office': sample_row['office'],
-                'hybrid': sample_row['hybrid'],
-                'remote': sample_row['remote'],
-            }
-            row['sample_with_salary'] = sample_row['with_salary']
-            row['sample_hourly'] = sample_row['hourly']
-            if sample_row.get('medians'):
-                row['sample_salaries'] = sample_row['medians']
-            if sample_row.get('top_skills'):
-                row['sample_top_skills'] = sample_row['top_skills'][:4]
-        merged_rows.append(row)
-
-    for key, sample_row in sampled_by_key.items():
-        if key in seen_keys:
-            continue
-        merged_rows.append({
-            'location': sample_row['location'],
-            'slug': key,
-            'open': int(sample_row['open']),
-            'count_source': 'sample',
-            'share_pct': sample_row['share_pct'],
-            'sampled_open': int(sample_row['open']),
-            'sample_formats': {
-                'office': sample_row['office'],
-                'hybrid': sample_row['hybrid'],
-                'remote': sample_row['remote'],
-            },
-            'sample_with_salary': sample_row['with_salary'],
-            'sample_hourly': sample_row['hourly'],
-            **({'sample_salaries': sample_row['medians']} if sample_row.get('medians') else {}),
-            **({'sample_top_skills': sample_row['top_skills'][:4]} if sample_row.get('top_skills') else {}),
-        })
-
-    merged_rows.sort(key=lambda r: (-int(r['open']), str(r['location'])))
+        for row in compute_city_breakdown(items, lang='en', top=clamped_top, counts=counts)
+    ]
 
     return {
         'updated': data.get('updated'),
@@ -253,12 +210,12 @@ async def tool_get_cities_breakdown(
         'sample_size': len(items),
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'sample_note': (
-            f'City open counts with count_source="server" cover the full market; '
+            'Open counts and shares cover the full market; '
             f'sample_formats, sample_salaries (min {MIN_SALARY_SAMPLE} per currency, month/annual only), '
             f'and sample_top_skills are computed from {len(items)} sampled postings.'
         ),
         'top_cities_note': TOP_CITIES_NOTE,
-        'locations': merged_rows[:clamped_top],
+        'locations': locations,
     }
 
 

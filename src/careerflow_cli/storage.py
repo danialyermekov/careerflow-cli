@@ -6,6 +6,8 @@ import os
 import secrets
 import shutil
 import sys
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,39 @@ def write_text_atomic(path: Path, text: str) -> None:
             tmp.unlink(missing_ok=True)
 
 
+def _try_lock(handle: Any) -> bool:
+    try:
+        if sys.platform == 'win32':
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+@contextlib.contextmanager
+def file_lock(path: Path, *, timeout: float = 5.0) -> Iterator[None]:
+    """Hold `path` for a read, a change and a write, so that two programs (the CLI and the MCP server) do not drop each
+    other's changes. Closing the lock file frees it. Where it cannot be had in `timeout` seconds, the work goes on without."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.with_name(f'.{path.name}.lock').open('ab')
+    except OSError:  # a read-only folder: the write itself will say so
+        yield
+        return
+    with handle:
+        deadline = time.monotonic() + timeout
+        while not _try_lock(handle) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        yield
+
+
 def keep_broken(path: Path, error: Exception) -> None:
     """Copy a file that cannot be parsed to `<name>.bak` and say so on stderr: the next save writes over the original."""
     backup = path.with_name(path.name + '.bak')
@@ -42,7 +77,7 @@ def read_json_dict(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
         if not isinstance(data, dict):
             raise ValueError('not a JSON object')  # noqa: TRY004 - handled with the parse errors below
     except (OSError, ValueError) as error:

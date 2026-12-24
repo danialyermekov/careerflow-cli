@@ -1,6 +1,7 @@
 """Lightweight CLI entry point that avoids importing TUI/HTTP/keyring libraries for fast paths."""
 from __future__ import annotations
 
+import io
 import sys
 
 from careerflow_cli import __version__
@@ -17,7 +18,18 @@ def _extract_fast_mcp_api_url(argv: list[str]) -> tuple[bool, str | None]:
     return False, None
 
 
+def _write_utf8() -> None:
+    """Piped or redirected on Windows, the output would be in a code page without Cyrillic or box characters."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            if stream.isatty():
+                stream.reconfigure(errors='replace')
+            else:
+                stream.reconfigure(encoding='utf-8')
+
+
 def cli(argv: list[str] | None = None) -> int:
+    _write_utf8()
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw in (['--version'], ['-V']):
         print(f'careerflow {__version__}')

@@ -115,6 +115,8 @@ async def test_tool_get_cities_breakdown_uses_server_city_counts_and_labels_samp
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
+            if eligibility := request.url.params.get('eligibility'):
+                return httpx.Response(200, json={'total': {'worldwide': 250, 'kz_listed': 8}[eligibility], 'items': []})
             return httpx.Response(
                 200,
                 json={
@@ -153,6 +155,9 @@ async def test_tool_get_cities_breakdown_uses_server_city_counts_and_labels_samp
     assert by_slug['astana']['open'] == 310
     assert by_slug['astana']['sampled_open'] == 0
     assert by_slug['shymkent']['open'] == 40
+    # The remote buckets are counted over the market too: 1200 - 912 in cities - 250 - 8 are elsewhere in the country.
+    assert by_slug['__worldwide__']['open'] == 250 and by_slug['__worldwide__']['sampled_open'] == 1
+    assert by_slug['__kz_listed__']['open'] == 8 and by_slug['__kz_other__']['open'] == 30
 
 
 async def test_profile_tool_and_match_auto_skills(tmp_path: Path) -> None:

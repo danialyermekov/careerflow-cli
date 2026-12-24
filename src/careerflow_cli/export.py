@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from careerflow_cli.api import city_label, source_name
+from careerflow_cli.api import CURRENCY_TO_KZT, city_label, source_name
 from careerflow_cli.charts import skill_label
 from careerflow_cli.fit import VacancyFit
 from careerflow_cli.i18n import fmt_app_status, tr_cli
@@ -19,7 +19,6 @@ _MIN_SALARY_RE = re.compile(
     r'^\s*([$€₽])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге|руб\.?|₽)?\s*$',
     re.IGNORECASE,
 )
-_CURRENCY_TO_KZT = {'KZT': 1.0, 'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}
 _MD_LINK_RE = re.compile(r'\]\((https?://[^)\s]+)\)')
 
 EXPORT_FORMATS = ('csv', 'json', 'jsonl', 'md')
@@ -135,13 +134,16 @@ def _country_place_label(country_code: str, lang: str = 'en') -> str:
     return _COUNTRY_PLACE_LABELS.get(lang, _COUNTRY_PLACE_LABELS['en']).get(code, code)
 
 
+_PLACES = {'en': ('Worldwide', 'Remote'), 'ru': ('Мир', 'Удалённо'), 'kk': ('Әлем', 'Қашықтан')}
+
+
 def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en') -> str:
     """Return city + format when known (e.g. `Astana · Office`, `Moscow · Hybrid`), else country or `Worldwide`/`Remote`."""
     city = city_label(item.get('location_city'), lang)
     raw_fmt = str(item.get('work_format') or '').strip().lower()
     loc_country = str(item.get('location_country') or '').strip().upper()
     if item.get('is_remote') and item.get('worldwide'):
-        return 'Worldwide'
+        return _PLACES[lang if lang in _PLACES else 'en'][0]
     if city:
         if raw_fmt in {'office', 'hybrid', 'remote'}:
             return f'{city} · {format_work_format(raw_fmt, lang)}'
@@ -154,10 +156,10 @@ def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en') -> str:
     if loc_country and not item.get('is_remote'):
         return _country_place_label(loc_country, lang)
     if item.get('is_remote') or raw_fmt == 'remote':
-        return 'Remote'
+        return _PLACES[lang if lang in _PLACES else 'en'][1]
     if loc_country:
         return _country_place_label(loc_country, lang)
-    return 'Remote'
+    return _PLACES[lang if lang in _PLACES else 'en'][1]
 
 
 def _compact_amount(val: float) -> str:
@@ -211,23 +213,6 @@ def format_vacancy_salary(item: dict[str, Any]) -> str:
     return f'≤{prefix}{_compact_amount(hi)}{suffix}{period_suffix}'
 
 
-def salary_sort_key(item: dict[str, Any]) -> float:
-    """Rough monthly KZT-equivalent ordering weight so KZT, USD, EUR, and RUB postings sort sensibly."""
-    lo = item.get('salary_min') or 0
-    hi = item.get('salary_max') or 0
-    mid = (lo + hi) / 2 if (lo and hi) else (lo or hi)
-    if not mid:
-        return -1.0
-    period = str(item.get('salary_period') or '').lower()
-    if period in {'annual', 'year', 'yearly'}:
-        mid /= 12.0
-    elif period in {'hour', 'hourly'}:
-        mid *= 160.0
-    currency = str(item.get('salary_currency') or '').upper()
-    mult = _CURRENCY_TO_KZT.get(currency, 1.0)
-    return float(mid) * mult
-
-
 def parse_min_salary(raw: str, *, default_country: str = 'kz') -> float:
     """Parse a human-friendly monthly salary threshold (e.g. `500k`, `200k₽`, `180k руб`, `$3k`, `2500eur`) into KZT."""
     cleaned = re.sub(r'[\s_]+', '', str(raw or ''))
@@ -258,7 +243,7 @@ def parse_min_salary(raw: str, *, default_country: str = 'kz') -> float:
             cur = 'RUB'
         else:
             cur = low.upper()
-    return amount * _CURRENCY_TO_KZT.get(cur, 1.0)
+    return amount * CURRENCY_TO_KZT.get(cur, 1.0)
 
 
 def market_min_salary(threshold_kzt: float | None, country: str | None) -> int | None:
@@ -266,7 +251,7 @@ def market_min_salary(threshold_kzt: float | None, country: str | None) -> int |
     if threshold_kzt is None:
         return None
     currency = 'RUB' if str(country or 'kz').strip().lower() == 'ru' else 'KZT'
-    return min(max(1, int(threshold_kzt / _CURRENCY_TO_KZT[currency])), 100_000_000)
+    return min(max(1, int(threshold_kzt / CURRENCY_TO_KZT[currency])), 100_000_000)
 
 
 def _vacancy_monthly_upper_kzt(item: dict[str, Any]) -> float | None:
@@ -283,7 +268,7 @@ def _vacancy_monthly_upper_kzt(item: dict[str, Any]) -> float | None:
     elif period in {'hour', 'hourly'}:
         upper *= 160.0
     currency = str(item.get('salary_currency') or '').strip().upper() or 'KZT'
-    return upper * _CURRENCY_TO_KZT.get(currency, 1.0)
+    return upper * CURRENCY_TO_KZT.get(currency, 1.0)
 
 
 def filter_min_salary(items: list[dict[str, Any]], threshold_kzt: float) -> list[dict[str, Any]]:
@@ -678,7 +663,7 @@ def _export_csv(
     existing_cols: list[str] = []
     seen_keys: set[str] = set()
     if append:
-        with path.open('r', encoding='utf8', newline='') as fh:
+        with path.open('r', encoding='utf-8-sig', newline='') as fh:
             reader = csv.DictReader(fh)
             existing_cols = list(reader.fieldnames or [])
             for row in reader:
@@ -734,7 +719,7 @@ def _export_json(
     seen_keys: set[str] = set()
     if append:
         try:
-            raw = json.loads(path.read_text(encoding='utf8'))
+            raw = json.loads(path.read_text(encoding='utf-8-sig'))
         except (OSError, ValueError) as error:
             raise ValueError(f'Cannot append to "{path}": existing file is not valid JSON.') from error
         if isinstance(raw, list):
@@ -790,7 +775,7 @@ def _export_jsonl(
     existing_count = 0
     seen_keys: set[str] = set()
     if append:
-        for line in path.read_text(encoding='utf8').splitlines():
+        for line in path.read_text(encoding='utf-8-sig').splitlines():
             stripped = line.strip()
             if not stripped:
                 continue
@@ -825,7 +810,7 @@ def _export_jsonl(
 
     if append:
         if new_lines:
-            existing_text = path.read_text(encoding='utf8')
+            existing_text = path.read_text(encoding='utf-8-sig')
             prefix = '' if (not existing_text or existing_text.endswith('\n')) else '\n'
             with path.open('a', encoding='utf8') as fh:
                 fh.write(prefix + '\n'.join(new_lines) + '\n')
@@ -865,7 +850,7 @@ def _export_md(
         path.write_text(md, encoding='utf8')
         return len(deduped_items), skipped, len(deduped_items)
 
-    existing_text = path.read_text(encoding='utf8')
+    existing_text = path.read_text(encoding='utf-8-sig')
     lines = [line for line in existing_text.splitlines() if line.strip()]
     table_lines = [line for line in lines if line.lstrip().startswith('|')]
     if len(table_lines) < 2:

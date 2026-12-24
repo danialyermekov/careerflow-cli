@@ -68,6 +68,12 @@ _SKILL_LABELS: dict[str, str] = {
     'windows server': 'Windows Server', 'active directory': 'Active Directory',
     'adobe illustrator': 'Adobe Illustrator', 'adobe indesign': 'Adobe InDesign',
     'adobe photoshop': 'Adobe Photoshop', 'microsoft 365': 'Microsoft 365',
+    'adobe after effects': 'Adobe After Effects', 'bitrix': '1C-Bitrix', 'datalens': 'DataLens', 'dlp': 'DLP',
+    'dwh': 'DWH', 'entity framework': 'Entity Framework', 'fpga': 'FPGA', 'fstec': 'FSTEC / 152-FZ',
+    'jmeter': 'JMeter', 'ms sql server': 'MS SQL Server', 'nestjs': 'NestJS', 'nginx': 'nginx',
+    'pc hardware': 'PC hardware', 'plc': 'PLC / SCADA', 'pytest': 'pytest',
+    'requirements': 'Requirements analysis', 'sas': 'SAS', 'unreal engine': 'Unreal Engine', 'vba': 'VBA',
+    'voip': 'VoIP', 'yandex cloud': 'Yandex Cloud',
 }
 
 

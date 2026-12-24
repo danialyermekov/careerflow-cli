@@ -55,7 +55,7 @@ def test_cli_commands_overview_detail_json_and_unknown(
 
     # Unknown command -> exit 2 with closest suggestion
     assert main(['commands', 'vacancie']) == 2
-    err_out = capsys.readouterr().out
+    err_out = capsys.readouterr().err
     assert 'vacancies' in err_out
 
 

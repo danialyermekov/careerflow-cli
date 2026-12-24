@@ -1,5 +1,6 @@
 """`careerflow cities`: Kazakhstan city and remote-bucket breakdown with work format, salary, and top skills."""
 import argparse
+import asyncio
 import csv
 import io
 import json
@@ -15,6 +16,7 @@ from rich.text import Text
 from careerflow_cli.api import MAX_VACANCIES_LIMIT, CareerFlowClient, city_label, source_name
 from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.fit import normalize_skill
 from careerflow_cli.i18n import country_market_label, country_short, tr_cli
 from careerflow_cli.me import (
@@ -83,20 +85,52 @@ def _bucket_label(key: str, lang: str) -> str:
     return city_label(key, lang) or key.capitalize()
 
 
+async def fetch_location_counts(
+    client: CareerFlowClient,
+    listing: dict[str, Any],
+    *,
+    profession: str | list[str] | None,
+    level: str | None,
+    source: str | None,
+    country: str,
+) -> dict[str, int]:
+    """Open postings of every city and remote bucket in the whole market. `listing` is the answer the sample came from:
+    it counts the cities, and the remote buckets are the totals of their eligibility filters."""
+    counts: Counter[str] = Counter()
+    for entry in listing.get('cities') or []:
+        if isinstance(entry, dict) and (slug := str(entry.get('city') or '').strip().lower()):
+            counts[slug] += int(entry.get('count') or entry.get('open') or 0)
+    in_cities = counts.total()
+    answers = await asyncio.gather(*(
+        client.market_vacancies_all(
+            profession=profession, level=level, source=source, country=country, eligibility=eligibility, limit=1,
+        )
+        for eligibility in ('worldwide', f'{country}_listed')
+    ))
+    worldwide, listed = (int(answer.get('total') or 0) for answer in answers)
+    other = int(listing.get('total') or 0) - in_cities - worldwide - listed
+    counts.update({'__worldwide__': worldwide, f'__{country}_listed__': listed, f'__{country}_other__': max(0, other)})
+    return {key: count for key, count in counts.items() if count > 0}
+
+
 def compute_city_breakdown(
     items: list[dict[str, Any]],
     *,
     lang: str = 'en',
     top: int = DEFAULT_CITIES_TOP,
+    counts: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Aggregate postings by city / remote bucket with work-format counts, medians, and top skills."""
-    total = len(items)
+    """Postings by city or remote bucket: how many are open (`counts`, or the sample itself without them), and the work
+    formats, medians and top skills of the `sampled` ones."""
+    total = sum(counts.values()) if counts is not None else len(items)
     if total == 0:
         return []
 
     buckets: dict[str, list[dict[str, Any]]] = {}
     for item in items:
         buckets.setdefault(_bucket_key(item), []).append(item)
+    if counts is not None:
+        buckets = {key: buckets.get(key, []) for key in counts}
 
     rows: list[dict[str, Any]] = []
     for key, group in buckets.items():
@@ -139,8 +173,9 @@ def compute_city_breakdown(
         rows.append({
             'key': key,
             'location': _bucket_label(key, lang),
-            'open': len(group),
-            'share_pct': round(len(group) / total * 100.0, 1),
+            'open': (opened := counts[key] if counts is not None else len(group)),
+            'share_pct': round(opened / total * 100.0, 1),
+            'sampled': len(group),
             'office': office,
             'hybrid': hybrid,
             'remote': remote,
@@ -158,6 +193,10 @@ def compute_city_breakdown(
 
     rows.sort(key=lambda r: (-r['open'], r['location']))
     return rows[: max(1, top)]
+
+
+def _format_formats(row: dict[str, Any]) -> str:
+    return f"{row['office']} / {row['hybrid']} / {row['remote']}" if row['sampled'] else '—'
 
 
 def _format_medians(medians: list[dict[str, Any]]) -> str:
@@ -180,14 +219,11 @@ async def run_cities(
     eff_country = normalize_country(country or getattr(args, 'country', None) or cfg.country)
     limit = int(getattr(args, 'limit', DEFAULT_CITIES_LIMIT) or DEFAULT_CITIES_LIMIT)
     if limit < 1 or limit > MAX_VACANCIES_LIMIT:
-        console.print(
-            f"[bold #EF4444]{cli['error']}:[/] "
-            + cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT)
-        )
+        print_error(console, cli, cli['vac_limit_range'].format(max_limit=MAX_VACANCIES_LIMIT))
         return 2
     top = int(getattr(args, 'top', DEFAULT_CITIES_TOP) or DEFAULT_CITIES_TOP)
     if top < 1 or top > 30:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['cities_top_range']}")
+        print_error(console, cli, cli['cities_top_range'])
         return 2
 
     professions = resolve_professions(getattr(args, 'profession', None))
@@ -205,7 +241,10 @@ async def run_cities(
     )
     items = list(data.get('items') or [])
     total_open = int(data.get('total') or len(items))
-    rows = compute_city_breakdown(items, lang=lang, top=top)
+    counts = await fetch_location_counts(
+        client, data, profession=profession, level=level, source=source, country=eff_country,
+    ) if total_open else {}
+    rows = compute_city_breakdown(items, lang=lang, top=top, counts=counts)
 
     payload: dict[str, Any] = {
         'country': eff_country.upper(),
@@ -224,12 +263,13 @@ async def run_cities(
     if getattr(args, 'as_csv', False):
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(['location', 'open', 'share_pct', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills'])
+        writer.writerow(['location', 'open', 'share_pct', 'sampled', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills'])
         for r in rows:
             writer.writerow([
                 r['location'],
                 r['open'],
                 r['share_pct'],
+                r['sampled'],
                 r['office'],
                 r['hybrid'],
                 r['remote'],
@@ -241,6 +281,7 @@ async def run_cities(
         return 0
 
     say = phrases(lang)
+    footnote = cli['cities_footnote'].format(count=fmt_count(len(items)))
     if getattr(args, 'as_md', False):
         lines = [
             (f"| # | {cli['cities_col_location']} | {say('Open')} | {say('Share')} | {say('O / H / R')} "
@@ -250,9 +291,10 @@ async def run_cities(
         for idx, r in enumerate(rows, start=1):
             lines.append(
                 f"| {idx} | {r['location']} | {r['open']} | {r['share_pct']}% "
-                f"| {r['office']} / {r['hybrid']} / {r['remote']} | {_format_medians(r['medians'])} "
+                f"| {_format_formats(r)} | {_format_medians(r['medians'])} "
                 f"| {', '.join(r['top_skills']) or '—'} |"
             )
+        lines += ['', f'_{footnote}_']
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
 
@@ -274,7 +316,7 @@ async def run_cities(
         scope_parts.append(source_name(source, country=eff_country))
     scope = ' · '.join(scope_parts)
     title = f"{cli['cities_title']} · {scope}" if scope else cli['cities_title']
-    title += f' ({fmt_count(len(items))}/{fmt_count(total_open)})'
+    title += f' ({fmt_count(total_open)})'
 
     tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column('#', justify='right', style=TEXT_MUTED)
@@ -293,11 +335,11 @@ async def run_cities(
             markup_escape(r['location']),
             fmt_count(r['open']),
             f"{r['share_pct']}%",
-            f"{r['office']} / {r['hybrid']} / {r['remote']}",
+            _format_formats(r),
             sal_cell,
             markup_escape(', '.join(r['top_skills'])) or '—',
         )
 
     console.print(tbl)
-    console.print(f"[{TEXT_MUTED}]{cli['cities_footnote']}[/]")
+    console.print(f"[{TEXT_MUTED}]{footnote}[/]")
     return 0

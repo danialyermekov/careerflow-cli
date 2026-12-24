@@ -50,6 +50,7 @@ KZ_CITIES = (
     'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
     'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
     'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan', 'ekibastuz', 'temirtau', 'konaev',
+    'rudny', 'zhanaozen', 'balkhash', 'satpayev', 'stepnogorsk', 'ridder',
 )
 RU_CITIES = (
     'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan',
@@ -57,6 +58,10 @@ RU_CITIES = (
     'ufa', 'krasnoyarsk', 'voronezh', 'perm', 'volgograd', 'krasnodar',
     'saratov', 'tyumen', 'tomsk', 'innopolis', 'kaliningrad', 'izhevsk',
     'irkutsk', 'vladivostok', 'khabarovsk',
+    'yaroslavl', 'tula', 'ryazan', 'penza', 'ulyanovsk', 'barnaul', 'taganrog',
+    'belgorod', 'kaluga', 'tver', 'ivanovo', 'zelenograd', 'orenburg', 'lipetsk',
+    'tolyatti', 'naberezhnye-chelny', 'cheboksary', 'kemerovo', 'sochi', 'stavropol', 'astrakhan',
+    'vladimir', 'smolensk', 'kirov', 'obninsk',
 )
 ALL_KNOWN_CITIES = (*KZ_CITIES, *RU_CITIES)
 _CITY_ALIASES: dict[str, str] = {
@@ -82,6 +87,13 @@ _CITY_ALIASES: dict[str, str] = {
     'ekibastuz': 'ekibastuz', 'экибастуз': 'ekibastuz', 'екібастұз': 'ekibastuz',
     'temirtau': 'temirtau', 'темиртау': 'temirtau', 'теміртау': 'temirtau',
     'konaev': 'konaev', 'конаев': 'konaev', 'қонаев': 'konaev',
+    'kapchagay': 'konaev', 'капчагай': 'konaev', 'капшагай': 'konaev', 'қапшағай': 'konaev',
+    'rudny': 'rudny', 'rudnyi': 'rudny', 'рудный': 'rudny',
+    'zhanaozen': 'zhanaozen', 'janaozen': 'zhanaozen', 'жанаозен': 'zhanaozen', 'жаңаөзен': 'zhanaozen',
+    'balkhash': 'balkhash', 'balqash': 'balkhash', 'балхаш': 'balkhash', 'балқаш': 'balkhash',
+    'satpayev': 'satpayev', 'satpaev': 'satpayev', 'сатпаев': 'satpayev', 'сәтбаев': 'satpayev',
+    'stepnogorsk': 'stepnogorsk', 'степногорск': 'stepnogorsk',
+    'ridder': 'ridder', 'риддер': 'ridder',
     # Russia
     'moscow': 'moscow', 'москва': 'moscow', 'мск': 'moscow', 'мәскеу': 'moscow',
     'saint-petersburg': 'saint-petersburg', 'saint petersburg': 'saint-petersburg', 'st petersburg': 'saint-petersburg',
@@ -113,20 +125,32 @@ _CITY_ALIASES: dict[str, str] = {
     'irkutsk': 'irkutsk', 'иркутск': 'irkutsk',
     'vladivostok': 'vladivostok', 'владивосток': 'vladivostok',
     'khabarovsk': 'khabarovsk', 'хабаровск': 'khabarovsk',
+    'yaroslavl': 'yaroslavl', 'ярославль': 'yaroslavl',
+    'tula': 'tula', 'тула': 'tula',
+    'ryazan': 'ryazan', 'рязань': 'ryazan',
+    'penza': 'penza', 'пенза': 'penza',
+    'ulyanovsk': 'ulyanovsk', 'ульяновск': 'ulyanovsk',
+    'barnaul': 'barnaul', 'барнаул': 'barnaul',
+    'taganrog': 'taganrog', 'таганрог': 'taganrog',
+    'belgorod': 'belgorod', 'белгород': 'belgorod',
+    'kaluga': 'kaluga', 'калуга': 'kaluga',
+    'tver': 'tver', 'тверь': 'tver',
+    'ivanovo': 'ivanovo', 'иваново': 'ivanovo',
+    'zelenograd': 'zelenograd', 'зеленоград': 'zelenograd',
+    'orenburg': 'orenburg', 'оренбург': 'orenburg',
+    'lipetsk': 'lipetsk', 'липецк': 'lipetsk',
+    'tolyatti': 'tolyatti', 'togliatti': 'tolyatti', 'тольятти': 'tolyatti',
+    'naberezhnye chelny': 'naberezhnye-chelny', 'набережные челны': 'naberezhnye-chelny',
+    'cheboksary': 'cheboksary', 'чебоксары': 'cheboksary',
+    'kemerovo': 'kemerovo', 'кемерово': 'kemerovo',
+    'sochi': 'sochi', 'сочи': 'sochi',
+    'stavropol': 'stavropol', 'ставрополь': 'stavropol',
+    'astrakhan': 'astrakhan', 'астрахань': 'astrakhan',
+    'vladimir': 'vladimir', 'владимир': 'vladimir',
+    'smolensk': 'smolensk', 'смоленск': 'smolensk',
+    'kirov': 'kirov', 'киров': 'kirov',
+    'obninsk': 'obninsk', 'обнинск': 'obninsk',
 }
-KZ_CITY_SLUGS: frozenset[str] = frozenset({
-    'astana', 'almaty', 'shymkent', 'karaganda', 'atyrau', 'aktau', 'aktobe',
-    'kostanay', 'pavlodar', 'oskemen', 'oral', 'semey', 'taraz', 'petropavl',
-    'kokshetau', 'kyzylorda', 'taldykorgan', 'turkestan', 'zhezkazgan',
-    'ekibastuz', 'temirtau', 'konaev',
-})
-RU_CITY_SLUGS: frozenset[str] = frozenset({
-    'moscow', 'saint-petersburg', 'novosibirsk', 'yekaterinburg', 'kazan',
-    'nizhny-novgorod', 'chelyabinsk', 'samara', 'omsk', 'rostov-on-don',
-    'ufa', 'krasnoyarsk', 'voronezh', 'perm', 'volgograd', 'krasnodar',
-    'saratov', 'tyumen', 'tomsk', 'innopolis', 'kaliningrad', 'izhevsk',
-    'irkutsk', 'vladivostok', 'khabarovsk',
-})
 
 
 def city_country(raw: str | None) -> str | None:
@@ -134,9 +158,9 @@ def city_country(raw: str | None) -> str | None:
     slug = normalize_city(raw)
     if not slug:
         return None
-    if slug in KZ_CITY_SLUGS:
+    if slug in KZ_CITIES:
         return 'KZ'
-    if slug in RU_CITY_SLUGS:
+    if slug in RU_CITIES:
         return 'RU'
     return None
 CITY_LABELS: dict[str, dict[str, str]] = {
@@ -147,6 +171,8 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'taraz': 'Taraz', 'petropavl': 'Petropavl', 'kokshetau': 'Kokshetau',
         'kyzylorda': 'Kyzylorda', 'taldykorgan': 'Taldykorgan', 'turkestan': 'Turkestan',
         'zhezkazgan': 'Zhezkazgan', 'ekibastuz': 'Ekibastuz', 'temirtau': 'Temirtau', 'konaev': 'Konaev',
+        'rudny': 'Rudny', 'zhanaozen': 'Zhanaozen', 'balkhash': 'Balkhash', 'satpayev': 'Satpayev',
+        'stepnogorsk': 'Stepnogorsk', 'ridder': 'Ridder',
         'moscow': 'Moscow', 'saint-petersburg': 'Saint Petersburg', 'novosibirsk': 'Novosibirsk',
         'yekaterinburg': 'Yekaterinburg', 'kazan': 'Kazan', 'nizhny-novgorod': 'Nizhny Novgorod',
         'chelyabinsk': 'Chelyabinsk', 'samara': 'Samara', 'omsk': 'Omsk',
@@ -156,6 +182,12 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'tomsk': 'Tomsk', 'innopolis': 'Innopolis', 'kaliningrad': 'Kaliningrad',
         'izhevsk': 'Izhevsk', 'irkutsk': 'Irkutsk', 'vladivostok': 'Vladivostok',
         'khabarovsk': 'Khabarovsk',
+        'yaroslavl': 'Yaroslavl', 'tula': 'Tula', 'ryazan': 'Ryazan', 'penza': 'Penza', 'ulyanovsk': 'Ulyanovsk',
+        'barnaul': 'Barnaul', 'taganrog': 'Taganrog', 'belgorod': 'Belgorod', 'kaluga': 'Kaluga', 'tver': 'Tver',
+        'ivanovo': 'Ivanovo', 'zelenograd': 'Zelenograd', 'orenburg': 'Orenburg', 'lipetsk': 'Lipetsk',
+        'tolyatti': 'Tolyatti', 'naberezhnye-chelny': 'Naberezhnye Chelny', 'cheboksary': 'Cheboksary',
+        'kemerovo': 'Kemerovo', 'sochi': 'Sochi', 'stavropol': 'Stavropol', 'astrakhan': 'Astrakhan',
+        'vladimir': 'Vladimir', 'smolensk': 'Smolensk', 'kirov': 'Kirov', 'obninsk': 'Obninsk',
     },
     'ru': {
         'astana': 'Астана', 'almaty': 'Алматы', 'shymkent': 'Шымкент', 'karaganda': 'Караганда',
@@ -164,6 +196,8 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'taraz': 'Тараз', 'petropavl': 'Петропавловск', 'kokshetau': 'Кокшетау',
         'kyzylorda': 'Кызылорда', 'taldykorgan': 'Талдыкорган', 'turkestan': 'Туркестан',
         'zhezkazgan': 'Жезказган', 'ekibastuz': 'Экибастуз', 'temirtau': 'Темиртау', 'konaev': 'Конаев',
+        'rudny': 'Рудный', 'zhanaozen': 'Жанаозен', 'balkhash': 'Балхаш', 'satpayev': 'Сатпаев',
+        'stepnogorsk': 'Степногорск', 'ridder': 'Риддер',
         'moscow': 'Москва', 'saint-petersburg': 'Санкт-Петербург', 'novosibirsk': 'Новосибирск',
         'yekaterinburg': 'Екатеринбург', 'kazan': 'Казань', 'nizhny-novgorod': 'Нижний Новгород',
         'chelyabinsk': 'Челябинск', 'samara': 'Самара', 'omsk': 'Омск',
@@ -173,6 +207,12 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'tomsk': 'Томск', 'innopolis': 'Иннополис', 'kaliningrad': 'Калининград',
         'izhevsk': 'Ижевск', 'irkutsk': 'Иркутск', 'vladivostok': 'Владивосток',
         'khabarovsk': 'Хабаровск',
+        'yaroslavl': 'Ярославль', 'tula': 'Тула', 'ryazan': 'Рязань', 'penza': 'Пенза', 'ulyanovsk': 'Ульяновск',
+        'barnaul': 'Барнаул', 'taganrog': 'Таганрог', 'belgorod': 'Белгород', 'kaluga': 'Калуга', 'tver': 'Тверь',
+        'ivanovo': 'Иваново', 'zelenograd': 'Зеленоград', 'orenburg': 'Оренбург', 'lipetsk': 'Липецк',
+        'tolyatti': 'Тольятти', 'naberezhnye-chelny': 'Набережные Челны', 'cheboksary': 'Чебоксары',
+        'kemerovo': 'Кемерово', 'sochi': 'Сочи', 'stavropol': 'Ставрополь', 'astrakhan': 'Астрахань',
+        'vladimir': 'Владимир', 'smolensk': 'Смоленск', 'kirov': 'Киров', 'obninsk': 'Обнинск',
     },
     'kk': {
         'astana': 'Астана', 'almaty': 'Алматы', 'shymkent': 'Шымкент', 'karaganda': 'Қарағанды',
@@ -181,6 +221,8 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'taraz': 'Тараз', 'petropavl': 'Петропавл', 'kokshetau': 'Көкшетау',
         'kyzylorda': 'Қызылорда', 'taldykorgan': 'Талдықорған', 'turkestan': 'Түркістан',
         'zhezkazgan': 'Жезқазған', 'ekibastuz': 'Екібастұз', 'temirtau': 'Теміртау', 'konaev': 'Қонаев',
+        'rudny': 'Рудный', 'zhanaozen': 'Жаңаөзен', 'balkhash': 'Балқаш', 'satpayev': 'Сәтбаев',
+        'stepnogorsk': 'Степногорск', 'ridder': 'Риддер',
         'moscow': 'Мәскеу', 'saint-petersburg': 'Санкт-Петербург', 'novosibirsk': 'Новосибирск',
         'yekaterinburg': 'Екатеринбург', 'kazan': 'Қазан', 'nizhny-novgorod': 'Төменгі Новгород',
         'chelyabinsk': 'Челябинск', 'samara': 'Самара', 'omsk': 'Омбы',
@@ -190,10 +232,18 @@ CITY_LABELS: dict[str, dict[str, str]] = {
         'tomsk': 'Томск', 'innopolis': 'Иннополис', 'kaliningrad': 'Калининград',
         'izhevsk': 'Ижевск', 'irkutsk': 'Иркутск', 'vladivostok': 'Владивосток',
         'khabarovsk': 'Хабаровск',
+        'yaroslavl': 'Ярославль', 'tula': 'Тула', 'ryazan': 'Рязань', 'penza': 'Пенза', 'ulyanovsk': 'Ульяновск',
+        'barnaul': 'Барнаул', 'taganrog': 'Таганрог', 'belgorod': 'Белгород', 'kaluga': 'Калуга', 'tver': 'Тверь',
+        'ivanovo': 'Иваново', 'zelenograd': 'Зеленоград', 'orenburg': 'Оренбург', 'lipetsk': 'Липецк',
+        'tolyatti': 'Тольятти', 'naberezhnye-chelny': 'Набережные Челны', 'cheboksary': 'Чебоксары',
+        'kemerovo': 'Кемерово', 'sochi': 'Сочи', 'stavropol': 'Ставрополь', 'astrakhan': 'Астрахань',
+        'vladimir': 'Владимир', 'smolensk': 'Смоленск', 'kirov': 'Киров', 'obninsk': 'Обнинск',
     },
 }
 MAX_VACANCIES_PAGE = 50
 MAX_VACANCIES_LIMIT = 200
+# How far a list is read when postings are left out here (already seen, applied to): 1000 postings.
+MAX_FILTERED_PAGES = 20
 # What the server accepts in `exclude`; a longer list is refused with 422.
 MAX_EXCLUDE_LEN = 200
 MAX_EXCLUDE_TERMS = 10
@@ -239,6 +289,29 @@ def merge_top_missing(
                 row['one_of_two'] = int(row.get('one_of_two', 0)) + int(entry['one_of_two'])
     ranked = sorted(agg.values(), key=lambda r: (-r['count'], -r['only_missing'], r['skill'].lower()))
     return ranked[:limit] if limit is not None else ranked
+
+
+CURRENCY_TO_KZT = {'KZT': 1.0, 'USD': 500.0, 'EUR': 540.0, 'RUB': 5.0}
+
+
+def salary_sort_key(item: dict[str, Any]) -> float:
+    """Rough monthly KZT-equivalent ordering weight so KZT, USD, EUR, and RUB postings sort sensibly."""
+    lo = item.get('salary_min') or 0
+    hi = item.get('salary_max') or 0
+    mid = (lo + hi) / 2 if (lo and hi) else (lo or hi)
+    if not mid:
+        return -1.0
+    period = str(item.get('salary_period') or '').lower()
+    if period in {'annual', 'year', 'yearly'}:
+        mid /= 12.0
+    elif period in {'hour', 'hourly'}:
+        mid *= 160.0
+    currency = str(item.get('salary_currency') or '').upper()
+    return float(mid) * CURRENCY_TO_KZT.get(currency, 1.0)
+
+
+def _newest_key(item: dict[str, Any]) -> str:
+    return str(item.get('published_at') or '')
 
 
 def _match_item_fit_key(item: dict[str, Any]) -> tuple[int, float, int, int]:
@@ -823,6 +896,7 @@ class CareerFlowClient:
         exclude: str | None = None,
         source: str | None = None,
         country: str | None = None,
+        sort: str | None = None,
         offset: int = 0,
         limit: int = 20,
         fresh: bool = False,
@@ -848,6 +922,7 @@ class CareerFlowClient:
                 'exclude': server_exclude(exclude),
                 'source': clean_src,
                 'country': api_country_param(country),
+                'sort': 'salary' if sort == 'salary' else None,
                 'offset': offset,
                 'limit': max(1, min(limit, MAX_VACANCIES_PAGE)),
             },
@@ -870,7 +945,9 @@ class CareerFlowClient:
         exclude: str | None = None,
         source: str | None = None,
         country: str | None = None,
+        sort: str | None = None,
         limit: int = 20,
+        item_filter: Callable[[dict[str, Any]], bool] | None = None,
         fresh: bool = False,
     ) -> dict[str, Any]:
         target = max(1, min(limit, MAX_VACANCIES_LIMIT))
@@ -881,8 +958,8 @@ class CareerFlowClient:
         with_salary: int | None = None
         offset = 0
         total = 0
-        while len(items) < target:
-            page_size = min(MAX_VACANCIES_PAGE, target - len(items))
+        for _ in range(MAX_FILTERED_PAGES):
+            page_size = MAX_VACANCIES_PAGE if item_filter else min(MAX_VACANCIES_PAGE, target - len(items))
             data = await self.market_vacancies(
                 profession=profession,
                 place=place,
@@ -897,6 +974,7 @@ class CareerFlowClient:
                 exclude=exclude,
                 source=source,
                 country=country,
+                sort=sort,
                 offset=offset,
                 limit=page_size,
                 fresh=fresh,
@@ -915,10 +993,10 @@ class CareerFlowClient:
             if with_salary is None and isinstance(data.get('with_salary'), int) and not isinstance(data.get('with_salary'), bool):
                 with_salary = int(data['with_salary'])
             page_items = list(data.get('items') or [])
-            items.extend(page_items)
-            if len(page_items) < page_size or len(items) >= total:
-                break
+            items.extend(item for item in page_items if item_filter is None or item_filter(item))
             offset += len(page_items)
+            if len(items) >= target or len(page_items) < page_size or offset >= total:
+                break
         out: dict[str, Any] = {'total': total, 'offset': 0, 'items': items[:target]}
         if updated is not None:
             out['updated'] = updated
@@ -946,10 +1024,14 @@ class CareerFlowClient:
         exclude: str | None = None,
         source: str | None = None,
         country: str | None = None,
+        sort: str | None = None,
         limit: int = 20,
+        item_filter: Callable[[dict[str, Any]], bool] | None = None,
         fresh: bool = False,
     ) -> dict[str, Any]:
-        """Fetch up to MAX_VACANCIES_LIMIT (200) vacancies using 50-item pages, merging multiple professions."""
+        """Fetch up to MAX_VACANCIES_LIMIT (200) vacancies using 50-item pages, merging multiple professions.
+
+        `item_filter` drops postings the server cannot (already seen, applied to): pages are read until `limit` are left."""
         target = max(1, min(limit, MAX_VACANCIES_LIMIT))
         if isinstance(profession, str):
             profs = [profession] if profession.strip() else []
@@ -973,7 +1055,9 @@ class CareerFlowClient:
                 exclude=exclude,
                 source=source,
                 country=country,
+                sort=sort,
                 limit=target,
+                item_filter=item_filter,
                 fresh=fresh,
             )
 
@@ -993,7 +1077,9 @@ class CareerFlowClient:
                     exclude=exclude,
                     source=source,
                     country=country,
+                    sort=sort,
                     limit=target,
+                    item_filter=item_filter,
                     fresh=fresh,
                 )
                 for prof in profs
@@ -1037,7 +1123,9 @@ class CareerFlowClient:
                 if key:
                     seen.add(key)
                 merged.append(item)
-        merged.sort(key=lambda item: str(item.get('published_at') or ''), reverse=True)
+        merged.sort(key=_newest_key, reverse=True)
+        if sort == 'salary':
+            merged.sort(key=salary_sort_key, reverse=True)
         total = max(len(merged), total_sum - dups)
         out: dict[str, Any] = {'total': total, 'offset': 0, 'items': merged[:target]}
         if updated is not None:
@@ -1167,7 +1255,7 @@ class CareerFlowClient:
         unlocked_by: Sequence[str] | None = None,
         country: str | None = None,
         limit: int = 20,
-        max_pages: int = 6,
+        max_pages: int = MAX_FILTERED_PAGES,
         item_filter: Callable[[dict[str, Any]], bool] | None = None,
         fresh: bool = False,
     ) -> dict[str, Any]:
@@ -1185,7 +1273,7 @@ class CareerFlowClient:
         needs_extra = item_filter is not None or client_missing_cap is not None
 
         offsets = [0] * len(profs)
-        done = [False] * len(profs)
+        read_all = [False] * len(profs)
         prof_totals = [0] * len(profs)
         counts_parts: list[dict[str, Any]] = []
         missing_parts: list[list[dict[str, Any]]] = []
@@ -1197,17 +1285,19 @@ class CareerFlowClient:
         with_salary_seen_profs = 0
 
         seen_keys: set[str] = set()
-        kept: list[dict[str, Any]] = []
+        # Each profession is read until it has `target` postings of its own: any of them may lead the merged list.
+        kept_by_prof: list[list[dict[str, Any]]] = [[] for _ in profs]
         raw_fetched = 0
         client_matched_count = 0
 
         for page_idx in range(max(1, max_pages)):
-            active = [i for i in range(len(profs)) if not done[i]]
+            active = [i for i in range(len(profs)) if not read_all[i] and len(kept_by_prof[i]) < target]
             if not active:
                 break
-            page_size = MAX_VACANCIES_PAGE if needs_extra else min(MAX_VACANCIES_PAGE, max(target - len(kept), 1))
-            if len(profs) > 1 and page_idx == 0:
-                page_size = min(MAX_VACANCIES_PAGE, max(page_size, target))
+            sizes = {
+                i: MAX_VACANCIES_PAGE if needs_extra else min(MAX_VACANCIES_PAGE, target - len(kept_by_prof[i]))
+                for i in active
+            }
 
             responses = await asyncio.gather(
                 *(
@@ -1233,7 +1323,7 @@ class CareerFlowClient:
                         unlocked_by=unlocked_by,
                         country=country,
                         offset=offsets[idx],
-                        limit=page_size,
+                        limit=sizes[idx],
                         fresh=fresh,
                     )
                     for idx in active
@@ -1264,8 +1354,8 @@ class CareerFlowClient:
 
                 page_items = list(data.get('items') or [])
                 offsets[idx] += len(page_items)
-                if len(page_items) < page_size or offsets[idx] >= prof_totals[idx]:
-                    done[idx] = True
+                if len(page_items) < sizes[idx] or offsets[idx] >= prof_totals[idx]:
+                    read_all[idx] = True
 
                 for item in page_items:
                     src = str(item.get('source') or '').strip().lower()
@@ -1288,16 +1378,13 @@ class CareerFlowClient:
                     client_matched_count += 1
                     if item_filter is not None and not item_filter(item):
                         continue
-                    kept.append(item)
+                    kept_by_prof[idx].append(item)
 
-            if len(kept) >= target:
-                break
-
+        kept = [item for part in kept_by_prof for item in part]
         if len(profs) > 1:
-            if sort == 'newest':
-                kept.sort(key=lambda item: str(item.get('published_at') or ''), reverse=True)
-            elif sort != 'salary':
-                kept.sort(key=_match_item_fit_key, reverse=True)
+            kept.sort(
+                key={'newest': _newest_key, 'salary': salary_sort_key}.get(sort or '', _match_item_fit_key), reverse=True,
+            )
 
         merged_counts = merge_match_counts(counts_parts)
         merged_missing = merge_top_missing(missing_parts)
@@ -1308,13 +1395,15 @@ class CareerFlowClient:
         total_matched = client_matched_count if client_missing_cap is not None else sum(prof_totals)
         out: dict[str, Any] = {
             'total': total_matched,
-            'exhausted': all(done),
+            'exhausted': all(read_all),
             'counts': merged_counts,
             'top_missing': merged_missing,
             'cities': merged_cities,
             'fetched': raw_fetched,
             'items': kept[:target],
         }
+        if client_missing_cap is not None and not all(read_all):
+            out['total_at_least'] = True  # only the pages read so far were counted
         if updated is not None:
             out['updated'] = updated
         # Above the server's missing_max the client narrows the list itself, so these would not add up to `total`.

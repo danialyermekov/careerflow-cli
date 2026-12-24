@@ -4,6 +4,22 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `vacancies --sort salary`, the sorting of the terminal app and its `Ready ≤1` cover the whole market; they used to sort the page that was loaded. Several professions together are merged in the right order.
+- `--exclude-seen`, `--hide-applied`, `--dedupe` and MCP `search_vacancies` read on until the page is full, so the second run of `vacancies --exclude-seen --mark-seen` is not empty.
+- A vacancy counts as seen only after it was shown or written: a failed request or an unwritable file loses none.
+- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market. `compare` leaves junior figures out where they would not follow the filters.
+- `courses --free` lists only free courses.
+- Errors go to stderr as plain text, and redirected output is UTF-8 on any Windows code page. **A script that read errors from stdout has to read stderr.**
+- The terminal app no longer ends when Up or Page Up is pressed in an empty list, keeps no numbers of another filter or market after a slow or failed answer, and shows one half of the data when the other half did not load. `?` lists all keys.
+- `seen mark 1 3-5` takes numbers and ranges of the last listing. Several programs can write the lists of seen vacancies at once. A search renamed on the site keeps its history.
+- `logout` works without a network. The sign-in for careerflow.live is not sent to the server named in `CAREERFLOW_API_URL`.
+- `update` knows `uvx` and environments made by `uv`, and says so when the version did not change.
+- Settings and CSV files saved with a byte order mark (Notepad, Excel) are read correctly.
+- `skills --trend` with `--place` or `--level`, and numbers outside the documented range, are refused instead of being silently changed. `new --watch` prints to the terminal only.
+- `missing-max` above 3: when the list was not read to the end the total is shown as "at least" (`total_at_least` in `--json`).
+- Shell completion is built from the CLI itself and offers every flag.
+- New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
+
 ## [0.5.4] - 2026-12-24
 
 - Developers by language: `java`, `python`, `go`, `c#`, `php` and `c++` work wherever a profession does, with their own vacancies, salaries, skills and history. Shell completion offers them too.

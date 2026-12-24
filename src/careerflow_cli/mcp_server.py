@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import inspect
+import os
 import sys
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Annotated, Any
 
+from careerflow_cli import __version__
 from careerflow_cli.api import (
     ELIGIBILITY_VALUES,
     VACANCY_LEVELS,
@@ -68,7 +70,6 @@ from careerflow_cli.professions import (
 from careerflow_cli.seen_store import (
     DEFAULT_SEEN_BUCKET,
     clear_seen,
-    filter_unseen,
     get_seen_keys,
     list_seen_summary,
     normalize_bucket,
@@ -360,16 +361,24 @@ async def tool_search_vacancies(
     )
 
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
-    seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
+    seen_keys = get_seen_keys(resolved_bucket, path=seen_path) if exclude_seen else set()
     # The server filters by salary and exclusions; only a list longer than it accepts is finished here.
     unsent_exclude = parse_exclude_terms(server_exclude(exclude)) != parse_exclude_terms(exclude)
     has_client_filter = bool(dedupe or unsent_exclude)
-    extra = (
-        (min(seen_count, 50) if exclude_seen else 0)
-        + (min(len(applied_map), 30) if hide_applied else 0)
-        + (50 if has_client_filter else 0)
-    )
-    fetch_limit = min(clamped + extra, 150) if extra > 0 else clamped
+    seen_skipped = 0
+    applied_skipped = 0
+
+    def keep(item: dict[str, Any]) -> bool:
+        nonlocal seen_skipped, applied_skipped
+        if not wanted.apply([item]):
+            return False
+        if seen_keys and normalize_seen_key(item) in seen_keys:
+            seen_skipped += 1
+            return False
+        if hide_applied and applied_status_for(item, applied_map):
+            applied_skipped += 1
+            return False
+        return True
 
     data = await client.market_vacancies_all(
         profession=resolved_prof,
@@ -380,24 +389,13 @@ async def tool_search_vacancies(
         q=clean_q,
         source=resolved_src,
         **wanted.query(),
-        limit=fetch_limit,
+        limit=clamped * 2 if dedupe else clamped,
+        item_filter=keep if wanted.active or seen_keys or (hide_applied and applied_map) else None,
     )
-    items = wanted.apply(list(data.get('items') or []))
+    items = list(data.get('items') or [])
     deduped_skipped = 0
     if dedupe:
         items, deduped_skipped = dedupe_vacancies(items, country=resolved_country)
-    seen_skipped = 0
-    if exclude_seen:
-        items, seen_skipped = filter_unseen(items, bucket=resolved_bucket, path=seen_path)
-    applied_skipped = 0
-    if hide_applied and applied_map:
-        kept: list[dict[str, Any]] = []
-        for item in items:
-            if applied_status_for(item, applied_map):
-                applied_skipped += 1
-            else:
-                kept.append(item)
-        items = kept
     items = items[:clamped]
 
     marked_seen = 0
@@ -535,10 +533,12 @@ async def tool_compare_professions(
     if not professions or len(professions) < 2:
         raise ValueError('Provide at least two professions to compare (e.g. ["da", "ds", "de"]).')
     resolved_profs: list[str] = []
-    for raw in professions[:6]:
+    for raw in professions:
         canon = resolve_profession(raw)
         if canon not in resolved_profs:
             resolved_profs.append(canon)
+    if len(resolved_profs) > 6:
+        raise ValueError(f'Provide at most 6 professions to compare, got {len(resolved_profs)}.')
     if len(resolved_profs) < 2:
         raise ValueError('Provide at least two distinct professions to compare.')
 
@@ -582,8 +582,11 @@ async def tool_compare_professions(
             'in_country': in_country,
             'remote': int(snap.get('remote') or 0),
             'new_7d': _sum_new_recent(list(hist.get('series') or []), days=7),
-            'junior_open': int(jrow.get('junior') or 0),
-            'junior_share_pct': round(float(jrow.get('share') or 0.0) * 100.0, 1),
+            # The junior count covers the whole market, so it is left out next to filtered numbers.
+            **({} if resolved_place or resolved_level else {
+                'junior_open': int(jrow.get('junior') or 0),
+                'junior_share_pct': round(float(jrow.get('share') or 0.0) * 100.0, 1),
+            }),
             'with_salary': int(sal.get('with_salary') or 0),
             'salaries': [
                 {
@@ -705,7 +708,6 @@ async def tool_match_skills_to_vacancies(
         missing_max=missing_max,
         sort='fit',
         limit=fetch_target,
-        max_pages=6,
         item_filter=_keep_item if use_filter else None,
     )
     items = list(data.get('items') or [])
@@ -971,6 +973,8 @@ def create_mcp_server(
     """
     if fastmcp_cls is None:
         fastmcp_cls = _load_mcp_server_class()
+    # The sign-in is looked up for the server the client really asks.
+    api_url = api_url or os.environ.get('CAREERFLOW_API_URL') or None
 
     shared_client: CareerFlowClient | None = None
     sync_token = (not readonly) and (token_provider is not None or client_factory is None)
@@ -1030,6 +1034,8 @@ def create_mcp_server(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         ):
             init_kwargs['lifespan'] = _lifespan
+        if 'version' in sig.parameters:
+            init_kwargs['version'] = __version__
     except (TypeError, ValueError):
         pass
 

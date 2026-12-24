@@ -3,8 +3,8 @@ class Careerflow < Formula
 
   desc "Terminal dashboard and CLI for Kazakhstan's IT job market (careerflow.live)"
   homepage "https://careerflow.live"
-  url "https://files.pythonhosted.org/packages/e4/25/83af649aa96745e75cbf6361ed8f6baab6c5a96d780c32cfe95354f93015/careerflow_cli-0.4.2.tar.gz"
-  sha256 "e2cf7bc973fb55a51c79e7dab31fc775d8112fdfb5f0a7d61951fa349f8e7dbd"
+  url "https://files.pythonhosted.org/packages/4e/14/1822a7bc856130f2ea35bd83a91dd72852a7652132e4dfc4832c5d2c467f/careerflow_cli-0.5.4.tar.gz"
+  sha256 "9f8842453014ba588e5fae2833fc55f49548425dbc274690dc7d940b3bd0d63d"
   license "MIT"
 
   depends_on "python@3.13"
@@ -57,6 +57,11 @@ class Careerflow < Formula
   resource "keyring" do
     url "https://files.pythonhosted.org/packages/43/4b/674af6ef2f97d56f0ab5153bf0bfa28ccb6c3ed4d1babf4305449668807b/keyring-25.7.0.tar.gz"
     sha256 "fe01bd85eb3f8fb3dd0405defdeac9a5b4f6f0439edbb3149577f244a2e8245b"
+  end
+
+  resource "linkify-it-py" do
+    url "https://files.pythonhosted.org/packages/3a/21/aeafa270264c3669b0b65014e56c23780b8c00f038af8db5f8a4ce0ac185/linkify_it_py-2.2.2.tar.gz"
+    sha256 "974aaec3a48b5045aa8f3416aeb0b8f54a39582216a8ec761e0bd2f67b090286"
   end
 
   resource "markdown-it-py" do

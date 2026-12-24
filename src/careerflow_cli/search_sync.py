@@ -18,9 +18,10 @@ from rich.markup import escape
 
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.config import normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.export import market_min_salary, parse_min_salary, parse_since
 from careerflow_cli.i18n import tr_cli
-from careerflow_cli.searches import load_searches, remove_search, store_searches
+from careerflow_cli.searches import load_searches, remove_search, rename_seen, store_searches
 
 _SAME_NAME = ('profession', 'place', 'level', 'city', 'work_format', 'eligibility', 'exclude', 'source')
 _SORT_TO_ACCOUNT = {'date': 'newest', 'salary': 'salary', 'fit': 'fit'}
@@ -33,6 +34,7 @@ class SyncResult:
     pushed: list[str] = field(default_factory=list)
     linked: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    renamed: list[tuple[str, str]] = field(default_factory=list)
     skipped: dict[str, str] = field(default_factory=dict)
 
 
@@ -129,6 +131,8 @@ async def sync_searches(client: CareerFlowClient, lang: str) -> SyncResult:
                     await push(name, spec, filters, bool(item.get('notify_telegram')))
             elif item.get('name') and item['name'] != name and item['name'] not in local:  # renamed on the site
                 local[str(item['name'])] = local.pop(name)
+                rename_seen(name, str(item['name']))
+                result.renamed.append((name, str(item['name'])))
 
         for item in remote.values():
             name = str(item.get('name') or item['id'])
@@ -161,7 +165,7 @@ async def sync_searches(client: CareerFlowClient, lang: str) -> SyncResult:
 async def run_search_sync(args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str) -> int:
     cli = tr_cli(lang)
     if not client.is_authenticated:
-        console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['sync_needs_login']}")
+        print_error(console, cli, cli['sync_needs_login'])
         return 2
     result = await sync_searches(client, lang)
     if getattr(args, 'as_json', False):
@@ -171,6 +175,8 @@ async def run_search_sync(args: argparse.Namespace, console: Console, client: Ca
         names = getattr(result, key)
         if names:
             console.print(f"[bold #16A34A]{cli[f'sync_{key}']}[/] {escape(', '.join(names))}")
+    if result.renamed:
+        console.print(f"[bold #16A34A]{cli['sync_renamed']}[/] {escape(', '.join(f'{old} → {new}' for old, new in result.renamed))}")
     for name, reason in result.skipped.items():
         console.print(f"[#A1A1AA]{cli['sync_skipped']}[/] {escape(name)}: {escape(reason)}")
     if not any(asdict(result).values()):

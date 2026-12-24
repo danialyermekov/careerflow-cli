@@ -149,7 +149,7 @@ def test_compare_table_json_csv_and_validation(
 
     # Fewer than two distinct professions -> exit 2.
     assert main(['compare', 'da', 'data analyst'], client=_analytics_client()) == 2
-    assert 'at least two' in capsys.readouterr().out
+    assert 'at least two' in capsys.readouterr().err
 
 
 def test_skills_market_and_profession_bars_json_csv(

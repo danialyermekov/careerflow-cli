@@ -54,6 +54,9 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         Binding('5', 'switch_tab("pane-applications")', 'Apps', show=False),
         Binding('j', 'cursor_down', 'Down', show=False),
         Binding('k', 'cursor_up', 'Up', show=False),
+        # A narrow footer is cut on the right, and these two help everybody.
+        Binding('question_mark', 'show_help', 'Help'),
+        Binding('q', 'quit', 'Quit'),
         Binding('slash', 'focus_search', 'Search'),
         Binding('o', 'open_selected', 'Open URL'),
         Binding('p', 'pick_profession', 'Role'),
@@ -72,9 +75,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         Binding('U', 'run_update', 'Update', show=False),
         Binding('g', 'toggle_country', 'Market'),
         Binding('l', 'cycle_lang', 'Lang'),
-        Binding('question_mark', 'show_help', 'Help'),
         Binding('r', 'refresh_data', 'Refresh'),
-        Binding('q', 'quit', 'Quit'),
     ]
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -586,6 +587,15 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         self._latest_history = None
         self._latest_salary = None
         self._latest_juniors = None
+        # Nothing of the other market stays on the screen, whether or not the new one answers.
+        self._all_professions = []
+        self._market_professions = []
+        self._ticker_counts = (0, 0, '')
+        self._populate_professions_table()
+        self._base().query_one('#juniors-prof-table', DataTable).clear()
+        self._render_vacancies_table()
+        self._render_ticker()
+        self._show_loading()
         self._update_country_chrome()
         self._update_vac_city_pill()
         self._update_vac_source_pill()
@@ -708,35 +718,45 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
     # ─── Initial & Market loading ─────────────────────────────────────
     @work(exclusive=True, group='init')
     async def _load_initial(self, fresh: bool = False) -> None:
-        try:
-            history, juniors = await asyncio.gather(
-                self.client.market_history(
-                    place=self._market_place or None,
-                    level=self._market_level or None,
-                    country=self._country,
-                    fresh=fresh,
-                ),
-                self.client.market_juniors(
-                    experience=self._juniors_experience or None,
-                    country=self._country,
-                    fresh=fresh,
-                ),
-            )
-        except ApiError as error:
-            err_text = format_api_error(error, self._lang, default_url=self.client.base_url)
-            if self._splash:
+        market = self._country
+        history, juniors = await asyncio.gather(
+            self.client.market_history(
+                place=self._market_place or None,
+                level=self._market_level or None,
+                country=self._country,
+                fresh=fresh,
+            ),
+            self.client.market_juniors(
+                experience=self._juniors_experience or None,
+                country=self._country,
+                fresh=fresh,
+            ),
+            return_exceptions=True,
+        )
+        if market != self._country:
+            return
+        # One half that did not load does not take the other one with it.
+        errors = [answer for answer in (history, juniors) if isinstance(answer, BaseException)]
+        for error in errors:
+            if not isinstance(error, ApiError):
+                raise error
+        if isinstance(history, dict):
+            self._all_professions = list(history.get('professions') or [])
+            self._market_professions = list(self._all_professions)
+            self._populate_professions_table()
+            self._render_market_data(history, salary=None)
+        if isinstance(juniors, dict):
+            self._render_juniors_data(juniors)
+        if errors and isinstance(errors[0], ApiError):
+            self._show_loading(self._load_error_text(errors[0]))
+        if not isinstance(history, dict):
+            if self._splash and isinstance(errors[0], ApiError):
+                err_text = format_api_error(errors[0], self._lang, default_url=self.client.base_url)
                 self._splash.set_status(f'{err_text} · {tr_ui(self._lang)["splash"]}')
-            self._show_loading(self._load_error_text(error))
             return
 
-        self._all_professions = list(history.get('professions') or [])
-        self._market_professions = list(self._all_professions)
-        self._populate_professions_table()
-        self._render_market_data(history, salary=None)
-        self._render_juniors_data(juniors)
-
         open_total = int((history.get('snapshot') or {}).get('open', 0))
-        jun_total = int(juniors.get('junior', 0))
+        jun_total = int(juniors.get('junior', 0)) if isinstance(juniors, dict) else 0
         updated = str(history.get('updated') or '')
         self._ticker_counts = (open_total, jun_total, updated)
         self._render_ticker()
@@ -828,7 +848,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
             self._vac_sort = VAC_SORTS[idx]
             self._update_vac_sort_pill()
             self._active_table().focus()
-            self._render_vacancies_table()
+            self._load_vacancies(reset=True)
         elif bid == 'vac-more-btn':
             self._load_vacancies(reset=False)
         elif bid == 'vac-track-btn':

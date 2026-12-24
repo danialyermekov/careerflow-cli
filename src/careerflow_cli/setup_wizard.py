@@ -107,11 +107,12 @@ def run_init_wizard(
             api_url=current.api_url,
             skills=new_skills,
         )
+        # A mistake in the profession is found before anything is written.
+        resolved_profs = resolve_professions(saved_prof_raw) if saved_search_name and saved_prof_raw else []
         saved_path = save_config(updated_cfg, path=config_file)
 
         saved_search_payload: dict[str, Any] | None = None
         if saved_search_name:
-            resolved_profs = resolve_professions(saved_prof_raw) if saved_prof_raw else []
             spec: dict[str, Any] = {
                 'country': new_country,
                 'profession': profession_value(resolved_profs) if resolved_profs else None,

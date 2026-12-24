@@ -15,6 +15,7 @@ from rich.text import Text
 from careerflow_cli.api import BREAKDOWN_DIMENSIONS, VACANCY_LEVELS, CareerFlowClient
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, pixel_line_chart
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.console import print_error
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import PROFESSIONS, ProfessionNotFoundError, local_profession, resolve_profession
@@ -311,7 +312,7 @@ async def run_salary_trend(
             country=country,
         )
     except ValueError as err:
-        console.print(f"[bold #EF4444]{tr_cli(lang)['error']}:[/] {escape(str(err))}")
+        print_error(console, tr_cli(lang), err)
         return 2
 
     if getattr(args, 'as_json', False):
@@ -403,7 +404,7 @@ async def run_breakdown(
             country=country,
         )
     except ValueError as err:
-        console.print(f"[bold #EF4444]{tr_cli(lang)['error']}:[/] {escape(str(err))}")
+        print_error(console, tr_cli(lang), err)
         return 2
 
     if getattr(args, 'as_json', False):
@@ -485,7 +486,7 @@ async def run_velocity(
             country=country,
         )
     except ValueError as err:
-        console.print(f"[bold #EF4444]{tr_cli(lang)['error']}:[/] {escape(str(err))}")
+        print_error(console, tr_cli(lang), err)
         return 2
 
     if getattr(args, 'as_json', False):

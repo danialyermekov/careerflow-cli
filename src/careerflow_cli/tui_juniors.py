@@ -11,7 +11,7 @@ from careerflow_cli.charts import TEXT, TEXT_MUTED, TEXT_SOFT, bar_line, fmt_cou
 from careerflow_cli.i18n import country_in_short, country_market_label, country_short, tr, tr_ui
 from careerflow_cli.professions import local_profession
 from careerflow_cli.tui_base import TuiBase
-from careerflow_cli.tui_common import TELEGRAM_JUNIORS_URL, _clip, _kpi_markup, _number
+from careerflow_cli.tui_common import TELEGRAM_JUNIORS_URL, _clip, _kpi_markup, _number, row_key
 
 
 class JuniorsTab(TuiBase):
@@ -114,6 +114,6 @@ class JuniorsTab(TuiBase):
     @on(DataTable.RowSelected, '#juniors-prof-table')
     @on(DataTable.RowHighlighted, '#juniors-prof-table')
     def _on_juniors_prof_pick(self, event: DataTable.RowSelected | DataTable.RowHighlighted) -> None:
-        key = event.row_key.value
+        key = row_key(event)
         if key is not None:
             self._juniors_selected_prof = str(key)

@@ -99,7 +99,7 @@ def test_vacancies_server_search_source_salary_and_open_cache(
 
     # Out-of-range index returns exit 2.
     assert main(['open', '5'], client=client) == 2
-    assert 'out of range' in capsys.readouterr().out
+    assert 'out of range' in capsys.readouterr().err
 
 
 def test_vacancies_pagination_over_50_and_limit_validation(
@@ -141,7 +141,7 @@ def test_vacancies_pagination_over_50_and_limit_validation(
 
     # Limits outside 1..200 are rejected cleanly with exit code 2.
     assert main(['vacancies', '--limit', '201'], client=client) == 2
-    assert '200' in capsys.readouterr().out
+    assert '200' in capsys.readouterr().err
     assert main(['vacancies', '--limit', '0'], client=client) == 2
 
 

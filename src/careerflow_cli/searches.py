@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from careerflow_cli.config import config_path
-from careerflow_cli.storage import read_json_dict, write_json
+from careerflow_cli.storage import file_lock, read_json_dict, write_json
 
 MAX_SEEN_PER_SEARCH = 2000
 MIN_WATCH_SECONDS = 60
@@ -36,7 +36,16 @@ def vacancy_id(item: dict[str, Any]) -> str:
 
 def load_searches(*, path: Path | None = None) -> dict[str, dict[str, Any]]:
     raw = read_json_dict(path or searches_path())
-    return {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+    return {str(name): {key: _filter_value(key, value) for key, value in spec.items()} for name, spec in raw.items() if isinstance(spec, dict)}
+
+
+def _filter_value(key: str, value: Any) -> Any:
+    """A number typed by hand in place of a name stays readable, so the search says what is wrong instead of failing."""
+    if key in {'limit', 'missing_max'}:
+        return value if isinstance(value, int) else int(value) if str(value).isdigit() else None
+    if key == 'profession' and isinstance(value, list):
+        return [str(item) for item in value]
+    return value if isinstance(value, bool | str | None) else str(value)
 
 
 def store_searches(searches: dict[str, dict[str, Any]], *, path: Path | None = None) -> None:
@@ -46,12 +55,13 @@ def store_searches(searches: dict[str, dict[str, Any]], *, path: Path | None = N
 def save_search(name: str, spec: dict[str, Any], *, path: Path | None = None) -> dict[str, Any]:
     clean_name = validate_search_name(name)
     target = path or searches_path()
-    all_searches = load_searches(path=target)
     cleaned = {k: v for k, v in spec.items() if v is not None and v is not False and v != ''}  # 0 is a value: missing_max=0
-    if account_id := all_searches.get(clean_name, {}).get('account_id'):  # `search sync` replaces the account's copy
-        cleaned |= {'account_id': account_id, 'account_changed': True}
-    all_searches[clean_name] = cleaned
-    write_json(target, all_searches)
+    with file_lock(target):
+        all_searches = load_searches(path=target)
+        if account_id := all_searches.get(clean_name, {}).get('account_id'):  # `search sync` replaces the account's copy
+            cleaned |= {'account_id': account_id, 'account_changed': True}
+        all_searches[clean_name] = cleaned
+        write_json(target, all_searches)
     return cleaned
 
 
@@ -62,18 +72,30 @@ def remove_search(
     seen_file: Path | None = None,
 ) -> bool:
     target = path or searches_path()
-    all_searches = load_searches(path=target)
-    if name not in all_searches:
-        return False
-    del all_searches[name]
-    write_json(target, all_searches)
+    with file_lock(target):
+        all_searches = load_searches(path=target)
+        if name not in all_searches:
+            return False
+        del all_searches[name]
+        write_json(target, all_searches)
 
     s_target = seen_file or seen_path()
-    seen_map = read_json_dict(s_target)
-    if name in seen_map:
-        del seen_map[name]
-        write_json(s_target, seen_map)
+    with file_lock(s_target):
+        seen_map = read_json_dict(s_target)
+        if name in seen_map:
+            del seen_map[name]
+            write_json(s_target, seen_map)
     return True
+
+
+def rename_seen(old: str, new: str, *, path: Path | None = None) -> None:
+    """Keep what a search has already shown when its name changes."""
+    target = path or seen_path()
+    with file_lock(target):
+        seen_map = read_json_dict(target)
+        if old in seen_map:
+            seen_map[new] = seen_map.pop(old)
+            write_json(target, seen_map)
 
 
 def load_seen(name: str, *, path: Path | None = None) -> list[str]:
@@ -91,14 +113,11 @@ def update_seen(
     max_ids: int = MAX_SEEN_PER_SEARCH,
 ) -> list[str]:
     target = path or seen_path()
-    seen_map = read_json_dict(target)
-    existing = [str(x) for x in (seen_map.get(name) or []) if str(x)] if isinstance(seen_map.get(name), list) else []
-    existing_set = set(existing)
-    for vid in ids:
-        if vid and vid not in existing_set:
-            existing.append(vid)
-            existing_set.add(vid)
-    trimmed = existing[-max_ids:] if len(existing) > max_ids else existing
-    seen_map[name] = trimmed
-    write_json(target, seen_map)
+    with file_lock(target):
+        seen_map = read_json_dict(target)
+        stored = seen_map.get(name)
+        existing = [str(x) for x in stored if str(x)] if isinstance(stored, list) else []
+        trimmed = list(dict.fromkeys([*existing, *filter(None, ids)]))[-max_ids:]
+        seen_map[name] = trimmed
+        write_json(target, seen_map)
     return trimmed

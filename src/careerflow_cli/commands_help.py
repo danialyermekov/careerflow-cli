@@ -10,6 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED
+from careerflow_cli.console import print_error
 from careerflow_cli.i18n import tr_cli
 
 _GROUP_ORDER = ('vacancies', 'analytics', 'personal', 'tools')
@@ -262,7 +263,7 @@ def run_commands_help(
             all_names = [c['name'] for c in commands] + [a for c in commands for a in c['aliases']]
             close = difflib.get_close_matches(needle, all_names, n=3, cutoff=0.5)
             hint = f" {cli['cmds_did_you_mean'].format(suggestions=', '.join(close))}" if close else ''
-            console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['cmds_unknown'].format(name=target)}{hint}")
+            print_error(console, cli, cli['cmds_unknown'].format(name=target) + hint)
             return 2
         if as_json:
             print(json.dumps(found, ensure_ascii=False, indent=2))

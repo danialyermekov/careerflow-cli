@@ -1,4 +1,8 @@
 """Generate native shell completion scripts for PowerShell, Bash, and Zsh."""
+import argparse
+import functools
+from dataclasses import dataclass
+
 from careerflow_cli.api import (
     ALL_KNOWN_CITIES,
     ELIGIBILITY_VALUES,
@@ -11,131 +15,58 @@ from careerflow_cli.personal import APPLICATION_STATUSES, REJECTION_REASONS
 
 SHELLS = ('powershell', 'bash', 'zsh')
 
-SUBCOMMANDS = (
-    'market',
-    'report',
-    'juniors',
-    'professions',
-    'profession',
-    'compare',
-    'compare-cities',
-    'skills',
-    'trend',
-    'rising',
-    'salaries',
-    'salary-trend',
-    'breakdown',
-    'velocity',
-    'companies',
-    'cities',
-    'digest',
-    'me',
-    'vacancies',
-    'last',
-    'show',
-    'open',
-    'search',
-    'new',
-    'seen',
-    'match',
-    'learn',
-    'login',
-    'logout',
-    'whoami',
-    'applications',
-    'apps',
-    'apply',
-    'history',
-    'roadmap',
-    'courses',
-    'ask',
-    'telegram',
-    'config',
-    'completion',
-    'update',
-    'upgrade',
-    'mcp',
-    'init',
-    'doctor',
-    'roi',
-    'whatif',
-    'commands',
-    'cmds',
-    'help',
-)
-
-GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--country', '--no-splash', '--no-color', '--help')
-
 PROFESSION_ALIASES = (
     'da', 'ds', 'de', 'ba', 'ml', 'qa', 'pm', 'proj', 'ux', 'mobile',
     'fe', 'fs', 'be', '1c', 'cloud', 'devops', 'sec', 'sysadmin', 'support', 'architect', 'se',
     'java', 'python', 'go', 'csharp', 'php', 'cpp',
 )
 
-SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
-    'market': ('--place', '--level', '--days', '--json'),
-    'report': ('--country', '--place', '--level', '--days', '--md', '--html', '--json', '-o', '--output', '--open'),
-    'juniors': ('--experience', '--json'),
-    'professions': ('--json',),
-    'profession': ('--json',),
-    'compare': ('--place', '--level', '--csv', '--md', '--json'),
-    'compare-cities': ('--country', '--profession', '--level', '--source', '--csv', '--md', '--json'),
-    'skills': ('--place', '--level', '--trend', '--days', '--skills', '--limit', '--csv', '--md', '--json'),
-    'trend': ('--country', '--place', '--level', '--days', '--md', '--json'),
-    'rising': ('--country', '--days', '--limit', '--md', '--json'),
-    'salaries': ('--place', '--level', '--csv', '--md', '--json'),
-    'salary-trend': ('--country', '--level', '--currency', '--days', '--md', '--json'),
-    'breakdown': ('level', 'experience', 'work_format', 'eligibility', 'city', 'source', '--country', '--days', '--md', '--json'),
-    'velocity': ('--country', '--days', '--md', '--json'),
-    'companies': ('--place', '--city', '--format', '--eligibility', '--level', '--source', '--limit', '--top', '--weekly', '--weeks', '--csv', '--md', '--json'),
-    'cities': ('--level', '--source', '--limit', '--top', '--csv', '--md', '--json'),
-    'digest': ('--stale-days', '--mark-seen', '--short', '--json'),
-    'me': ('--skills', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--min-salary', '-x', '--exclude', '--days', '--missing-max', '--limit', '--md', '--json'),
-    'vacancies': (
-        '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
-        '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied',
-        '--dedupe', '--exclude-seen', '--mark-seen', '--seen-bucket', '--no-local',
-        '--limit', '--urls', '--csv', '--md', '--json', '-o', '--output', '--append',
-    ),
-    'seen': ('list', 'mark', 'rm', 'unmark', 'clear', '--bucket', '--limit', '--json'),
-    'last': ('--urls', '--csv', '--md', '--json'),
-    'show': ('--json',),
-    'open': ('--print-url',),
-    'search': ('save', 'list', 'run', 'show', 'sync', 'rm'),
-    'new': ('--urls', '--csv', '--md', '--json', '-o', '--output', '--append', '--watch', '--notify'),
-    'match': ('--from-profile', '--save', '--json'),
-    'learn': (),
-    'login': ('--no-browser', '--device-name'),
-    'logout': (),
-    'whoami': ('--json',),
-    'applications': ('list', 'update', 'delete', 'stats', 'export', '--status', '--json'),
-    'apps': ('list', 'update', 'delete', 'stats', 'export', '--status', '--json'),
-    'apply': ('--status', '--note', '--json'),
-    'history': ('--limit', '--json'),
-    'roadmap': ('--done', '--undone', '--profession', '--pace', '--remind', '--no-remind', '--json'),
-    'courses': ('--free', '--json'),
-    'ask': ('--provider', '--session', '--deep', '--json'),
-    'telegram': ('status', 'link', 'unlink', '--no-browser', '--json'),
-    'config': ('--lang', '--country', '--place', '--skills', '--add-skills', '--rm-skills', '--sync-skills', '--api-url', '--reset', '--json'),
-    'completion': SHELLS,
-    'update': ('--check', '-y', '--yes', '--json'),
-    'upgrade': ('--check', '-y', '--yes', '--json'),
-    'mcp': ('install', 'uninstall', 'claude-desktop', 'cursor', 'claude-code', 'codex', '--mode', '--project', '--path', '--dry-run', '--json'),
-    'init': ('--country', '--lang', '--place'),
-    'doctor': ('--json',),
-    'roi': ('--skills', '--place', '--city', '--format', '--eligibility', '--level', '--limit', '--top', '--csv', '--md', '--json'),
-    'whatif': ('--country', '--skills', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--missing-max', '--md', '--json'),
-    'commands': ('--all', '--json'),
-    'cmds': ('--all', '--json'),
-    'help': ('--all', '--json'),
-}
 
-SEARCH_SAVE_FLAGS = (
-    '-q', '--query', '--profession', '--place', '--city', '--format', '--eligibility', '--level', '--source', '--salary-only',
-    '--min-salary', '-x', '--exclude', '--skills', '--fit', '--sort', '--since', '--missing-max', '--hide-applied', '--limit',
-)
+def _words(parser: argparse.ArgumentParser) -> tuple[str, ...]:
+    """What may follow a command: the names of its subcommands and choices, then its flags and theirs."""
+    names: list[str] = []
+    flags: list[str] = []
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            names += action.choices
+            for nested in action.choices.values():
+                flags += _words(nested)
+        elif action.option_strings:
+            if action.help != argparse.SUPPRESS and '--help' not in action.option_strings:
+                flags += action.option_strings
+        elif action.choices:
+            names += map(str, action.choices)
+    return tuple(dict.fromkeys([*names, *flags]))
 
-SEARCH_RUN_FLAGS = ('--urls', '--csv', '--md', '--json', '-o', '--output', '--append')
+
+def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    return next((dict(a.choices) for a in parser._actions if isinstance(a, argparse._SubParsersAction)), {})
+
+
+@dataclass(frozen=True)
+class Grammar:
+    """The commands and flags, read from the parser itself, so that completion offers what the CLI accepts."""
+
+    global_flags: tuple[str, ...]
+    commands: dict[str, tuple[str, ...]]
+    search_save: tuple[str, ...]
+    search_run: tuple[str, ...]
+
+
+@functools.cache
+def grammar() -> Grammar:
+    from careerflow_cli.main import build_parser
+
+    parser = build_parser()
+    commands = _subparsers(parser)
+    search = _subparsers(commands['search'])
+    return Grammar(
+        global_flags=tuple(flag for a in parser._actions if a.help != argparse.SUPPRESS for flag in a.option_strings if flag.startswith('--')),
+        commands={name: _words(sub) for name, sub in commands.items()},
+        search_save=_words(search['save']),
+        search_run=_words(search['run']),
+    )
+
 
 FLAG_VALUES: dict[str, tuple[str, ...]] = {
     '--lang': LANGS,
@@ -165,7 +96,7 @@ def _ps_array(items: tuple[str, ...]) -> str:
 def generate_powershell() -> str:
     sub_entries = '\n'.join(
         f"        '{cmd}' = {_ps_array(flags)}"
-        for cmd, flags in SUBCOMMAND_FLAGS.items()
+        for cmd, flags in grammar().commands.items()
     )
     val_entries = '\n'.join(
         f"        '{flag}' = {_ps_array(vals)}"
@@ -178,11 +109,11 @@ def generate_powershell() -> str:
 Register-ArgumentCompleter -Native -CommandName careerflow -ScriptBlock {{
     param($wordToComplete, $commandAst, $cursorPosition)
 
-    $subcommands = {_ps_array(SUBCOMMANDS)}
-    $globalFlags = {_ps_array(GLOBAL_FLAGS)}
+    $subcommands = {_ps_array(tuple(grammar().commands))}
+    $globalFlags = {_ps_array(grammar().global_flags)}
     $profAliases = {_ps_array(PROFESSION_ALIASES)}
-    $searchSaveFlags = {_ps_array(SEARCH_SAVE_FLAGS)}
-    $searchRunFlags = {_ps_array(SEARCH_RUN_FLAGS)}
+    $searchSaveFlags = {_ps_array(grammar().search_save)}
+    $searchRunFlags = {_ps_array(grammar().search_run)}
     $subFlags = @{{
 {sub_entries}
     }}
@@ -255,7 +186,7 @@ def generate_bash() -> str:
     )
     sub_cases = '\n'.join(
         f"        {cmd}) opts=\"{' '.join(flags)}\" ;;"
-        for cmd, flags in SUBCOMMAND_FLAGS.items()
+        for cmd, flags in grammar().commands.items()
     )
     return f"""# CareerFlow CLI tab completion for Bash
 # Add to your ~/.bashrc:
@@ -278,8 +209,8 @@ _careerflow_complete() {{
 {flag_cases}
     esac
 
-    local subcommands="{' '.join(SUBCOMMANDS)}"
-    local global_flags="{' '.join(GLOBAL_FLAGS)}"
+    local subcommands="{' '.join(grammar().commands)}"
+    local global_flags="{' '.join(grammar().global_flags)}"
     local prof_aliases="{' '.join(PROFESSION_ALIASES)}"
 
     for ((i = 1; i < COMP_CWORD; i++)); do
@@ -300,10 +231,10 @@ _careerflow_complete() {{
     if [[ "$cmd" == "search" ]]; then
         for ((i = 2; i < COMP_CWORD; i++)); do
             if [[ "${{COMP_WORDS[i]}}" == "save" ]]; then
-                opts="{' '.join(SEARCH_SAVE_FLAGS)}"
+                opts="{' '.join(grammar().search_save)}"
                 break
             elif [[ "${{COMP_WORDS[i]}}" == "run" || "${{COMP_WORDS[i]}}" == "show" ]]; then
-                opts="$(_careerflow_saved_searches) {' '.join(SEARCH_RUN_FLAGS)}"
+                opts="$(_careerflow_saved_searches) {' '.join(grammar().search_run)}"
                 break
             elif [[ "${{COMP_WORDS[i]}}" == "rm" ]]; then
                 opts="$(_careerflow_saved_searches)"
@@ -334,7 +265,7 @@ def generate_zsh() -> str:
     )
     sub_cases = '\n'.join(
         f"        {cmd}) opts=({' '.join(flags)}) ;;"
-        for cmd, flags in SUBCOMMAND_FLAGS.items()
+        for cmd, flags in grammar().commands.items()
     )
     return f"""#compdef careerflow
 # CareerFlow CLI tab completion for Zsh
@@ -351,8 +282,8 @@ _careerflow_saved_searches() {{
 _careerflow() {{
     local cur prev cmd="" i
     local -a subcommands global_flags prof_aliases opts saved
-    subcommands=({' '.join(SUBCOMMANDS)})
-    global_flags=({' '.join(GLOBAL_FLAGS)})
+    subcommands=({' '.join(grammar().commands)})
+    global_flags=({' '.join(grammar().global_flags)})
     prof_aliases=({' '.join(PROFESSION_ALIASES)})
 
     cur="${{words[CURRENT]}}"
@@ -381,11 +312,11 @@ _careerflow() {{
     if [[ "$cmd" == "search" ]]; then
         for ((i = 3; i < CURRENT; i++)); do
             if [[ "${{words[i]}}" == "save" ]]; then
-                opts=({' '.join(SEARCH_SAVE_FLAGS)})
+                opts=({' '.join(grammar().search_save)})
                 break
             elif [[ "${{words[i]}}" == "run" || "${{words[i]}}" == "show" ]]; then
                 saved=(${{(f)"$(_careerflow_saved_searches)"}})
-                opts=("${{saved[@]}}" {' '.join(SEARCH_RUN_FLAGS)})
+                opts=("${{saved[@]}}" {' '.join(grammar().search_run)})
                 break
             elif [[ "${{words[i]}}" == "rm" ]]; then
                 saved=(${{(f)"$(_careerflow_saved_searches)"}})

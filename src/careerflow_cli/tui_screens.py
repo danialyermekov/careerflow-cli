@@ -20,7 +20,7 @@ from careerflow_cli.art import render_splash_logo
 from careerflow_cli.auth_store import save_token
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count
 from careerflow_cli.config import normalize_country
-from careerflow_cli.i18n import country_name, country_short, tr
+from careerflow_cli.i18n import country_name, country_short, tr, tr_cli
 from careerflow_cli.personal import default_device_name
 from careerflow_cli.professions import (
     ALIASES,
@@ -318,7 +318,7 @@ class LoginScreen(ModalScreen[bool]):
             started = await self._client.cli_auth_start(default_device_name())
         except ApiError as error:
             msg = str(strings['login_unavailable']) if error.status_code in {404, 405} else str(error)
-            self.query_one('#login-prompt', Static).update(f'[{RED}]{msg}[/]')
+            self.query_one('#login-prompt', Static).update(Text(msg, style=RED))
             self.query_one('#login-code', Static).update('—')
             return
 
@@ -358,9 +358,9 @@ class LoginScreen(ModalScreen[bool]):
                 self.dismiss(True)
                 return
             if status == 'denied':
-                self.query_one('#login-status', Static).update(f'[{RED}]Sign-in declined in browser.[/]')
+                self.query_one('#login-status', Static).update(Text(tr_cli(self._lang)['login_denied'], style=RED))
                 return
-            self.query_one('#login-status', Static).update(f'[{RED}]Sign-in code expired.[/]')
+            self.query_one('#login-status', Static).update(Text(tr_cli(self._lang)['login_expired'], style=RED))
             return
 
     @on(Button.Pressed, '#login-open-btn')
