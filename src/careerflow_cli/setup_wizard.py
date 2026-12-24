@@ -23,8 +23,8 @@ from careerflow_cli.console import print_error
 from careerflow_cli.errors import LocalError
 from careerflow_cli.fit import parse_skills_csv
 from careerflow_cli.i18n import city_hint, tr_cli
-from careerflow_cli.professions import normalize_place, profession_value, resolve_professions
-from careerflow_cli.searches import save_search, validate_search_name
+from careerflow_cli.professions import check_place_market, normalize_place, profession_value, resolve_professions
+from careerflow_cli.searches import load_searches, save_search, validate_search_name
 
 T = TypeVar('T')
 
@@ -52,8 +52,24 @@ def _market(raw: str) -> str:
         raise LocalError(str(error), 'init_bad_country', raw=raw) from None
 
 
-def _place(raw: str) -> str:
+def _place(raw: str, country: str) -> str:
+    check_place_market(raw, country)
     return '' if raw.strip().lower() in {'', 'all'} else (normalize_place(raw) or '')
+
+
+def _new_search(raw: str) -> str | None:
+    if not raw:
+        return None
+    name = validate_search_name(raw)
+    if name in load_searches():
+        raise LocalError(f'The search "{name}" exists already.', 'init_search_taken', name=name)
+    return name
+
+
+def _city(raw: str, country: str, lang: str) -> str | None:
+    if hint := city_hint(raw, country, lang):  # a search for it would find nothing, day after day
+        raise ValueError(hint)
+    return normalize_city(raw)
 
 
 def _professions(raw: str) -> list[str]:
@@ -108,18 +124,18 @@ def run_init_wizard(
             new_lang = ask(f"{cli['init_lang']} ({'/'.join(LANGS)})", speaks, _language)
             cli = tr_cli(new_lang)  # the rest is asked in the chosen language
             new_country = ask(f"{cli['init_country']} ({'/'.join(COUNTRIES)})", market, _market)
-            new_place = ask(cli['init_place'], current.default_place or 'all', _place)
+            new_place = ask(cli['init_place'], current.default_place or 'all', lambda raw: _place(raw, new_country))
             new_skills = ask(cli['init_skills'], ', '.join(current.skills), parse_skills_csv)
-            saved_search_name = ask(cli['init_search'], '', lambda raw: validate_search_name(raw) if raw else None)
+            saved_search_name = ask(cli['init_search'], '', _new_search)
             resolved_profs: list[str] = []
             saved_city: str | None = None
             if saved_search_name:
                 resolved_profs = ask(cli['init_prof'], '', _professions)
-                saved_city = ask(cli['init_city'], '', normalize_city)
+                saved_city = ask(cli['init_city'], '', lambda raw: _city(raw, new_country, new_lang))
         else:
             new_country = _market(country) if country is not None else market
             new_lang = _language(lang) if lang is not None else default_lang or current.lang
-            new_place = _place(place) if place is not None else current.default_place
+            new_place = _place(place, new_country) if place is not None else current.default_place
             new_skills = parse_skills_csv(skills) if skills is not None else list(current.skills)
             saved_search_name = search_name.strip() if search_name and search_name.strip() else None
             saved_city = normalize_city(city) if city else None
@@ -136,6 +152,7 @@ def run_init_wizard(
         saved_path = save_config(updated_cfg, path=config_file)
 
         saved_search_payload: dict[str, Any] | None = None
+        replaced = False
         if saved_search_name:
             spec: dict[str, Any] = {
                 'country': new_country,
@@ -147,6 +164,7 @@ def run_init_wizard(
                 'missing_max': 1 if new_skills else None,
                 'limit': 30,
             }
+            replaced = saved_search_name in load_searches()
             saved_search_payload = {'name': saved_search_name, 'spec': save_search(saved_search_name, spec)}
     except EOFError:  # Ctrl+D, or no terminal to ask in
         console.print()
@@ -177,7 +195,7 @@ def run_init_wizard(
         ('init_lang', updated_cfg.lang),
         ('init_row_place', updated_cfg.default_place or 'all'),
         ('init_row_skills', ', '.join(updated_cfg.skills)),
-        ('init_row_search', saved_search_payload['name'] if saved_search_payload else ''),
+        ('search_replaced' if replaced else 'init_row_search', saved_search_payload['name'] if saved_search_payload else ''),
     ]
     for key, value in rows:
         if value:

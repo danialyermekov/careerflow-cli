@@ -13,7 +13,7 @@ import sys
 import webbrowser
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, ClassVar, NoReturn, cast
 from urllib.parse import urlparse
 
 from rich.console import Console
@@ -284,25 +284,61 @@ def _timeout_arg(value: str) -> float:
     return seconds
 
 
+# What argparse says, and the text of the same mistake in the chosen language.
+_USAGE_ERRORS = (
+    (r"argument (?P<option>.+?): invalid choice: '?(?P<raw>.*?)'? \(choose from (?P<allowed>.*)\)", 'arg_choice'),
+    (r"argument (?P<option>.+?): invalid \w+ value: '(?P<raw>.*)'", 'arg_value'),
+    (r'argument (?P<option>.+?): expected (?:one|at least one|\d+) arguments?', 'arg_missing'),
+    (r'argument (?P<option>.+?): must be (?P<low>\d+) to (?P<high>\d+)(?: seconds)?', 'arg_range'),
+    (r'argument (?P<option>.+?): not allowed with argument (?P<other>.+)', 'arg_conflict'),
+    (r'the following arguments are required: (?P<option>.+)', 'arg_required'),
+    (r'unrecognized arguments: (?P<raw>.+)', 'arg_unknown'),
+)
+
+
 class _Parser(argparse.ArgumentParser):
-    """argparse, except that a mistyped command gets a suggestion instead of the list of all of them."""
+    """argparse, except that a mistake is explained in the chosen language and a mistyped command gets a suggestion
+    instead of the list of all of them."""
+
+    lang: ClassVar[str] = 'en'
 
     def error(self, message: str) -> NoReturn:
+        cli = tr_cli(self.lang)
         unknown = re.match(r"argument <command>: invalid choice: '(.*?)' \(choose from (.*)\)", message, re.DOTALL)
         if unknown:
             asked, known = unknown[1], re.findall(r"[\w-]+", unknown[2])
-            message = f'unknown command: {asked}.'
+            message = cli['cmd_unknown'].format(name=asked)
             close = difflib.get_close_matches(asked.lower(), known, n=3, cutoff=0.6)
             if is_profession_name(asked) or not close:
                 with contextlib.suppress(ProfessionNotFoundError):
-                    message += f' For a profession: careerflow profession {profession_slug(resolve_profession(asked))}.'
+                    message += ' ' + cli['cmd_profession'].format(slug=profession_slug(resolve_profession(asked)))
             else:
-                message += f" Did you mean: {', '.join(close)}?"
-            message += ' All commands: careerflow commands'
+                message += ' ' + cli['cmd_close'].format(names=', '.join(close))
+            message += ' ' + cli['cmd_all']
+        else:
+            for pattern, key in _USAGE_ERRORS:
+                if found := re.fullmatch(pattern, message, re.DOTALL):
+                    values = found.groupdict()
+                    if 'allowed' in values:
+                        values['allowed'] = values['allowed'].replace("'", '')
+                    message = cli[key].format(**values)
+                    break
         super().error(message)
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _typed_language(argv: list[str] | None) -> str:
+    """The language of the messages about the command itself, which cannot be read as a whole."""
+    typed = sys.argv[1:] if argv is None else argv
+    for index, word in enumerate(typed):
+        name, _, value = word.partition('=')
+        chosen = value or (typed[index + 1] if index + 1 < len(typed) else '')
+        if name == '--lang' and chosen in LANGS:
+            return chosen
+    return load_config().lang
+
+
+def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
+    _Parser.lang = lang  # argparse makes the parsers of the commands itself
     parser = cast(argparse.ArgumentParser, _Parser(
         prog='careerflow',
         usage='careerflow [options] <command> [...]',  # an error would print all fifty commands
@@ -1421,7 +1457,7 @@ async def _run_subcommand(
     lang: str,
     country: str = 'kz',
 ) -> int:
-    if args.command != 'report':  # a report may cover both markets
+    if args.command != 'report':  # it may cover both markets and checks this itself
         check_place_market(getattr(args, 'place', None), country)
     if args.command in {'me', 'whatif', 'roi'} and (hint := city_hint(getattr(args, 'city', None), country, lang)):
         Console(stderr=True).print(Text(hint, style=AMBER))
@@ -1446,6 +1482,7 @@ async def _run_subcommand(
             cfg.country = normalize_country(args.cfg_country)
             changed = True
         if args.cfg_place is not None:
+            check_place_market(args.cfg_place, cfg.country)
             cfg.default_place = '' if args.cfg_place.lower() == 'all' else (normalize_place(args.cfg_place) or '')
             changed = True
         if args.cfg_skills is not None:
@@ -1896,7 +1933,8 @@ async def _run_subcommand(
                 fresh=False,
                 applied_map=applied_map,
             )
-            save_last_vacancies(items)
+            if items:
+                save_last_vacancies(items)
             if output_path is not None:
                 added, skipped, total_rows = export_vacancies_to_file(
                     output_path,
@@ -1932,6 +1970,15 @@ async def _run_subcommand(
                 return 0
             if args.as_md:
                 sys.stdout.write(format_vacancies_markdown(items, fits=fits, applied_map=applied_map, lang=lang))
+                return 0
+            if not items:
+                asked = argparse.Namespace(**{name: spec.get(name) for name in (
+                    'query', 'place', 'city', 'work_format', 'eligibility', 'level', 'source', 'min_salary',
+                    'exclude', 'since', 'missing_max', 'salary_only', 'hide_applied')})
+                wanted = spec.get('profession') or []
+                named = [wanted] if isinstance(wanted, str) else list(wanted)
+                market = normalize_country(spec.get('country') or 'kz')
+                console.print(f'[{TEXT_MUTED}]{markup_escape(_nothing_found(asked, named, market, lang))}[/]')
                 return 0
             console.print(
                 f"[bold #FAFAFA]{cli['search_run_header'].format(name=args.name)}[/] · "
@@ -2420,7 +2467,7 @@ def _in_terminal() -> bool:
 
 
 def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
-    parser = build_parser()
+    parser = build_parser(_typed_language(argv))
     args = parser.parse_args(argv)
     cfg = load_config()
     lang = args.lang or cfg.lang

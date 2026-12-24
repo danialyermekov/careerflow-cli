@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,12 +14,14 @@ from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
     city_label,
+    junior_part,
     source_name,
 )
 from careerflow_cli.charts import new_in_week, skill_label
 from careerflow_cli.config import load_config, normalize_country
+from careerflow_cli.i18n import city_hint
 from careerflow_cli.me import MIN_SALARY_SAMPLE
-from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
+from careerflow_cli.professions import market_place, profession_value, resolve_profession, resolve_professions
 from careerflow_cli.related import fetch_related
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
@@ -32,6 +35,17 @@ def _normalize_choice(value: str | None, allowed: tuple[str, ...], label: str) -
     if clean not in allowed:
         raise ValueError(f'Invalid {label} "{value}". Allowed: {", ".join(allowed)}.')
     return clean
+
+
+def city_note(city: str | None, country: str, total: int) -> dict[str, str]:
+    """An empty answer for a misspelt city or a city of the other market says so."""
+    hint = '' if total else tool_hint(city_hint(city, country))
+    return {'note': hint} if hint else {}
+
+
+def tool_hint(hint: str) -> str:
+    """A hint of the CLI in the words of a tool call."""
+    return re.sub(r'add --country (\w+)', lambda found: f'pass country="{found[1].upper()}"', hint)
 
 
 async def tool_role_brief(
@@ -49,7 +63,7 @@ async def tool_role_brief(
     """
     resolved_country = normalize_country(country)
     resolved_prof = resolve_profession(profession)
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_level = _normalize_choice(level, VACANCY_LEVELS, 'level')
     include_juniors = resolved_place is None and resolved_level is None
 
@@ -141,10 +155,10 @@ async def tool_role_brief(
     if juniors is not None:
         jrow = next(
             (r for r in (juniors.get('professions') or []) if str(r.get('profession') or '') == resolved_prof),
-            {},
+            None,
         )
-        out['junior_open'] = int(jrow.get('junior') or 0)
-        out['junior_share_pct'] = round(float(jrow.get('share') or 0.0) * 100.0, 1)
+        out['junior_open'], share = junior_part(jrow, sal)
+        out['junior_share_pct'] = None if share is None else round(share * 100.0, 1)
     return out
 
 

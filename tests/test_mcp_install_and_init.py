@@ -19,7 +19,7 @@ from careerflow_cli.mcp_install import (
     install_mcp_client,
     uninstall_mcp_client,
 )
-from careerflow_cli.searches import load_searches
+from careerflow_cli.searches import load_searches, save_search
 from careerflow_cli.setup_wizard import run_init_wizard
 
 
@@ -260,6 +260,17 @@ def test_cli_mcp_install_and_init_flags_and_interactive(
     assert 'daily-kz' in searches
     assert searches['daily-kz']['city'] == 'astana'
     assert searches['daily-kz']['profession'] == ['Backend Developer', 'Data Scientist']
+
+
+def test_init_keeps_a_search_of_that_name_and_asks_again_for_a_wrong_city_or_place(capsys: pytest.CaptureFixture[str]) -> None:
+    save_search('daily', {'profession': 'Data Analyst', 'city': 'almaty'})
+    # "kz" is a place of the other market; Moscow is fine for Russia, "moskow" and Almaty are not.
+    answers = iter(['en', 'ru', 'kz', 'country', 'python', 'daily', 'daily-ru', 'da', 'moskow', 'almaty', 'moskva'])
+    assert run_init_wizard(console=Console(no_color=True), input_fn=lambda _prompt: next(answers)) == 0
+    searches = load_searches()
+    assert searches['daily']['city'] == 'almaty' and searches['daily-ru']['city'] == 'moscow'
+    assert run_init_wizard(console=Console(no_color=True), search_name='daily', city='astana') == 0
+    assert 'Replaced search: daily' in capsys.readouterr().out
 
 
 def test_init_without_input_saves_nothing(capsys: pytest.CaptureFixture[str]) -> None:

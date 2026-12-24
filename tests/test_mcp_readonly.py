@@ -55,6 +55,36 @@ async def test_create_readonly_mcp_server_registers_only_public_market_tools() -
     await srv._careerflow_close()
 
 
+async def test_the_tools_do_not_call_the_unknown_zero_and_say_why_a_city_is_empty() -> None:
+    from careerflow_cli.mcp_readonly import create_readonly_mcp_server
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        if request.url.path == '/market/juniors':
+            return httpx.Response(200, json={'professions': [{'profession': 'Data Analyst', 'junior': 5, 'share': 0.25}]})
+        if request.url.path == '/market/salaries':
+            java = params.get('profession') == 'Java Developer'
+            return httpx.Response(200, json={'open': 40, 'groups': [], 'levels': [{'level': 'junior', 'open': 10}] if java else []})
+        if request.url.path == '/market/history':
+            return httpx.Response(200, json={'snapshot': {'open': 40, 'country': 40}, 'series': [], 'skills': []})
+        return httpx.Response(200, json={'total': 0, 'items': [], 'cities': {}})
+
+    server = create_readonly_mcp_server(client_factory=lambda: CareerFlowClient(transport=httpx.MockTransport(handler), retries=0))
+
+    async def call(name: str, **asked: object) -> dict:
+        return json.loads((await server.call_tool(name, asked)).content[0].text)
+
+    rows = (await call('compare_professions', professions=['da', 'java', 'python']))['professions']
+    assert [(row['junior_open'], row['junior_share_pct']) for row in rows] == [(5, 25.0), (10, 25.0), (None, None)]
+    brief = await call('role_brief', profession='java')
+    assert (brief['junior_open'], brief['junior_share_pct']) == (10, 25.0)
+    assert 'Did you mean Almaty?' in (await call('compare_cities', cities=['astana', 'almatu']))['note']
+    for tool, asked in (('what_if_skills', {'add_skills': ['docker'], 'skills': ['python']}), ('search_vacancies', {})):
+        assert 'pass country="RU"' in (await call(tool, city='moscow', **asked))['note']
+        assert 'pass country="KZ"' in (await call(tool, place='kz', country='RU', **asked))['error']
+    await server._careerflow_close()
+
+
 def test_mcp_registry_server_json_declares_both_remote_http_and_stdio() -> None:
     manifest = Path(__file__).resolve().parent.parent / 'packaging' / 'mcp-registry' / 'server.json'
     assert manifest.is_file()
