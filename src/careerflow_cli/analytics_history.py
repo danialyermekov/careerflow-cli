@@ -16,6 +16,7 @@ from careerflow_cli.api import BREAKDOWN_DIMENSIONS, VACANCY_LEVELS, CareerFlowC
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, pixel_line_chart
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import PROFESSIONS, ProfessionNotFoundError, local_profession, resolve_profession
 
 MIN_SAMPLE = 5
@@ -321,16 +322,17 @@ async def run_salary_trend(
     if data['level']:
         scope = f'{scope} [{data["level"]}]'
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f'# Salary trend: {scope} ({data["days"]}d)',
+            f"# {tr_cli(lang)['salary_trend_title'].format(scope=scope)} ({say('{n}d', n=data['days'])})",
             '',
             (
-                f'Updated: `{data["updated"] or "n/a"}` | Counted days: `{data["days_counted"]}` '
-                f'| Comparable: `{data["comparable_days"]}/{data["days"]}` | Min sample: `{data["min_sample"]}`'
+                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Counted days")}: `{data["days_counted"]}` '
+                f'| {say("Comparable")}: `{data["comparable_days"]}/{data["days"]}` | {say("Min sample")}: `{data["min_sample"]}`'
             ),
             '',
-            '| Currency | Sample | P25 | Median | P75 | Change |',
+            '| ' + ' | '.join((say('Currency'), say('Sample'), 'P25', say('Median'), 'P75', say('Change'))) + ' |',
             '| --- | ---: | ---: | ---: | ---: | ---: |',
         ]
         for cur in data['currencies']:
@@ -411,21 +413,22 @@ async def run_breakdown(
     scope = _scope_with_country(data['profession'], country, lang)
     dim = data['dimension']
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f'# Market breakdown ({dim}): {scope} ({data["days"]}d)',
+            f"# {say('Market breakdown ({dim})', dim=dim)}: {scope} ({say('{n}d', n=data['days'])})",
             '',
             (
-                f'Updated: `{data["updated"] or "n/a"}` | Counted days: `{data["days_counted"]}` '
-                f'| Comparable: `{data["comparable_days"]}/{data["days"]}`'
+                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Counted days")}: `{data["days_counted"]}` '
+                f'| {say("Comparable")}: `{data["comparable_days"]}/{data["days"]}`'
             ),
             '',
-            '| Segment | Open | Share | New | Delta open | Delta share |',
+            '| ' + ' | '.join((say('Segment'), say('Open'), say('Share'), say('New'), say('Delta open'), say('Delta share'))) + ' |',
             '| --- | ---: | ---: | ---: | ---: | ---: |',
         ]
         for seg in data['segments']:
             share_pct = f'{seg["latest_share"] * 100:.1f}%'
-            chg_sh = '—' if seg['change_share'] is None else f'{seg["change_share"] * 100:+.1f} pp'
+            chg_sh = '—' if seg['change_share'] is None else f'{seg["change_share"] * 100:+.1f} {say("pp")}'
             lines.append(
                 f'| {seg["value"]} | {seg["latest_open"]} | {share_pct} | {seg["latest_new"]} '
                 f'| {_fmt_signed_int(seg["change_open"])} | {chg_sh} |'
@@ -492,24 +495,25 @@ async def run_velocity(
     scope = _scope_with_country(data['profession'], country, lang)
     summary = data.get('summary') or {}
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         med = summary.get('latest_median_days_open')
-        med_str = f'{med:.1f}d' if med is not None else 'n/a'
+        med_str = say('{n}d', n=f'{med:.1f}') if med is not None else say('n/a')
         lines = [
-            f'# Hiring velocity: {scope} ({data["days"]}d)',
+            f"# {tr_cli(lang)['velocity_title'].format(scope=scope)} ({say('{n}d', n=data['days'])})",
             '',
             (
-                f'Updated: `{data["updated"] or "n/a"}` | Counted days: `{data["days_counted"]}` '
-                f'| Comparable: `{data["comparable_days"]}/{data["days"]}`'
+                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Counted days")}: `{data["days_counted"]}` '
+                f'| {say("Comparable")}: `{data["comparable_days"]}/{data["days"]}`'
             ),
             '',
-            f'- Open now: **{summary.get("latest_open", 0)}** ({_fmt_signed_int(summary.get("change_open"))})',
-            f'- Unique companies: **{summary.get("latest_unique_companies", 0)}** ({_fmt_signed_int(summary.get("change_companies"))})',
+            f'- {say("Open now")}: **{summary.get("latest_open", 0)}** ({_fmt_signed_int(summary.get("change_open"))})',
+            f'- {say("Unique companies")}: **{summary.get("latest_unique_companies", 0)}** ({_fmt_signed_int(summary.get("change_companies"))})',
             (
-                f'- Inflow / Outflow: **+{summary.get("total_new", 0)} new / -{summary.get("total_closed", 0)} closed** '
-                f'(net `{_fmt_signed_int(summary.get("net_flow", 0))}`)'
+                f'- {say("Inflow / Outflow")}: **+{summary.get("total_new", 0)} {say("new")} / -{summary.get("total_closed", 0)} {say("closed")}** '
+                f'({say("net")} `{_fmt_signed_int(summary.get("net_flow", 0))}`)'
             ),
-            f'- Median days open (closed sample >= {data["min_sample"]}): **{med_str}**',
+            f"- {say('Median days open (closed sample >= {n})', n=data['min_sample'])}: **{med_str}**",
         ]
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
@@ -556,13 +560,14 @@ async def run_companies_weekly(
         return 0
 
     market_lbl = country_market_label(country, lang)
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f'# Weekly top hiring companies: {market_lbl} ({data["country"]}, {data["weeks"]}w)',
+            f"# {say('Weekly top hiring companies')}: {market_lbl} ({data['country']}, {say('{n}w', n=data['weeks'])})",
             '',
-            f'Latest week: `{data["updated_week"] or "n/a"}` | Counted weeks: `{data["weeks_counted"]}`',
+            f'{say("Latest week")}: `{data["updated_week"] or say("n/a")}` | {say("Counted weeks")}: `{data["weeks_counted"]}`',
             '',
-            '| Company | Open | WoW | With salary | Top professions |',
+            '| ' + ' | '.join((say('Company'), say('Open'), say('WoW'), say('With salary'), say('Top professions'))) + ' |',
             '| --- | ---: | ---: | ---: | --- |',
         ]
         for row in data['companies']:

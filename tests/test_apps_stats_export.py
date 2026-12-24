@@ -109,7 +109,7 @@ def test_cli_apps_stats_and_export(
     assert 'experience (1)' in out_ru
 
     assert main(['apps', 'stats', '--md'], client=client) == 0
-    assert '| Source | Sent | Interviews |' in capsys.readouterr().out
+    assert '| Источник | Отправлено | Собеседований |' in capsys.readouterr().out
 
     # export stdout CSV
     assert main(['apps', 'export', '--status', 'interview'], client=client) == 0

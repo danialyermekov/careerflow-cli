@@ -348,7 +348,7 @@ async def tool_search_vacancies(
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped = max(1, min(int(limit), 50))
     clean_q = query.strip()[:100] if query and query.strip() else None
-    filters = VacancyFilter.parse(
+    wanted = VacancyFilter.parse(
         resolved_country,
         eligibility=resolved_elig,
         since=since,
@@ -377,10 +377,10 @@ async def tool_search_vacancies(
         work_format=resolved_fmt,
         q=clean_q,
         source=resolved_src,
-        **filters.query(),
+        **wanted.query(),
         limit=fetch_limit,
     )
-    items = filters.apply(list(data.get('items') or []))
+    items = wanted.apply(list(data.get('items') or []))
     deduped_skipped = 0
     if dedupe:
         items, deduped_skipped = dedupe_vacancies(items, country=resolved_country)
@@ -661,7 +661,7 @@ async def tool_match_skills_to_vacancies(
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     validate_eligibility_for_country(resolved_elig, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
-    filters = VacancyFilter.parse(
+    wanted = VacancyFilter.parse(
         resolved_country, eligibility=resolved_elig, since=since, min_salary=min_salary, exclude=exclude
     )
     resolved_bucket = normalize_bucket(seen_bucket)
@@ -674,7 +674,7 @@ async def tool_match_skills_to_vacancies(
 
     def _keep_item(item: dict[str, Any]) -> bool:
         nonlocal seen_skipped, applied_skipped
-        if not filters.apply([item]):
+        if not wanted.apply([item]):
             return False
         if exclude_seen and seen_keys:
             key = normalize_seen_key(item)
@@ -687,7 +687,7 @@ async def tool_match_skills_to_vacancies(
         return True
 
     use_filter = bool(
-        filters.active
+        wanted.active
         or (exclude_seen and seen_keys)
         or (hide_applied and applied_map)
     )
@@ -699,7 +699,7 @@ async def tool_match_skills_to_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
-        **filters.query(),
+        **wanted.query(),
         missing_max=missing_max,
         sort='fit',
         limit=fetch_target,

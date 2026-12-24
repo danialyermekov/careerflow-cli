@@ -443,7 +443,7 @@ async def run_skills(
             [skill_label(str(s['skill'])), fmt_count(s.get('open', 0)), f"{round(float(s.get('share', 0.0)) * 100, 1)}%"]
             for s in raw_skills
         ]
-        _write_md(['Skill', 'Open', 'Share'], rows, aligns=['---', '---:', '---:'])
+        _write_md([cli['skills_col_skill'], cli['skills_col_open'], cli['skills_col_share']], rows, aligns=['---', '---:', '---:'])
         return 0
 
     if not raw_skills:

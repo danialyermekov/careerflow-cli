@@ -39,6 +39,7 @@ from careerflow_cli.fit import (
     top_missing_skills,
 )
 from careerflow_cli.i18n import country_market_label, country_short, tr_cli
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     format_professions,
     normalize_place,
@@ -202,6 +203,7 @@ def _build_scope_label(
 
 def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
     cli = tr_cli(lang)
+    say = phrases(lang)
     lines: list[str] = [f"## {cli['me_title'].format(days=payload['days'])}"]
     skills_str = ', '.join(skill_label(s) for s in payload['skills'])
     lines.append(f"- **{cli['me_skills_label']}:** {skills_str}")
@@ -214,7 +216,7 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
         med_str = ', '.join(
             f"{fmt_money(m['median'], m['currency'])}/{cli['per_month']} (n={m['count']})" for m in payload['medians']
         )
-        sample_suffix = f' [sample of {sample_sz}]' if sample_sz > 0 else ''
+        sample_suffix = f" [{say('sample of {n}', n=sample_sz)}]" if sample_sz > 0 else ''
         lines.append(f"- **{cli['me_salary_label']}:** {med_str}{sample_suffix}")
     if payload['top_missing']:
         gaps = ', '.join(f"{g['skill']} ({g['count']})" for g in payload['top_missing'])
@@ -223,7 +225,8 @@ def _render_me_markdown(payload: dict[str, Any], lang: str) -> str:
     if top_new:
         lines.append('')
         lines.append(f"### {cli['me_top_new_title'].format(count=len(top_new), days=payload['days'])}")
-        lines.append(f"| # | Title | Company | Place | Salary | {cli['vac_col_fit']} | {cli['vac_col_missing']} | Source |")
+        lines.append(f"| # | {say('Title')} | {say('Company')} | {say('Place')} | {say('Salary')} "
+                     f"| {cli['vac_col_fit']} | {cli['vac_col_missing']} | {say('Source')} |")
         lines.append('| ---: | --- | --- | --- | ---: | ---: | --- | --- |')
         for idx, entry in enumerate(top_new, start=1):
             title = str(entry.get('title') or '').replace('|', '\\|')

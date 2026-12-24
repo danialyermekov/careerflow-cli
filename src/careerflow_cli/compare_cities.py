@@ -35,6 +35,7 @@ from careerflow_cli.me import (
     is_hourly_salary,
     is_monthly_or_annual_salary,
 )
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
@@ -357,16 +358,17 @@ async def run_compare_cities(
     else:
         scope = market_lbl
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f'# City comparison: {scope}',
+            f"# {tr_cli(lang)['cities_compare_title'].format(scope=scope)}",
             '',
             (
-                f'Updated: `{data["updated"] or "n/a"}` | Market open: `{data["total_open"]}` '
-                f'| Min salary sample: `{data["min_sample_per_currency"]}`'
+                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Market open")}: `{data["total_open"]}` '
+                f'| {say("Min salary sample")}: `{data["min_sample_per_currency"]}`'
             ),
             '',
-            '| City | Open | Share | Office / Hybrid / Remote | Median salary | Top skills |',
+            '| ' + ' | '.join((say('City'), say('Open'), say('Share'), say('Office / Hybrid / Remote'), say('Median salary'), say('Top skills'))) + ' |',
             '| --- | ---: | ---: | --- | --- | --- |',
         ]
         for row in data['cities']:

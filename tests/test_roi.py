@@ -73,7 +73,7 @@ def test_cli_roi_json_csv_md_and_ru_output(
     client_md = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
     assert main(['roi', '--md'], client=client_md) == 0
     md = capsys.readouterr().out
-    assert '| # | Skill |' in md
+    assert '| # | Навык |' in md
     assert '| 1 | Docker | +2 | +1 |' in md
 
     # Russian Rich output

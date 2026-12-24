@@ -5,7 +5,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 ## [Unreleased]
 
 - `vacancies` and `me` lay the list out for the window: as many columns as fit, or two lines per vacancy below 72 columns. Salary, fit and age are never cut.
-- Every command prints its tables, labels and hints in the chosen language, and `--lang` works after the command too.
+- Every command prints its tables, labels and hints in the chosen language, and `--lang` works after the command too. So do the `--md` and `--html` reports; `--json` and `--csv` keep their English keys.
+- `me` against a server without skill matching sends `--min-salary` and `--exclude` too.
 - When a filter finds nothing, the answer names the filters and a city with a similar name.
 - `vacancies --sort fit` with a local feed no longer ends in a traceback.
 - New: Ekibastuz, Temirtau and Konaev, and the other names of cities and professions that careerflow.live knows.

@@ -17,6 +17,7 @@ from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, pixel_line_
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.fit import canonicalize_skill, normalize_skill
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
@@ -428,24 +429,26 @@ async def run_trend(
     if getattr(args, 'as_json', False):
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         market_lbl = country_market_label(eff_country, lang)
         prof_lbl = local_profession(str(data['profession']), lang)
         lines = [
-            f"# {prof_lbl} Trend · {market_lbl} ({data['days']}d)",
+            f"# {say('{profession} Trend', profession=prof_lbl)} · {market_lbl} ({say('{n}d', n=data['days'])})",
             '',
-            f"- **Updated:** {data['updated'] or 'n/a'} · **Counted days:** {data['days_counted']} (comparable: {data['comparable_days']} from {data['compared_from'] or 'n/a'})",
-            f"- **Open now:** **{fmt_count(data['open_now'])}**",
+            (f"- **{say('Updated')}:** {data['updated'] or say('n/a')} · **{say('Counted days')}:** {data['days_counted']} "
+            f"({say('comparable')}: {say('{count} from {day}', count=data['comparable_days'], day=data['compared_from'] or say('n/a'))})"),
+            f"- **{say('Open now')}:** **{fmt_count(data['open_now'])}**",
         ]
         if data['new_7d'] is not None:
-            lines.append(f"- **New (7d):** +{fmt_count(data['new_7d'])}")
+            lines.append(f"- **{say('New (7d)')}:** +{fmt_count(data['new_7d'])}")
         if data['insufficient_history']:
-            lines.append(f"- **Trend:** insufficient_history ({data['note']})")
+            lines.append(f"- **{say('Trend')}:** insufficient_history ({data['note'] if lang == 'en' else _history_short(data, lang)})")
         else:
             sign = '+' if (data['change_abs'] or 0) > 0 else ''
-            lines.append(f"- **Change:** {sign}{data['change_abs']} ({sign}{data['change_pct']}%)")
+            lines.append(f"- **{say('Change')}:** {sign}{data['change_abs']} ({sign}{data['change_pct']}%)")
             if data['note']:
-                lines.append(f"- **Note:** {data['note']}")
+                lines.append(f"- **{say('Note')}:** {data['note']}")
         lines.append('')
         sys.stdout.write('\n'.join(lines))
         return 0
@@ -503,65 +506,71 @@ async def run_rising(
     if getattr(args, 'as_json', False):
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         market_lbl = country_market_label(eff_country, lang)
-        scope = local_profession(str(data['profession']), lang) if data['profession'] else 'All IT'
+        scope = local_profession(str(data['profession']), lang) if data['profession'] else say('All IT')
         lines = [
-            f"# Rising & Falling Skills · {scope} · {market_lbl} ({data['days']}d)",
+            f"# {say('Rising & Falling Skills')} · {scope} · {market_lbl} ({say('{n}d', n=data['days'])})",
             '',
-            f"Updated: **{data['updated'] or 'n/a'}** · Days counted: **{data['days_counted']}** (comparable: **{data['comparable_days']}** from {data['compared_from'] or 'n/a'}) · Threshold: ±{data['threshold_pp']} pp, min_sample={data['min_sample']}",
+            (f"{say('Updated')}: **{data['updated'] or say('n/a')}** · {say('Days counted')}: **{data['days_counted']}** "
+            f"({say('comparable')}: {say('{count} from {day}', count='**' + str(data['comparable_days']) + '**', day=data['compared_from'] or say('n/a'))}) "
+            f"· {say('Threshold')}: ±{data['threshold_pp']} {say('pp')}, min_sample={data['min_sample']}"),
             '',
         ]
         if data['insufficient_history']:
-            lines.append(f"_Insufficient history: {data['note']}_")
+            lines.append(f"_Insufficient history: {data['note']}_" if lang == 'en' else f'_{_history_short(data, lang)}_')
         else:
-            lines.append('## Rising')
+            lines.append(f"## {say('Rising')}")
             lines.append('')
             if data['rising']:
-                lines.append('| Skill | Open | Share | Change |')
+                lines.append('| ' + ' | '.join((say('Skill'), say('Open'), say('Share'), say('Change'))) + ' |')
                 lines.append('| --- | ---: | ---: | ---: |')
                 for r in data['rising']:
-                    lines.append(f"| {r['skill']} | {r['open']} | {r['share_pct']}% | **+{r['change_pp']} pp** |")
+                    lines.append(f"| {r['skill']} | {r['open']} | {r['share_pct']}% | **+{r['change_pp']} {say('pp')}** |")
             else:
-                lines.append('_None above +1.0 pp._')
+                lines.append(f"_{say('None above +1.0 pp.')}_")
             lines.append('')
-            lines.append('## Falling')
+            lines.append(f"## {say('Falling')}")
             lines.append('')
             if data['falling']:
-                lines.append('| Skill | Open | Share | Change |')
+                lines.append('| ' + ' | '.join((say('Skill'), say('Open'), say('Share'), say('Change'))) + ' |')
                 lines.append('| --- | ---: | ---: | ---: |')
                 for f in data['falling']:
-                    lines.append(f"| {f['skill']} | {f['open']} | {f['share_pct']}% | {f['change_pp']} pp |")
+                    lines.append(f"| {f['skill']} | {f['open']} | {f['share_pct']}% | {f['change_pp']} {say('pp')} |")
             else:
-                lines.append('_None below -1.0 pp._')
+                lines.append(f"_{say('None below -1.0 pp.')}_")
             if data['note']:
                 lines.extend(['', f"_{data['note']}_"])
         lines.append('')
         sys.stdout.write('\n'.join(lines))
         return 0
 
-    scope = local_profession(str(data['profession']), lang) if data['profession'] else 'All IT'
+    scope = local_profession(str(data['profession']), lang) if data['profession'] else say('All IT')
     market_lbl = country_market_label(eff_country, lang)
     if data['insufficient_history']:
         console.print(Panel(f"[{TEXT_MUTED}]{_history_short(data, lang)}[/]", title=f'{scope} · {market_lbl}', border_style='#27272A'))
         return 0
 
     tbl = Table(
-        title=f"Rising & falling skills · {scope} · {market_lbl} ({data['comparable_days']} comparable days since {data['compared_from']})",
+        title=(
+            f"{say('Rising & falling skills')} · {scope} · {market_lbl} "
+            f"({say('{days} comparable days since {day}', days=data['comparable_days'], day=data['compared_from'])})"
+        ),
         border_style='#27272A',
         header_style='bold #A1A1AA',
     )
-    tbl.add_column('Direction')
-    tbl.add_column('Skill', style='bold #FAFAFA')
-    tbl.add_column('Open', justify='right')
-    tbl.add_column('Share', justify='right')
-    tbl.add_column('Change', justify='right')
+    tbl.add_column(say('Direction'))
+    tbl.add_column(say('Skill'), style='bold #FAFAFA')
+    tbl.add_column(say('Open'), justify='right')
+    tbl.add_column(say('Share'), justify='right')
+    tbl.add_column(say('Change'), justify='right')
     for r in data['rising']:
-        tbl.add_row(Text('Rising', style=GREEN), Text(r['skill']), str(r['open']), f"{r['share_pct']}%", Text(f"+{r['change_pp']} pp", style=f'bold {GREEN}'))
+        tbl.add_row(Text(say('Rising'), style=GREEN), Text(r['skill']), str(r['open']), f"{r['share_pct']}%", Text(f"+{r['change_pp']} {say('pp')}", style=f'bold {GREEN}'))
     for f in data['falling']:
-        tbl.add_row(Text('Falling', style=RED), Text(f['skill']), str(f['open']), f"{f['share_pct']}%", Text(f"{f['change_pp']} pp", style=f'bold {RED}'))
+        tbl.add_row(Text(say('Falling'), style=RED), Text(f['skill']), str(f['open']), f"{f['share_pct']}%", Text(f"{f['change_pp']} {say('pp')}", style=f'bold {RED}'))
     if not data['rising'] and not data['falling']:
-        console.print(f"[{TEXT_MUTED}]No skills moved by at least ±{data['threshold_pp']} pp (min_sample={data['min_sample']}).[/]")
+        console.print(f"[{TEXT_MUTED}]{say('No skills moved by at least ±{pp} pp (min_sample={n}).', pp=data['threshold_pp'], n=data['min_sample'])}[/]")
     else:
         console.print(tbl)
     if data['note']:

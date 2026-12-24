@@ -18,6 +18,7 @@ from careerflow_cli.api import CareerFlowClient, source_name
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, pixel_bars
 from careerflow_cli.export import parse_published_at
 from careerflow_cli.i18n import fmt_app_status, fmt_short_day, tr_cli
+from careerflow_cli.phrases import phrases
 
 _APP_STATUSES = ('applied', 'interview', 'offer', 'rejected', 'no_response')
 _CSV_FIELDS = ('id', 'title', 'company', 'status', 'reason', 'note', 'source', 'url', 'created_at', 'updated_at')
@@ -104,8 +105,9 @@ def _format_apps_csv(items: list[dict[str, Any]]) -> str:
 
 
 def _format_apps_markdown(items: list[dict[str, Any]], lang: str) -> str:
+    say = phrases(lang)
     lines = [
-        '| ID | Title | Company | Status | Reason / Note | Source | Updated |',
+        '| ' + ' | '.join(('ID', say('Title'), say('Company'), say('Status'), say('Reason / Note'), say('Source'), say('Updated'))) + ' |',
         '| --- | --- | --- | --- | --- | --- | --- |',
     ]
     for item in items:
@@ -124,6 +126,7 @@ def _format_apps_markdown(items: list[dict[str, Any]], lang: str) -> str:
 
 def _render_stats_markdown(stats: dict[str, Any], lang: str) -> str:
     cli = tr_cli(lang)
+    say = phrases(lang)
     lines = [
         f"## {cli['apps_stats_title']}",
         f"- **{cli['apps_total_lbl']}:** {stats['total']}",
@@ -131,13 +134,13 @@ def _render_stats_markdown(stats: dict[str, Any], lang: str) -> str:
         f"- **{cli['apps_stats_interview_rate']}:** {stats['interview_rate_pct']}%",
         f"- **{cli['apps_stats_stale'].format(days=stats['stale_days'])}:** {stats['stale_count']}",
         '',
-        '| Status | Count |',
+        '| ' + ' | '.join((say('Status'), say('Count'))) + ' |',
         '| --- | ---: |',
     ]
     for st in _APP_STATUSES:
         lines.append(f"| {fmt_app_status(st, lang)} | {stats['by_status'][st]} |")
     if stats['sources']:
-        lines.extend(['', '| Source | Sent | Interviews | Offers | Rate |', '| --- | ---: | ---: | ---: | ---: |'])
+        lines.extend(['', '| ' + ' | '.join((say('Source'), say('Sent'), say('Interviews'), say('Offers'), say('Rate'))) + ' |', '| --- | ---: | ---: | ---: | ---: |'])
         for s in stats['sources']:
             lines.append(
                 f"| {s['source']} | {s['total']} | {s['interviews']} | {s['offers']} | {s['interview_rate_pct']}% |"

@@ -177,7 +177,7 @@ def test_careerflow_me_without_login_uses_config_skills_and_published_after(
     client_md = CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)
     assert main(['me', '--md'], client=client_md) == 0
     out_md = capsys.readouterr().out
-    assert '| # | Title |' in out_md
+    assert '| # | Вакансия |' in out_md
     assert '[Junior Data Analyst](https://hh.kz/vacancy/1)' in out_md
 
 

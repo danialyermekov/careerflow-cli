@@ -23,6 +23,7 @@ from careerflow_cli.me import (
     is_hourly_salary,
     is_monthly_or_annual_salary,
 )
+from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import format_professions, profession_value, resolve_professions
 
 DEFAULT_CITIES_LIMIT = 200
@@ -239,9 +240,11 @@ async def run_cities(
         sys.stdout.write(buf.getvalue())
         return 0
 
+    say = phrases(lang)
     if getattr(args, 'as_md', False):
         lines = [
-            f"| # | {cli['cities_col_location']} | Open | Share | O / H / R | {cli['cities_col_salary']} | Top skills |",
+            (f"| # | {cli['cities_col_location']} | {say('Open')} | {say('Share')} | {say('O / H / R')} "
+            f"| {cli['cities_col_salary']} | {say('Top skills')} |"),
             '| ---: | --- | ---: | ---: | ---: | --- | --- |',
         ]
         for idx, r in enumerate(rows, start=1):
