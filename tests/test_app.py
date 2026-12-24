@@ -7,9 +7,10 @@ import pytest
 from textual.widgets import Input
 
 from careerflow_cli.api import CareerFlowClient
-from careerflow_cli.app import CareerFlowApp, HelpScreen, SplashScreen
+from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.config import UserConfig
 from careerflow_cli.main import main
+from careerflow_cli.tui_screens import HelpScreen, SplashScreen
 
 MARKET_HISTORY = {
     'country': 'KZ',
@@ -141,7 +142,8 @@ def mock_client(recorded: list[tuple[str, str, dict[str, str]]] | None = None) -
 
 @pytest.mark.asyncio
 async def test_tui_wide_workflow_vim_keys_help_and_decoupled_vacancies(monkeypatch, tmp_path):
-    monkeypatch.setattr('careerflow_cli.app.save_config', lambda cfg: tmp_path / 'config.toml')
+    for module in ('app', 'tui_match'):
+        monkeypatch.setattr(f'careerflow_cli.{module}.save_config', lambda cfg: tmp_path / 'config.toml')
     recorded: list[tuple[str, str, dict[str, str]]] = []
     client = mock_client(recorded)
     monkeypatch.setattr('careerflow_cli.app.SPLASH_SECONDS', 60)  # only a key closes it here, however slow the machine is
@@ -292,7 +294,8 @@ def test_cli_subcommands_validation_aliases_csv_and_json(capsys):
 async def test_tui_match_ordered_learning_path_and_step_marking(monkeypatch, tmp_path, size):
     from textual.widgets import Button, Static
 
-    monkeypatch.setattr('careerflow_cli.app.save_config', lambda cfg: tmp_path / 'config.toml')
+    for module in ('app', 'tui_match'):
+        monkeypatch.setattr(f'careerflow_cli.{module}.save_config', lambda cfg: tmp_path / 'config.toml')
     session_id = 'sess-plan-0001'
     stored_progress: dict[str, object] = {'doneSkills': [], 'selectedProfession': 'Data Analyst', 'weeklyHours': 5}
     saved_payloads: list[dict[str, object]] = []

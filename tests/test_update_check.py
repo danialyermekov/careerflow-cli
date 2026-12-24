@@ -150,7 +150,8 @@ async def test_tui_shows_update_banner_in_footer_and_switches_lang(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.delenv('CAREERFLOW_NO_UPDATE_CHECK', raising=False)
-    monkeypatch.setattr('careerflow_cli.app.save_config', lambda _cfg: tmp_path / 'config.toml')
+    for module in ('app', 'tui_match'):
+        monkeypatch.setattr(f'careerflow_cli.{module}.save_config', lambda _cfg: tmp_path / 'config.toml')
     monkeypatch.setattr('careerflow_cli.update_check.is_interactive_tty', lambda: True)
 
     async def fake_check() -> str | None:

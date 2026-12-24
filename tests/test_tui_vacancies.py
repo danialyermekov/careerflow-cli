@@ -8,9 +8,10 @@ import pytest
 from textual.widgets import Button, DataTable, Input, Static
 
 from careerflow_cli.api import CareerFlowClient
-from careerflow_cli.app import CareerFlowApp, HelpScreen, SavedSearchPickerScreen
+from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.config import UserConfig
 from careerflow_cli.searches import save_search
+from careerflow_cli.tui_screens import HelpScreen, SavedSearchPickerScreen
 
 SAMPLE_HISTORY = {
     'updated': '2026-12-18',
@@ -163,7 +164,8 @@ async def test_tui_language_switch_updates_headers_help_and_button_widths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
-    monkeypatch.setattr('careerflow_cli.app.save_config', lambda _cfg: Path('config.toml'))
+    for module in ('app', 'tui_match'):
+        monkeypatch.setattr(f'careerflow_cli.{module}.save_config', lambda _cfg: Path('config.toml'))
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/history':

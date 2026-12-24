@@ -6,7 +6,7 @@ import pytest
 from rich.console import Console
 
 from careerflow_cli.api import CareerFlowClient, without_controls
-from careerflow_cli.app import _clip
+from careerflow_cli.tui_common import _clip
 from careerflow_cli.vacancy_table import print_vacancy_rows
 
 HOSTILE = 'Dev [Remote] [/b]'
