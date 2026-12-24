@@ -782,12 +782,12 @@ async def run_roadmap(
     if open_steps:
         first = open_steps[0]
         lines.append(f"\n[bold {GREEN}]{str(strings['plan_next_step']).format(total=len(open_steps))}[/]")
-        lines.append(f'  [bold #FAFAFA]{skill_label(first["skill"])}[/]{meta(first)}')
+        lines.append(f'  [bold #FAFAFA]{markup_escape(skill_label(first["skill"]))}[/]{meta(first)}')
         course = main_course(first['info'])
         if course:
-            title = str(course.get('title') or '')[:60]
-            url = str(course.get('course_url') or '')
-            platform_name = str(course.get('platform') or '')
+            title = markup_escape(str(course.get('title') or '')[:60])
+            url = str(course.get('course_url') or '').replace('[', '%5B').replace(']', '%5D')
+            platform_name = markup_escape(str(course.get('platform') or ''))
             link = f'[underline #A1A1AA link={url}]{title}[/]' if url else title
             lines.append(f'  [{TEXT_MUTED}]→[/] {link} [{TEXT_MUTED}]{platform_name}[/]')
         else:
@@ -795,7 +795,7 @@ async def run_roadmap(
         if len(open_steps) > 1:
             lines.append(f"\n[bold #A1A1AA]{strings['plan_then']}[/]")
             for number, step in enumerate(open_steps[1:], start=2):
-                lines.append(f'  [{TEXT_MUTED}]{number:>2}.[/] {skill_label(step["skill"])}{meta(step)}')
+                lines.append(f'  [{TEXT_MUTED}]{number:>2}.[/] {markup_escape(skill_label(step["skill"]))}{meta(step)}')
     elif total_steps:
         lines.append(
             f"\n[bold {GREEN}]{cli['roadmap_all_done_head']}[/] "
@@ -805,7 +805,7 @@ async def run_roadmap(
     if learned:
         lines.append(
             f"\n[bold #A1A1AA]{strings['plan_learned']}[/]  "
-            + ', '.join(f'[{GREEN}]✓[/] {skill_label(step["skill"])}' for step in learned)
+            + ', '.join(f'[{GREEN}]✓[/] {markup_escape(skill_label(step["skill"]))}' for step in learned)
         )
     reminder = cli['roadmap_remind_on'] if progress.get('remindWeekly') else cli['roadmap_remind_off']
     pace_str = cli['roadmap_pace_val'].format(weekly=weekly) if weekly else cli['roadmap_pace_unset']

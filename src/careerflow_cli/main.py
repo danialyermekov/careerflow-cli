@@ -1135,7 +1135,7 @@ def _print_vacancies_table(
         top_gaps = top_missing_skills(fits, limit=5)
         if top_gaps:
             gaps_str = ', '.join(f'{name} ({count})' for name, count in top_gaps)
-            console.print(f"[{AMBER}]{cli['vac_top_missing']}[/] {gaps_str}")
+            console.print(f"[{AMBER}]{cli['vac_top_missing']}[/] {markup_escape(gaps_str)}")
         elif any(f.total > 0 for f in fits):
             console.print(f"[{GREEN}]{cli['vac_all_skills_covered']}[/]")
     if items:
@@ -1433,7 +1433,7 @@ async def _run_subcommand(
         console.print(f'  country       = {cfg.country}')
         console.print(f'  default_place = {cfg.default_place or "(all)"}')
         console.print(f'  api_url       = {cfg.api_url or DEFAULT_API_URL}')
-        console.print(f'  skills        = {", ".join(cfg.skills) or "(none)"}')
+        console.print(f'  skills        = {markup_escape(", ".join(cfg.skills)) or "(none)"}')
         return 0
 
     if args.command == 'compare':
@@ -2215,7 +2215,7 @@ async def _run_subcommand(
         gap = ((data.get('roadmaps_by_profession') or {}).get(top_prof) or {}).get('gap') or {}
         missing = [skill_label(s) for grp in gap.values() for s in (grp or [])]
         if missing:
-            console.print(f"[{AMBER}]{cli['match_top_gap'].format(role=local_profession(str(top_prof), lang))}:[/] {', '.join(missing[:10])}")
+            console.print(f"[{AMBER}]{cli['match_top_gap'].format(role=local_profession(str(top_prof), lang))}:[/] {markup_escape(', '.join(missing[:10]))}")
         return 0
 
     return 0

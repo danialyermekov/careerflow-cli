@@ -867,7 +867,7 @@ async def run_digest(
             if stale_apps:
                 apps_line += f', {len(stale_apps)} stale >={stale_days}d'
             short_lines.append(apps_line)
-        console.print('\n'.join(short_lines))
+        console.print(markup_escape('\n'.join(short_lines)))
         return 0
 
     lines: list[str] = []
@@ -900,7 +900,7 @@ async def run_digest(
                     badge += f" · [{AMBER}]{cli['digest_search_ready'].format(ready=rep['ready_new'])}[/]"
             else:
                 badge = f"[{TEXT_MUTED}]{cli['digest_search_none']}[/]"
-            lines.append(f"  [bold #FAFAFA]{rep['name']}[/]  {badge}")
+            lines.append(f"  [bold #FAFAFA]{markup_escape(str(rep['name']))}[/]  {badge}")
 
     lines.append(f"\n[bold #FAFAFA]{cli['digest_apps_head']}[/]")
     if apps_summary is None:
