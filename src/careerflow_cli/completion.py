@@ -69,6 +69,7 @@ GLOBAL_FLAGS = ('--version', '--api-url', '--lang', '--country', '--no-splash', 
 PROFESSION_ALIASES = (
     'da', 'ds', 'de', 'ba', 'ml', 'qa', 'pm', 'proj', 'ux', 'mobile',
     'fe', 'fs', 'be', '1c', 'cloud', 'devops', 'sec', 'sysadmin', 'support', 'architect', 'se',
+    'java', 'python', 'go', 'csharp', 'php', 'cpp',
 )
 
 SUBCOMMAND_FLAGS: dict[str, tuple[str, ...]] = {
