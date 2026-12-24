@@ -74,7 +74,7 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 
 ## Professions and languages
 
-Wherever a tool takes a profession it also takes a language: `java`, `python`, `go`, `c#`, `php`, `c++`. These vacancies are part of Backend Developer and Software Engineer, and one that names two languages is in both, so do not add the numbers up. In the local server this needs the release after 0.5.3; the remote one has it already. [All names and aliases](COMMANDS.md#professions--aliases).
+Wherever a tool takes a profession it also takes a language: `java`, `python`, `go`, `c#`, `php`, `c++`. These vacancies are part of Backend Developer and Software Engineer, and one that names two languages is in both, so do not add the numbers up. In the local server this needs 0.5.4 or newer; the remote one has it already. [All names and aliases](COMMANDS.md#professions--aliases).
 
 ## Response contract
 

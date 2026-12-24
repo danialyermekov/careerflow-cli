@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-24
+
 - Developers by language: `java`, `python`, `go`, `c#`, `php` and `c++` work wherever a profession does, with their own vacancies, salaries, skills and history. Shell completion offers them too.
 - `vacancies` and `me` lay the list out for the window: as many columns as fit, or two lines per vacancy below 72 columns. Salary, fit and age are never cut.
 - Every command prints its tables, labels and hints in the chosen language, and `--lang` works after the command too. So do the `--md` and `--html` reports; `--json` and `--csv` keep their English keys.
@@ -127,7 +129,8 @@ Other changes:
 
 - Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
 
-[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.0...v0.5.1
