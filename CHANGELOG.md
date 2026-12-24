@@ -4,7 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
-- Developers by language: `java`, `python`, `go`, `c#`, `php` and `c++` work wherever a profession does, with their own vacancies, salaries, skills and history.
+- Developers by language: `java`, `python`, `go`, `c#`, `php` and `c++` work wherever a profession does, with their own vacancies, salaries, skills and history. Shell completion offers them too.
 - `vacancies` and `me` lay the list out for the window: as many columns as fit, or two lines per vacancy below 72 columns. Salary, fit and age are never cut.
 - Every command prints its tables, labels and hints in the chosen language, and `--lang` works after the command too. So do the `--md` and `--html` reports; `--json` and `--csv` keep their English keys.
 - `me` against a server without skill matching sends `--min-salary` and `--exclude` too.

@@ -124,6 +124,7 @@ Scoop, pipx, updating and removing: [install guide](https://github.com/danialyer
 careerflow vacancies --profession da --skills "python, sql, excel" --fit --missing-max 1
 careerflow vacancies --country ru --city moscow --format hybrid --min-salary 200k
 careerflow compare da ds de             # open vacancies, juniors, salaries, top skills
+careerflow compare java python go       # developers by language: also c#, php, c++
 careerflow compare-cities almaty astana moscow --profession ds   # cross-country city comparison
 careerflow whatif airflow docker --profession de                 # simulate adding skills to your stack
 careerflow trend ml --days 30           # daily demand trend (also: rising, salary-trend, velocity)

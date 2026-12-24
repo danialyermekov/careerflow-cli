@@ -72,6 +72,10 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 - `track_application` *(maintenance)* — add or update an application (`applied`, `interview`, `offer`, `rejected`, `no_response`) when signed in via `careerflow login`. Works as before; no new features planned.
 - `list_applications` *(maintenance)* — inspect tracked applications and funnel summary when signed in via `careerflow login`. Works as before; no new features planned.
 
+## Professions and languages
+
+Wherever a tool takes a profession it also takes a language: `java`, `python`, `go`, `c#`, `php`, `c++`. These vacancies are part of Backend Developer and Software Engineer, and one that names two languages is in both, so do not add the numbers up. In the local server this needs the release after 0.5.3; the remote one has it already. [All names and aliases](COMMANDS.md#professions--aliases).
+
 ## Response contract
 
 Every MCP tool's response key structure is locked by snapshot tests in `tests/test_mcp_contract.py`. Field renames or removals happen **only** in a minor release (`0.X.0`) and must be documented in `CHANGELOG.md`; patch releases (`0.X.Y`) only fix bugs or add optional keys.
