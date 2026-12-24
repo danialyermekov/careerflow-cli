@@ -93,7 +93,7 @@ def test_parse_min_salary_and_filter() -> None:
 
     with pytest.raises(ValueError, match='Invalid --min-salary'):
         parse_min_salary('abc')
-    with pytest.raises(ValueError, match='positive'):
+    with pytest.raises(ValueError, match='above zero'):
         parse_min_salary('0')
 
     kept_600k = filter_min_salary(VACANCIES, parse_min_salary('600k'))

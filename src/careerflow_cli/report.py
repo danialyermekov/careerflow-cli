@@ -13,10 +13,21 @@ from pathlib import Path
 from typing import Any
 
 from rich.console import Console
+from rich.text import Text
 
 from careerflow_cli.api import CareerFlowClient, city_label, source_name
-from careerflow_cli.charts import GREEN, TEXT_MUTED, comparable_since, fmt_count, fmt_money, fmt_signed, skill_label
+from careerflow_cli.charts import (
+    GREEN,
+    TEXT_MUTED,
+    comparable_since,
+    fmt_count,
+    fmt_money,
+    fmt_signed,
+    new_in_week,
+    skill_label,
+)
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.errors import LocalError
 from careerflow_cli.i18n import country_market_label, country_short
 from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.phrases import phrases
@@ -937,12 +948,7 @@ async def _fetch_single_report(
     ]
 
     series_list = list(history.get('series') or [])
-    real_recent = [pt for pt in series_list[-7:] if isinstance(pt, dict) and not pt.get('reconstructed')]
-    new_7d: int | None = (
-        int(snap['new_7d'])
-        if isinstance(snap.get('new_7d'), int)
-        else (sum(int(pt.get('new') or 0) for pt in real_recent) if real_recent else None)
-    )
+    new_7d = new_in_week(series_list)
 
     active_filters = {k: v for k, v in (('place', place), ('level', level)) if v}
     return {
@@ -995,7 +1001,7 @@ async def run_report(
     countries = _parse_report_countries(getattr(args, 'report_country', None), country or cfg.country)
     professions = resolve_professions(getattr(args, 'profession', None))
     if len(countries) > 1 and len(professions) > 1:
-        raise ValueError('Pass at most one profession when comparing markets (--country kz,ru).')
+        raise LocalError('Pass at most one profession when comparing markets (--country kz,ru).', 'err_report_markets')
 
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     level = getattr(args, 'level', None)
@@ -1092,11 +1098,11 @@ async def run_report(
     if out_raw:
         out_path = Path(str(out_raw))
         _write_atomic(out_path, rendered)
-        console.print(f'[bold {GREEN}]Wrote {fmt.upper()} report to {out_path}[/]')
+        console.print(Text(phrases(lang)('Wrote {fmt} report to {path}', fmt=fmt.upper(), path=out_path), style=f'bold {GREEN}'), soft_wrap=True)
         if getattr(args, 'open_file', False):
             webbrowser.open(out_path.resolve().as_uri())
         else:
-            console.print(f'[{TEXT_MUTED}]Open in a browser or paste directly into Notion, Obsidian, or GitHub.[/]')
+            console.print(Text(phrases(lang)('Open it in a browser or paste it into Notion, Obsidian or GitHub.'), style=TEXT_MUTED))
         return 0
 
     sys.stdout.write(rendered)

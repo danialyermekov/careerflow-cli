@@ -9,6 +9,7 @@ from typing import Any
 
 from careerflow_cli.api import CURRENCY_TO_KZT, city_label, city_slugs, source_name
 from careerflow_cli.charts import skill_label
+from careerflow_cli.errors import LocalError
 from careerflow_cli.fit import VacancyFit
 from careerflow_cli.i18n import fmt_app_status, tr_cli
 from careerflow_cli.searches import vacancy_id
@@ -216,20 +217,20 @@ def format_vacancy_salary(item: dict[str, Any]) -> str:
     return f'≤{prefix}{_compact_amount(hi)}{suffix}{period_suffix}'
 
 
-def parse_min_salary(raw: str, *, default_country: str = 'kz') -> float:
+def parse_min_salary(raw: str, *, default_country: str = 'kz', option: str = '--min-salary') -> float:
     """Parse a human-friendly monthly salary threshold (e.g. `500k`, `200k₽`, `180k руб`, `$3k`, `2500eur`) into KZT."""
     cleaned = re.sub(r'[\s_]+', '', str(raw or ''))
     match = _MIN_SALARY_RE.match(cleaned)
     if not match:
-        raise ValueError(
-            f'Invalid --min-salary "{raw}". Use e.g. 500k, 200k₽, 180k руб, $3k, 3000usd, or 2500eur.'
+        raise LocalError(
+            f'Invalid {option} "{raw}". Use e.g. 500k, 200k₽, 180k руб, $3k, 3000usd, or 2500eur.', 'err_sum', option=option, raw=raw
         )
     prefix, num_raw, suffix, cur_raw = match.groups()
     amount = float(num_raw.replace(',', '.'))
     if suffix:
         amount *= 1_000_000.0 if suffix.lower() == 'm' else 1_000.0
     if amount <= 0:
-        raise ValueError(f'Invalid --min-salary "{raw}". Threshold must be positive.')
+        raise LocalError(f'Invalid {option} "{raw}". It must be above zero.', 'err_sum_zero', option=option, raw=raw)
 
     cur = 'RUB' if str(default_country or 'kz').strip().lower() == 'ru' else 'KZT'
     if prefix == '$':
@@ -358,14 +359,16 @@ def parse_since(raw: str) -> timedelta:
     """Parse a duration like `24h`, `3d`, `7d`, or `2w` into a timedelta."""
     match = _SINCE_RE.match(str(raw))
     if not match:
-        raise ValueError(f'Invalid --since period "{raw}". Use e.g. 24h, 3d, 7d, or 2w.')
+        raise LocalError(f'Invalid --since period "{raw}". Use e.g. 24h, 3d, 7d, or 2w.', 'err_since', raw=raw)
     amount = int(match.group(1))
     unit = match.group(2).lower()
     if amount <= 0:
-        raise ValueError(f'Invalid --since period "{raw}". Duration must be positive.')
+        raise LocalError(f'Invalid --since period "{raw}". Duration must be positive.', 'err_since', raw=raw)
     hours = amount * {'h': 1, 'd': 24, 'w': 24 * 7}[unit]
     if hours > MAX_SINCE_DAYS * 24:
-        raise ValueError(f'Invalid --since period "{raw}". The longest is {MAX_SINCE_DAYS}d.')
+        raise LocalError(
+            f'Invalid --since period "{raw}". The longest is {MAX_SINCE_DAYS}d.', 'err_since_long', raw=raw, days=MAX_SINCE_DAYS
+        )
     return timedelta(hours=hours)
 
 
@@ -440,8 +443,9 @@ def infer_export_format(path: Path, *, explicit: str | None = None) -> str:
     ext = path.suffix.lower()
     if ext in _EXT_TO_FORMAT:
         return _EXT_TO_FORMAT[ext]
-    raise ValueError(
-        f'Cannot infer format from "{path.name}". Use extension .csv, .json, .jsonl, or .md (or pass --csv/--json/--md).'
+    raise LocalError(
+        f'Cannot infer format from "{path.name}". Use extension .csv, .json, .jsonl, or .md (or pass --csv/--json/--md).',
+        'err_format', name=path.name,
     )
 
 

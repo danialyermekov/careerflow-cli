@@ -10,6 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED
+from careerflow_cli.command_texts import command_text
 from careerflow_cli.console import print_error
 from careerflow_cli.i18n import tr_cli
 
@@ -190,7 +191,7 @@ def _render_command_detail(console: Console, cmd: dict[str, Any], lang: str) -> 
         usage_parts.append('[flags]')
     header.append(' '.join(usage_parts) + '\n', style=f'bold {GREEN}')
     if cmd['help']:
-        header.append(cmd['help'] + '\n', style='#E4E4E7')
+        header.append(command_text(cmd['name'], cmd['help'], lang) + '\n', style='#E4E4E7')
     if cmd['aliases']:
         header.append(f"{cli['cmds_aliases']}: ", style=TEXT_MUTED)
         header.append(', '.join(cmd['aliases']), style=AMBER)
@@ -308,7 +309,7 @@ def run_commands_help(
             label = cmd['name']
             if cmd['aliases']:
                 label += f" ({', '.join(cmd['aliases'])})"
-            tbl.add_row(label, cmd['help'] or '—', _short_flags_summary(cmd, show_all=show_all))
+            tbl.add_row(label, command_text(cmd['name'], cmd['help'], lang) or '—', _short_flags_summary(cmd, show_all=show_all))
         console.print(tbl)
 
     console.print(f"[{TEXT_MUTED}]{cli['cmds_footer_hint']}[/]")

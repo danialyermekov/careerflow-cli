@@ -8,7 +8,7 @@ from typing import Any
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.events import Click, Key
 from textual.screen import ModalScreen, Screen
@@ -79,10 +79,17 @@ class HelpScreen(ModalScreen[None]):
         strings = tr(self._lang)
         with Vertical(id='help-box'):
             yield Static(str(strings['help_title']), id='help-title')
-            yield Static(str(strings['help_body']), id='help-body')
+            with VerticalScroll(id='help-scroll'):
+                yield Static(str(strings['help_body']), id='help-body')
             yield Static(str(strings['help_close_hint']), id='help-hint')
 
+    def on_mount(self) -> None:
+        self.query_one('#help-scroll', VerticalScroll).focus()  # so the arrows, Page Down and End move the text
+
     def on_key(self, event: Key) -> None:
+        if event.key in {'j', 'k'}:
+            scroll = self.query_one('#help-scroll', VerticalScroll)
+            (scroll.scroll_down if event.key == 'j' else scroll.scroll_up)()
         if event.key in {'escape', 'question_mark', 'q'}:
             event.stop()
             self.dismiss(None)

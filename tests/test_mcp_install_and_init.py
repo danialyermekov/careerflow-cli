@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from rich.console import Console
 
-from careerflow_cli.config import load_config
+from careerflow_cli.config import config_path, load_config
 from careerflow_cli.main import main
 from careerflow_cli.mcp_install import (
     build_mcp_server_entry,
@@ -245,7 +245,8 @@ def test_cli_mcp_install_and_init_flags_and_interactive(
     assert 'moscow-ds' in load_searches()
 
     # Interactive wizard with scripted inputs
-    answers = iter(['kz', 'en', 'remote', 'python, go', 'daily-kz', 'be', 'astana'])
+    # The language is asked first, a mistake is asked again, and a name of two words stays one name.
+    answers = iter(['en', 'xx', 'kz', 'remote', 'python, go', 'daily-kz', 'nonsense', 'backend developer, ds', 'astana'])
     rc2 = run_init_wizard(
         console=Console(no_color=True),
         input_fn=lambda _prompt: next(answers),
@@ -258,3 +259,14 @@ def test_cli_mcp_install_and_init_flags_and_interactive(
     searches = load_searches()
     assert 'daily-kz' in searches
     assert searches['daily-kz']['city'] == 'astana'
+    assert searches['daily-kz']['profession'] == ['Backend Developer', 'Data Scientist']
+
+
+def test_init_without_input_saves_nothing(capsys: pytest.CaptureFixture[str]) -> None:
+    def no_input(_prompt: str) -> str:
+        raise EOFError
+
+    assert run_init_wizard(console=Console(no_color=True), default_lang='ru', input_fn=no_input) == 2
+    shown = capsys.readouterr()
+    assert 'Быстрая настройка' in shown.out and 'ничего не сохранено' in shown.err
+    assert not config_path().exists()

@@ -19,6 +19,7 @@ from rich.text import Text
 from careerflow_cli.api import (
     ApiError,
     CareerFlowClient,
+    city_country,
     city_label,
     normalize_city,
     source_name,
@@ -32,6 +33,7 @@ from careerflow_cli.charts import (
     comparable_since,
     fmt_count,
     fmt_money,
+    new_in_week,
     pixel_bars,
     salary_line,
     skill_label,
@@ -44,12 +46,14 @@ from careerflow_cli.export import (
 )
 from careerflow_cli.fit import normalize_skill, resolve_user_skills
 from careerflow_cli.i18n import (
+    city_hint,
     country_market_label,
     country_short,
     fmt_short_day,
     tr,
     tr_cli,
 )
+from careerflow_cli.offer import compare_offer, offer_text, parse_offer
 from careerflow_cli.phrases import phrases
 from careerflow_cli.professions import (
     format_professions,
@@ -97,14 +101,6 @@ def format_sources_breakdown(sources: dict[str, Any] | None, *, country: str | N
         key=lambda kv: (-kv[1], kv[0]),
     )
     return ' · '.join(f'{source_name(k, country=country)} {fmt_count(v)}' for k, v in ranked)
-
-
-def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int | None:
-    """Sum genuinely new vacancies over up to `days` non-reconstructed days."""
-    real_days = [pt for pt in series[-days:] if not pt.get('reconstructed')]
-    if not real_days:
-        return None
-    return sum(int(pt.get('new') or 0) for pt in real_days)
 
 
 def _format_salary_summary(groups: list[dict[str, Any]], *, with_salary: int, lang: str) -> str:
@@ -163,7 +159,11 @@ async def run_compare(
     for prof, hist, sal in zip(resolved, histories, salaries, strict=True):
         snap = hist.get('snapshot') or {}
         j_row = juniors_by_prof.get(prof)
-        new_7d = _sum_new_recent(hist.get('series') or [], days=7)
+        if j_row is None and not place and not level:  # a language is not among the professions of the junior summary
+            of_level = next((row for row in sal.get('levels') or [] if row.get('level') == 'junior'), None)
+            if of_level and sal.get('open'):
+                j_row = {'junior': of_level.get('open'), 'share': int(of_level.get('open') or 0) / int(sal['open'])}
+        new_7d = new_in_week(hist.get('series'))
         top_skills = [skill_label(str(s['skill'])) for s in (hist.get('skills') or [])[:5] if s.get('skill')]
         groups = list(sal.get('groups') or [])
         local_cnt = int(snap.get('country', 0))
@@ -585,7 +585,7 @@ async def run_skill(
     return 0
 
 
-async def run_city(args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str) -> int:
+async def run_city(args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str) -> int:
     cli = tr_cli(lang)
     asked = ' '.join(args.name).strip()
     try:
@@ -595,7 +595,8 @@ async def run_city(args: argparse.Namespace, console: Console, client: CareerFlo
     except ApiError as error:
         if error.status_code != 404 or error.kind == 'not_offered':
             raise
-        print_error(console, cli, cli['city_page_unknown'].format(city=asked))
+        hint = city_hint(asked, city_country(asked) or country, lang)  # misspelt? a city of either market has its page here
+        print_error(console, cli, ' '.join(filter(None, (hint, cli['city_page_unknown'].format(city=asked)))))
         return 2
     if args.as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -642,11 +643,13 @@ async def run_salaries_overview(
     data = await client.market_salaries_overview(country=country)
     currency, level = str(data.get('currency') or ''), args.level
     found = [(str(row['profession']), (row.get('levels') or {}).get(level) if level else row.get('salary')) for row in data.get('professions') or []]
+    overall = (data.get('levels') or {}).get(level) if level else data.get('salary')
+    offer = compare_offer(*parse_offer(args.offer, country), overall) if args.offer else None
     if args.as_json:
         if level:  # the same rows as in the table; without a level, everything the site answers
             data = {**{name: data.get(name) for name in ('country', 'updated', 'currency')}, 'level': level,
                     'professions': [{'profession': name, 'salary': pay} for name, pay in found if pay]}
-        print(json.dumps(data, ensure_ascii=False, indent=2))
+        print(json.dumps({**data, 'offer': offer} if offer else data, ensure_ascii=False, indent=2))
         return 0
     rows = sorted(((name, pay) for name, pay in found if pay), key=lambda row: (-row[1]['median'], row[0]))
     if args.as_csv:
@@ -659,15 +662,18 @@ async def run_salaries_overview(
                    for name, pay in rows], aligns=['---', '---:', '---:', '---:', '---:'])
         return 0
     open_count, stated = int(data.get('open') or 0), int(data.get('with_salary') or 0)
-    console.print(f"[bold #FAFAFA]{country_short(country, lang)}[/] · " + cli['salaries_all_header'].format(
-        with_salary=fmt_count(stated), open=fmt_count(open_count), pct=round(stated / open_count * 100) if open_count else 0, currency=currency))
+    if not level:  # the counts of the whole market say nothing about one level
+        console.print(f"[bold #FAFAFA]{country_short(country, lang)}[/] · " + cli['salaries_all_header'].format(
+            with_salary=fmt_count(stated), open=fmt_count(open_count), pct=round(stated / open_count * 100) if open_count else 0, currency=currency))
     if default_place:
         console.print(f"[{TEXT_MUTED}]{cli['salaries_default_place'].format(place=default_place)}[/]")
     title = cli.get(f"level_{level.replace('-', '_')}", level.capitalize()) if level else None
     if not rows:
         console.print(f"[{TEXT_MUTED}]{cli['salaries_all_none_level'].format(level=title) if title else cli['salaries_all_none']}[/]")
+        if offer:
+            console.print(offer_text(offer, overall, cli))
         return 0
-    tbl = Table(title=title, border_style='#27272A', header_style='bold #A1A1AA')
+    tbl = Table(title=f'{country_short(country, lang)} · {title}' if title else None, border_style='#27272A', header_style='bold #A1A1AA')
     tbl.add_column(cli['col_profession'], style='bold #FAFAFA')
     tbl.add_column('p25', justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['levels_col_median'], justify='right', style=f'bold {GREEN}')
@@ -676,6 +682,8 @@ async def run_salaries_overview(
     for name, pay in rows:
         tbl.add_row(local_profession(name, lang), fmt_count(pay['p25']), fmt_money(pay['median'], currency), fmt_count(pay['p75']), fmt_count(pay['count']))
     console.print(tbl)
+    if offer:
+        console.print(offer_text(offer, overall, cli))
     url = f"{client.base_url}/salaries{'?country=ru' if country == 'ru' else ''}"
     console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")
     return 0
@@ -701,9 +709,14 @@ async def run_salaries(
     open_cnt = int(data.get('open', 0))
     with_sal = int(data.get('with_salary', 0))
     period = str(data.get('period') or 'month')
+    offer = pay = None
+    if args.offer:
+        amount, currency = parse_offer(args.offer, eff_country)
+        pay = next((group for group in groups if group.get('currency') == currency), None)
+        offer = compare_offer(amount, currency, pay)
 
     if args.as_json:
-        print(json.dumps(data, ensure_ascii=False, indent=2))
+        print(json.dumps({**data, 'offer': offer} if offer else data, ensure_ascii=False, indent=2))
         return 0
 
     if args.as_csv:
@@ -769,6 +782,8 @@ async def run_salaries(
             console.print(f"[{TEXT_MUTED}]{cli['salaries_empty'].format(with_salary=with_sal)}[/]")
         if by_level is not None:
             console.print(by_level)
+        if offer and open_cnt:
+            console.print(offer_text(offer, None, cli))
         return 0
 
     tbl = Table(border_style='#27272A', header_style='bold #A1A1AA')
@@ -789,6 +804,8 @@ async def run_salaries(
     console.print(tbl)
     if by_level is not None:
         console.print(by_level)
+    if offer:
+        console.print(offer_text(offer, pay, cli))
     return 0
 
 

@@ -15,7 +15,8 @@ HIST_BY_PROF = {
         'updated': '2026-12-18',
         'snapshot': {'open': 86, 'country': 37, 'remote': 49, 'sources': {'hh': 28, 'freehire': 50}},
         'series': [
-            {'day': '2026-12-15', 'open': 84, 'new': 84, 'reconstructed': True},
+            {'day': '2026-12-11', 'open': 84, 'new': 84, 'reconstructed': True},
+            *({'day': f'2026-12-{day}', 'open': 80, 'new': 0} for day in range(12, 16)),
             {'day': '2026-12-16', 'open': 82, 'new': 2, 'reconstructed': False},
             {'day': '2026-12-17', 'open': 97, 'new': 30, 'reconstructed': False},
             {'day': '2026-12-18', 'open': 86, 'new': 1, 'reconstructed': False},
@@ -139,7 +140,7 @@ def test_compare_table_json_csv_and_validation(
     payload = json.loads(capsys.readouterr().out)
     assert [p['profession'] for p in payload['professions']] == ['Data Analyst', 'Data Scientist']
     assert payload['professions'][0]['new_7d'] == 33
-    assert payload['professions'][1]['new_7d'] == 5
+    assert payload['professions'][1]['new_7d'] is None  # one counted day is not a week
 
     # --csv
     assert main(['compare', 'da', 'de', '--csv'], client=_analytics_client()) == 0
@@ -354,3 +355,25 @@ def test_a_second_skill_is_not_dropped_silently(monkeypatch: pytest.MonkeyPatch,
     client, _ = _market(monkeypatch, {'/market/skill': {'skill': 'powerbi', 'open': 0}})
     assert main(['skill', 'power', 'bi'], client=client) == 0
     assert 'по одному навыку' not in capsys.readouterr().out
+
+
+def test_an_offer_is_placed_among_the_quartiles(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    pay = {'count': 7, 'p25': 400000, 'median': 500000, 'p75': 700000}
+    client, _ = _market(monkeypatch, {
+        '/market/salaries/overview': {'country': 'KZ', 'currency': 'KZT', 'open': 100, 'with_salary': 25, 'salary': pay, 'levels': {'senior': None},
+                                      'professions': [{'profession': 'Data Analyst', 'salary': pay, 'levels': {}}]},
+        '/market/salaries': {'open': 100, 'with_salary': 9, 'period': 'month', 'groups': [{**pay, 'currency': 'USD'}, {**pay, 'currency': 'KZT'}], 'levels': []}})
+
+    def said(*command: str) -> str:
+        assert main(['salaries', *command], client=client) == 0
+        return ' '.join(capsys.readouterr().out.split())
+
+    assert '450 000 KZT в месяц: ниже медианы на 10%, но в средней половине. Медиана 500 000 KZT, половина платит 400 000 – 700 000 KZT (вакансий: 7). Их мало' in said('--offer', '450k')
+    assert 'выше, чем в трёх четвертях' in said('da', '--offer', '$1.5k')
+    assert 'ниже, чем в трёх четвертях' in said('da', '--offer', '450') and 'Это вся сумма?' in said('da', '--offer', '450')
+    assert 'сравнить не с чем' in said('--level', 'senior', '--offer', '450k')
+    assert json.loads(said('da', '--offer', '500 000', '--json'))['offer'] == {'amount': 500000, 'currency': 'KZT', 'position': 'middle_half', 'median_diff_pct': 0}
+    assert 'offer' not in json.loads(said('da', '--json'))
+    for wrong in (['--offer', 'много'], ['--offer', '450k', '--csv'], ['da', '--offer', '0'], ['da', '--offer', '']):
+        assert main(['salaries', *wrong], client=client) == 2, wrong
+    assert '--offer' in capsys.readouterr().err

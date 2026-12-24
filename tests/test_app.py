@@ -257,7 +257,7 @@ async def test_tui_narrow_100x32_and_network_error_state():
 def test_cli_subcommands_validation_aliases_csv_and_json(capsys):
     # Empty match returns exit code 2 without hitting the server.
     assert main(['match', '   '], client=mock_client()) == 2
-    assert 'Provide at least one skill' in capsys.readouterr().out
+    assert 'Name at least one skill' in capsys.readouterr().err
 
     # Unknown profession returns exit code 2 with suggestions.
     assert main(['market', 'data analist'], client=mock_client()) == 2

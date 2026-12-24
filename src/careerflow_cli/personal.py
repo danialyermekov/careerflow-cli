@@ -22,6 +22,7 @@ from careerflow_cli.auth_store import clear_token, credentials_path, get_token, 
 from careerflow_cli.charts import AMBER, GREEN, RED, TEXT_MUTED, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.console import print_error
+from careerflow_cli.errors import LocalError
 from careerflow_cli.i18n import (
     country_market_label,
     fmt_app_status,
@@ -182,12 +183,14 @@ async def run_login(
 async def run_logout(console: Console, client: CareerFlowClient, lang: str = 'en') -> int:
     cli = tr_cli(lang)
     unreached: ApiError | None = None
-    if client.is_authenticated:
-        try:
-            await client.cli_auth_logout()
-        except ApiError as error:
-            if error.status_code != 401:
-                unreached = error
+    if not client.is_authenticated:
+        console.print(f"[{TEXT_MUTED}]{cli['whoami_not_signed_in']}[/]")
+        return 0
+    try:
+        await client.cli_auth_logout()
+    except ApiError as error:
+        if error.status_code != 401:
+            unreached = error
     clear_token(client.base_url)  # on this computer in any case
     client.set_token(None)
     if get_token(client.base_url):
@@ -399,7 +402,7 @@ def _expand_apply_targets(raw_targets: list[str], *, lang: str) -> list[str | in
                 if start < 1 or end < start:
                     raise ValueError(cli['apply_invalid_target'])
                 if end - start + 1 > MAX_APPLY_BATCH:
-                    raise ValueError(f'Too many vacancies at once (max {MAX_APPLY_BATCH}).')
+                    raise LocalError(f'Too many vacancies at once (max {MAX_APPLY_BATCH}).', 'err_too_many', count=MAX_APPLY_BATCH)
                 for idx in range(start, end + 1):
                     if idx not in seen_indices:
                         seen_indices.add(idx)
@@ -414,7 +417,7 @@ def _expand_apply_targets(raw_targets: list[str], *, lang: str) -> list[str | in
     if not expanded:
         raise ValueError(cli['apply_invalid_target'])
     if len(expanded) > MAX_APPLY_BATCH:
-        raise ValueError(f'Too many vacancies at once (max {MAX_APPLY_BATCH}).')
+        raise LocalError(f'Too many vacancies at once (max {MAX_APPLY_BATCH}).', 'err_too_many', count=MAX_APPLY_BATCH)
     return expanded
 
 

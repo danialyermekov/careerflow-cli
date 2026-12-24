@@ -16,10 +16,11 @@ import secrets
 import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Self
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from careerflow_cli import __version__
 from careerflow_cli.config import normalize_country
+from careerflow_cli.errors import LocalError
 from careerflow_cli.http_cache import (
     DEFAULT_DISK_CACHE_TTL,
     DiskCache,
@@ -377,7 +378,10 @@ def validate_eligibility_for_country(eligibility: str | None, country: str | Non
     allowed = eligibility_values_for(country)
     if clean not in allowed:
         norm_c = normalize_country(country).upper()
-        raise ValueError(f'Eligibility "{eligibility}" is not valid for market {norm_c}. Use: {", ".join(allowed)}.')
+        raise LocalError(
+            f'Eligibility "{eligibility}" is not valid for market {norm_c}. Use: {", ".join(allowed)}.',
+            'err_eligibility', raw=eligibility, market=norm_c, allowed=', '.join(allowed),
+        )
     return clean
 
 
@@ -427,6 +431,13 @@ def source_name(source: str | None, *, url: str | None = None, country: str | No
             return 'hh.ru'
         return 'hh.kz'
     return SOURCE_NAMES.get(low, source)
+
+
+def site_url(base_url: str, path: str, country: str | None = None, **query: str | None) -> str:
+    """A page of careerflow.live in the market the terminal shows."""
+    market = {'country': 'ru'} if country and country.lower() == 'ru' else {}
+    params = urlencode({**market, **{name: value for name, value in query.items() if value}})
+    return f"{base_url}{path}{'?' if params else ''}{params}"
 
 
 class ApiError(RuntimeError):
@@ -563,7 +574,9 @@ class CareerFlowClient:
 
     def _parse_json(self, response: httpx.Response, path: str) -> Any:
         try:
-            return without_controls(response.json())
+            data = without_controls(response.json())
+            if not isinstance(data, dict):  # every answer of the server is an object
+                raise ValueError(type(data).__name__)  # noqa: TRY004
         except ValueError as error:
             raise ApiError(
                 f'Unexpected response from {self.base_url} ({path}). '
@@ -572,6 +585,7 @@ class CareerFlowClient:
                 kind='invalid_response',
                 base_url=self.base_url,
             ) from error
+        return data
 
     async def _request(self, method: str, path: str, *, repeatable: bool | None = None, **kwargs: Any) -> httpx.Response:
         """`repeatable`: sending the request twice does no harm. By default every method but POST, which may create

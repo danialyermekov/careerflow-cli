@@ -437,6 +437,7 @@ Show monthly salary spread (`p25`, `median`, `p75`) separated by currency, optio
 careerflow salaries                    # all professions side by side
 careerflow salaries --level senior --country ru
 careerflow salaries ml
+careerflow salaries da --level middle --offer 650k   # is this offer normal?
 careerflow salaries da --place kz --level middle
 careerflow salaries da --json
 careerflow salaries be --csv
@@ -447,6 +448,7 @@ careerflow salaries ml --md
 |---|---|
 | `--place kz\|remote` | Filter salary distribution by place |
 | `--level junior\|junior-1-3\|middle\|senior\|lead` | Filter salary distribution by seniority level |
+| `--offer AMOUNT` | Compare a monthly sum (`650k`, `200k₽`, `$2k`) with the same salaries: below, within or above their middle half. In `--json` it is `offer`; not with `--csv` and `--md` |
 | `--csv` | Output RFC 4180 CSV to stdout |
 | `--md` | Output Markdown table to stdout |
 | `--json` | Output structured JSON |
@@ -767,9 +769,9 @@ Developers of one language are accepted wherever a profession is, for example `c
 
 | Code | Meaning |
 |---|---|
-| `0` | Success |
-| `1` | Network/API error, Render cold-start timeout, authentication required, or empty result error |
-| `2` | Invalid arguments (unknown profession/place, out-of-range `--limit`/`open <N>`, missing skills for `--fit`, missing AI env key) |
+| `0` | Success, also when no vacancy matches the filters |
+| `1` | The server did not answer or refused, a sign-in is needed or has expired, or a file could not be written |
+| `2` | A mistake in the command (unknown profession/place, out-of-range `--limit`/`open <N>`, no skills for `--fit`, `--hide-applied` without a sign-in, no AI key), or `careerflow` alone without a terminal |
 | `130` | Interrupted by user (`Ctrl+C`) |
 
 Errors and hints about them are printed to stderr, so stdout holds only the answer. Redirected output is UTF-8 on every system.

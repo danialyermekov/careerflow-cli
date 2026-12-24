@@ -52,6 +52,7 @@ def _mock_handler(request: httpx.Request) -> httpx.Response:
                     'sources': {'hh': 1600, 'freehire': 280, 'himalayas': 155},
                 },
                 'series': [
+                    *({'day': f'2026-12-{day}', 'open': 1890, 'new': 0} for day in range(11, 15)),
                     {'day': '2026-12-15', 'open': 1900, 'new': 85},
                     {'day': '2026-12-17', 'open': 1980, 'new': 92},
                     {'day': '2026-12-19', 'open': 2035, 'new': 101},

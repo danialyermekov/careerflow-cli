@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from careerflow_cli.config import config_path
+from careerflow_cli.errors import LocalError
 from careerflow_cli.storage import file_lock, read_json_dict, write_json
 
 MAX_SEEN_PER_SEARCH = 2000
@@ -22,7 +23,10 @@ def seen_path() -> Path:
 def validate_search_name(name: str) -> str:
     clean = name.strip()
     if not _NAME_RE.match(clean):
-        raise ValueError('Search name must start with a letter or digit and use only letters, digits, spaces, ".", "_", "-" (max 80 chars).')
+        raise LocalError(
+            'Search name must start with a letter or digit and use only letters, digits, spaces, ".", "_", "-" (max 80 chars).',
+            'err_search_name',
+        )
     return clean
 
 

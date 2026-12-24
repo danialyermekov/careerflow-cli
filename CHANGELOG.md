@@ -23,11 +23,21 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `profession` and MCP `role_brief` name the professions closest by skills: what is in common and what is left to learn.
 - New command `city <name>`: who is wanted in a city, with which skills, in what format, and what it pays next to the whole country.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.
+- `salaries [profession] --offer 650k` says where an offer stands among them: below, within or above the middle half, and how far from the median.
 - A command the site does not know yet says so, instead of "Not Found".
 - A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `show`, `--csv` and MCP name every city, `cities` counts it in both and its shares are of vacancies.
 - A mistyped command gets a suggestion instead of the list of all commands, and a profession typed as a command the command to use. `doctor` and `breakdown` are translated in full; **`breakdown --md` prints its values in words ("no experience" for `none`)**, `--json` and `--csv` keep the names.
 - `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV, `null` in `professions --json` and MCP `market_overview`) while there is none; a change of the counting rules no longer reads as growth.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
+- `compare-cities` and MCP `compare_cities` count formats, salaries, skills and roles over every vacancy of a city; with a filter they use the newest ones and say so. Formats are shown as shares. **Two markets are no longer added up, because a remote job may be open to both: `total_open` is then empty and the new `open_by_country` has each.**
+- "New for 7 days" is shown only after seven days were really counted, and means the same in every command and MCP tool.
+- A misspelt city, or a city of the other market, is named as the reason of an empty answer, with similar names; MCP answers carry a `note`. `--place kz` next to the Russian market is refused.
+- Mistakes in options are explained in the chosen language, and `careerflow commands` describes the commands in Russian and Kazakh.
+- `init` speaks the language chosen first, asks again after a mistake instead of ending, understands names of several words ("data engineer, ml") and the options given before the command.
+- `show` compares with the skills the list was made for. An empty search no longer replaces the last list. `search save` says when it replaced a search, `config --rm-skills` when there was no such skill, `logout` when nobody was signed in.
+- `careerflow` without a terminal ends with an error instead of starting the terminal app.
+- The terminal app: the arrows and Enter work on the table from the start, a resized window is drawn to its new size, the help scrolls, and pages open in the chosen market.
+- `compare` shows junior shares for languages too. Shell completion offers professions and cities to every command that takes them.
 
 ## [0.5.4] - 2026-12-24
 

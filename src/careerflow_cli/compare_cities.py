@@ -19,18 +19,19 @@ from rich.text import Text
 from careerflow_cli.api import (
     VACANCY_LEVELS,
     VACANCY_SOURCES,
+    ApiError,
     CareerFlowClient,
     city_country,
     city_label,
     normalize_city,
-    similar_cities,
     source_name,
 )
 from careerflow_cli.charts import AMBER, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import COUNTRIES, UserConfig, normalize_country
 from careerflow_cli.console import print_error
+from careerflow_cli.errors import LocalError
 from careerflow_cli.fit import normalize_skill
-from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
+from careerflow_cli.i18n import city_hint, country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.me import (
     MIN_SALARY_SAMPLE,
     compute_salary_medians,
@@ -125,6 +126,34 @@ def _format_medians_cell(salaries: list[dict[str, Any]]) -> str:
     return ' / '.join(parts)
 
 
+async def _nothing() -> None:
+    return None
+
+
+async def _city_page(client: CareerFlowClient, slug: str, country: str) -> dict[str, Any] | None:
+    """The city counted whole; None for an older server and for a city without a page."""
+    if city_country(slug) != country:
+        return None
+    try:
+        return await client.market_city(slug)
+    except ApiError as error:
+        if error.status_code == 404:
+            return None
+        raise
+
+
+def _format_shares(formats: dict[str, int]) -> str:
+    """Shares and not counts: a city is counted whole or by its newest vacancies, and cities differ in size."""
+    named = [formats['office'], formats['hybrid'], formats['remote']]
+    total = sum(named)
+    return ' / '.join(f'{round(100 * count / total)}%' for count in named) if total else '—'
+
+
+def _market_open(data: dict[str, Any]) -> str:
+    totals = data['open_by_country']
+    return fmt_count(data['total_open']) if len(totals) == 1 else ' · '.join(f'{code} {fmt_count(count)}' for code, count in totals.items())
+
+
 async def tool_compare_cities(
     client: CareerFlowClient,
     *,
@@ -139,7 +168,9 @@ async def tool_compare_cities(
     """Compare 2-6 cities side by side across KZ and/or RU: open counts, formats, salaries (min_sample=5), skills, roles, and sources."""
     city_targets = _parse_city_targets(cities, explicit_country=country, default_country=default_country)
     if len(city_targets) < 2 or len(city_targets) > 6:
-        raise ValueError('Pass between 2 and 6 distinct cities to compare (e.g. ["almaty", "astana"] or ["almaty", "moscow"]).')
+        raise LocalError(
+            'Pass between 2 and 6 distinct cities to compare (e.g. ["almaty", "astana"] or ["almaty", "moscow"]).', 'err_cities_count'
+        )
 
     profs = _resolve_profs(profession)
     prof_arg = profession_value(profs)
@@ -169,7 +200,11 @@ async def tool_compare_cities(
         )
         for slug, c_code in city_targets
     ]
-    results = await asyncio.gather(*head_tasks, *city_tasks)
+    whole = not (prof_arg or resolved_level or resolved_source)
+    results, pages = await asyncio.gather(
+        asyncio.gather(*head_tasks, *city_tasks),
+        asyncio.gather(*(_city_page(client, slug, c_code) if whole else _nothing() for slug, c_code in city_targets)),
+    )
     head_payloads = results[:len(distinct_countries)]
     city_payloads = results[len(distinct_countries):]
 
@@ -188,7 +223,7 @@ async def tool_compare_cities(
                 )
 
     compared: list[dict[str, Any]] = []
-    for (slug, c_code), payload in zip(city_targets, city_payloads, strict=True):
+    for (slug, c_code), payload, page in zip(city_targets, city_payloads, pages, strict=True):
         items = list(payload.get('items') or [])
         open_count = int(payload.get('total') or server_city_counts.get((slug, c_code), len(items)))
         p_upd = payload.get('updated')
@@ -258,6 +293,20 @@ async def tool_compare_cities(
         top_professions = [
             name for name, _cnt in sorted(prof_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
         ]
+        sampled = len(items)
+        if page:  # every open vacancy of the city, not only the newest ones
+            by_format = {str(row.get('format')): int(row.get('open') or 0) for row in page.get('formats') or []}
+            office, hybrid, remote = (by_format.get(name, 0) for name in ('office', 'hybrid', 'remote'))
+            with_salary, sampled = int(page.get('with_salary') or 0), open_count
+            salaries = [
+                {'currency': str(g['currency']), 'count': int(g['count']), 'median': round(float(g['median']))}
+                for g in page.get('groups') or []
+            ]
+            top_skills = [skill_label(str(row['skill'])) for row in (page.get('skills') or [])[:5]]
+            top_professions = [str(row['profession']) for row in (page.get('professions') or [])[:3]]
+            source_counts = Counter({
+                source_name(name, country=c_code.lower()): int(count) for name, count in (payload.get('sources') or {}).items()
+            }) or source_counts
         c_total = country_totals[c_code]
         share_pct = round((open_count / c_total) * 100.0, 1) if c_total else 0.0
         compared.append({
@@ -266,7 +315,7 @@ async def tool_compare_cities(
             'label': city_label(slug, 'en') or slug.capitalize(),
             'open': open_count,
             'share_pct': share_pct,
-            'sampled': len(items),
+            'sampled': sampled,
             'formats': {'office': office, 'hybrid': hybrid, 'remote': remote},
             'with_salary': with_salary,
             'hourly': hourly,
@@ -282,7 +331,9 @@ async def tool_compare_cities(
         'level': resolved_level,
         'source': resolved_source,
         'updated': updated,
-        'total_open': sum(country_totals[c] for c in distinct_countries),
+        # A remote job open to both countries is in both markets, so their totals do not add up to one number.
+        'total_open': country_totals[distinct_countries[0]] if len(distinct_countries) == 1 else None,
+        'open_by_country': country_totals,
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'top_cities_note': TOP_CITIES_NOTE,
         'cities': compared,
@@ -313,11 +364,10 @@ async def run_compare_cities(
         print_error(console, tr_cli(lang), err)
         return 2
     for row in data['cities']:
-        if not row['open'] and city_country(row['city']) is None:  # a misspelt name would look like a city without vacancies
-            hint = tr_cli(lang)['city_unknown'].format(city=row['city'])
-            if close := similar_cities(row['city']):
-                hint += ' ' + tr_cli(lang)['vac_none_city'].format(cities=', '.join(close))
+        if not row['open'] and (hint := city_hint(row['city'], row['country'], lang)):
             Console(stderr=True).print(Text(hint, style=AMBER))
+    sampled = max((row['sampled'] for row in data['cities'] if row['sampled'] < row['open']), default=0)
+    sample_note = tr_cli(lang)['cities_sample'].format(count=fmt_count(sampled)) if sampled else ''
 
     if getattr(args, 'as_json', False):
         sys.stdout.write(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
@@ -372,7 +422,7 @@ async def run_compare_cities(
             f"# {tr_cli(lang)['cities_compare_title'].format(scope=scope)}",
             '',
             (
-                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Market open")}: `{data["total_open"]}` '
+                f'{say("Updated")}: `{data["updated"] or say("n/a")}` | {say("Market open")}: `{_market_open(data)}` '
                 f'| {say("Min salary sample")}: `{data["min_sample_per_currency"]}`'
             ),
             '',
@@ -383,18 +433,19 @@ async def run_compare_cities(
             lbl = city_label(row['city'], lang) or row['label']
             if multi_country:
                 lbl = f'{lbl} ({row["country"]})'
-            fmts = row['formats']
-            fmt_str = f'{fmts["office"]} / {fmts["hybrid"]} / {fmts["remote"]}'
+            fmt_str = _format_shares(row['formats'])
             lines.append(
                 f'| {lbl} | {row["open"]} | {row["share_pct"]:.1f}% | {fmt_str} '
                 f'| {_format_medians_cell(row["salaries"])} | {", ".join(row["top_skills"][:4]) or "—"} |'
             )
+        if sample_note:
+            lines += ['', sample_note]
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
 
     cli = tr_cli(lang)
     subtitle = cli['compare_line'].format(
-        day=fmt_short_day(data['updated'], lang) or '—', open=fmt_count(int(data['total_open'])), sample=data['min_sample_per_currency']
+        day=fmt_short_day(data['updated'], lang) or '—', open=_market_open(data), sample=data['min_sample_per_currency']
     )
     title = cli['cities_compare_title'].format(scope=escape(scope))
     console.print(Panel(Text(subtitle, style=TEXT_MUTED), title=title, border_style='#6B7280'))
@@ -410,14 +461,15 @@ async def run_compare_cities(
         lbl = city_label(row['city'], lang) or row['label']
         if multi_country:
             lbl = f'{lbl} ({row["country"]})'
-        fmts = row['formats']
         table.add_row(
             escape(lbl),
             fmt_count(int(row['open'])),
             f'{row["share_pct"]:.1f}%',
-            f'{fmts["office"]} / {fmts["hybrid"]} / {fmts["remote"]}',
+            _format_shares(row['formats']),
             escape(_format_medians_cell(row['salaries'])),
             escape(', '.join(row['top_skills'][:4]) or '—'),
         )
     console.print(table)
+    if sample_note:
+        console.print(Text(sample_note, style=TEXT_MUTED))
     return 0

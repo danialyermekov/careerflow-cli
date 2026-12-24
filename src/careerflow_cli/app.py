@@ -14,7 +14,7 @@ from textual.css.query import NoMatches
 from textual.events import Key, Resize
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Static
 
-from careerflow_cli.api import VACANCY_LEVELS, ApiError
+from careerflow_cli.api import VACANCY_LEVELS, ApiError, site_url
 from careerflow_cli.auth_store import clear_token
 from careerflow_cli.charts import TEXT_MUTED, fmt_count
 from careerflow_cli.config import LANGS, normalize_country, save_config
@@ -39,6 +39,15 @@ _FOOTER_KEYS = {
 }
 
 SPLASH_SECONDS = 0.85  # how long the logo stays once the numbers are here; any key closes it earlier
+
+
+class TabPanes(ContentSwitcher):
+    """The open tab. Its panels have their new size here, which the app itself is told about too early to draw to."""
+
+    def on_resize(self) -> None:
+        app = self.app
+        if isinstance(app, CareerFlowApp):
+            app.redraw_after_resize()
 
 
 class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsTab):
@@ -131,7 +140,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
                 yield Button('[5] APPS', id='tab-applications', classes='tab-btn')
             yield Static(id='hud-ticker')
 
-        with ContentSwitcher(initial=self._initial_tab, id='switcher'):
+        with TabPanes(initial=self._initial_tab, id='switcher'):
             # ─── TAB 1: MARKET ────────────────────────────────────────
             with Container(id='pane-market', classes='tab-pane'):
                 with Horizontal(classes='split-h'):
@@ -282,6 +291,8 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         if self._show_splash:
             self._splash = SplashScreen(country=self._country)
             self.push_screen(self._splash)
+        # The arrows and Enter work on the table from the start, and not on the first button, which changes the market.
+        self._active_table().focus()
         self._load_initial()
         self._run_update_check()
 
@@ -293,6 +304,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         self._apply_responsive(event.size.width, event.size.height)
 
     def _apply_responsive(self, width: int, height: int) -> None:
+        self._width = width  # `self.size` is still the previous one while a resize is handled
         self._narrow = width < 120
         self._short = height < 36
         base = self._base()
@@ -301,7 +313,11 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         if self.is_mounted:
             self._update_hud_chrome()
             self._update_vac_filter_pills()
-            # The charts and the tables are drawn to the size of their panels, which is known after the layout.
+            self._render_ticker()
+
+    def redraw_after_resize(self) -> None:
+        """The charts and the tables are drawn to the size of their panels, which is known after the layout."""
+        if self.is_mounted:
             self.call_after_refresh(self._redraw_pane)
 
     def _redraw_pane(self) -> None:
@@ -328,7 +344,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         strings = tr(self._lang)
         tabs_dict = strings['tabs_short'] if self._narrow else strings['tabs']
         assert isinstance(tabs_dict, dict)
-        compact_brand = self._narrow or self.size.width < 136
+        compact_brand = self._narrow or self._width < 136
         brand = '[bold #FAFAFA]▀▄ CF[/]' if compact_brand else '[bold #FAFAFA]▀▄ CF[/]  CAREERFLOW'
         brand_widget = base.query_one('#hud-brand', Static)
         brand_widget.update(brand)
@@ -704,13 +720,13 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         elif pane == 'pane-match' and self._match_primary_url:
             url = self._match_primary_url
         elif pane == 'pane-juniors':
-            suffix = '?experience=1-3' if self._juniors_experience == '1-3' else ''
-            url = f'{self.client.base_url}/juniors{suffix}'
+            experience = '1-3' if self._juniors_experience == '1-3' else None
+            url = site_url(self.client.base_url, '/juniors', self._country, experience=experience)
         elif pane == 'pane-market':
             if self._selected_profession:
-                url = f'{self.client.base_url}/professions/{profession_slug(self._selected_profession)}'
+                url = site_url(self.client.base_url, f'/professions/{profession_slug(self._selected_profession)}', self._country)
             else:
-                url = f'{self.client.base_url}/market'
+                url = site_url(self.client.base_url, '/market', self._country)
         if url:
             webbrowser.open(url)
             self.notify(tr_ui(self._lang)['n_opened'].format(url=url))

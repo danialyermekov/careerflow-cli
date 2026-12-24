@@ -37,7 +37,7 @@ from careerflow_cli.api import (
     validate_eligibility_for_country,
 )
 from careerflow_cli.auth_store import get_token
-from careerflow_cli.charts import comparable_since, skill_label
+from careerflow_cli.charts import comparable_since, new_in_week, skill_label
 from careerflow_cli.config import COUNTRIES, load_config, normalize_country
 from careerflow_cli.export import (
     applied_status_for,
@@ -50,6 +50,7 @@ from careerflow_cli.export import (
     parse_exclude_terms,
 )
 from careerflow_cli.fit import canonicalize_skills, count_or, fit_from_match_item
+from careerflow_cli.i18n import city_hint
 from careerflow_cli.mcp_extras import (
     tool_get_my_profile,
     tool_saved_searches,
@@ -120,11 +121,6 @@ def _format_mcp_profession_error(error: ProfessionNotFoundError) -> str:
     hint = f" Did you mean: {', '.join(error.suggestions)}?" if error.suggestions else ''
     return f"Unknown profession '{error.query}'.{hint} Valid aliases and names: {catalog}."
 
-
-def _sum_new_recent(series: list[dict[str, Any]], *, days: int = 7) -> int:
-    real = [row for row in series if not row.get('reconstructed')]
-    window = (real or series)[-days:]
-    return sum(int(row.get('new') or 0) for row in window)
 
 MCP_INSTALL_HINT = (
     'The optional `mcp` package is required for `careerflow mcp`.\n'
@@ -251,7 +247,7 @@ async def tool_market_overview(
         'open': int(snap.get('open') or 0),
         'in_country': in_country,
         'remote': int(snap.get('remote') or 0),
-        'new_7d': _sum_new_recent(series, days=7),
+        'new_7d': new_in_week(series),
         'sources': {
             source_name(k, country=resolved_country): int(v)
             for k, v in (snap.get('sources') or {}).items()
@@ -313,6 +309,12 @@ def _compact_application(item: dict[str, Any]) -> dict[str, Any]:
     if item.get('updated_at'):
         out['updated_at'] = str(item['updated_at'])
     return out
+
+
+def _city_note(city: str | None, country: str, total: int) -> dict[str, str]:
+    """An empty answer for a misspelt city or a city of the other market says so."""
+    hint = '' if total else city_hint(city, country)
+    return {'note': hint} if hint else {}
 
 
 async def tool_search_vacancies(
@@ -428,6 +430,7 @@ async def tool_search_vacancies(
         'page_aggregates': page_aggregates,
         'filters': filters,
         'items': [_compact_vacancy(item, applied_map=applied_map) for item in items],
+        **_city_note(city, resolved_country, int(data.get('total') or 0)),
     }
 
 
@@ -644,7 +647,7 @@ async def tool_compare_professions(
             'open': int(snap.get('open') or 0),
             'in_country': in_country,
             'remote': int(snap.get('remote') or 0),
-            'new_7d': _sum_new_recent(list(hist.get('series') or []), days=7),
+            'new_7d': new_in_week(hist.get('series')),
             # The junior count covers the whole market, so it is left out next to filtered numbers.
             **({} if resolved_place or resolved_level else {
                 'junior_open': int(jrow.get('junior') or 0),
@@ -849,6 +852,7 @@ async def tool_match_skills_to_vacancies(
         'page_aggregates': page_aggregates,
         'filters': filters,
         'items': out_items,
+        **_city_note(city, resolved_country, matched_count),
     }
 
 
