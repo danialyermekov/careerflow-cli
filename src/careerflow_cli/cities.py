@@ -13,7 +13,7 @@ from rich.markup import escape as markup_escape
 from rich.table import Table
 from rich.text import Text
 
-from careerflow_cli.api import MAX_VACANCIES_LIMIT, CareerFlowClient, city_label, source_name
+from careerflow_cli.api import MAX_VACANCIES_LIMIT, CareerFlowClient, city_label, city_slugs, source_name
 from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.console import print_error
@@ -101,15 +101,19 @@ async def fetch_location_counts(
         if isinstance(entry, dict) and (slug := str(entry.get('city') or '').strip().lower()):
             counts[slug] += int(entry.get('count') or entry.get('open') or 0)
     in_cities = counts.total()
+    code = country.lower()
     answers = await asyncio.gather(*(
         client.market_vacancies_all(
             profession=profession, level=level, source=source, country=country, eligibility=eligibility, limit=1,
         )
-        for eligibility in ('worldwide', f'{country}_listed')
+        for eligibility in ('worldwide', f'{code}_listed', code)
     ))
-    worldwide, listed = (int(answer.get('total') or 0) for answer in answers)
-    other = int(listing.get('total') or 0) - in_cities - worldwide - listed
-    counts.update({'__worldwide__': worldwide, f'__{country}_listed__': listed, f'__{country}_other__': max(0, other)})
+    worldwide, listed, _ = (int(answer.get('total') or 0) for answer in answers)
+    # A job open in several cities is in each of them, so what is left after the cities says nothing; an older server
+    # names one city per job and does not count those without.
+    unnamed = answers[2].get('no_city')
+    other = int(unnamed) if unnamed is not None else int(listing.get('total') or 0) - in_cities - worldwide - listed
+    counts.update({'__worldwide__': worldwide, f'__{code}_listed__': listed, f'__{code}_other__': max(0, other)})
     return {key: count for key, count in counts.items() if count > 0}
 
 
@@ -119,16 +123,17 @@ def compute_city_breakdown(
     lang: str = 'en',
     top: int = DEFAULT_CITIES_TOP,
     counts: dict[str, int] | None = None,
+    total: int | None = None,
 ) -> list[dict[str, Any]]:
     """Postings by city or remote bucket: how many are open (`counts`, or the sample itself without them), and the work
-    formats, medians and top skills of the `sampled` ones."""
-    total = sum(counts.values()) if counts is not None else len(items)
+    formats, medians and top skills of the `sampled` ones. Shares are of `total` vacancies."""
+    total = total or len(items)
     if total == 0:
         return []
 
     buckets: dict[str, list[dict[str, Any]]] = {}
     for item in items:
-        for key in dict.fromkeys((_bucket_key(item), *(str(slug) for slug in item.get('other_cities') or ()))):
+        for key in dict.fromkeys((_bucket_key(item), *city_slugs(item))):
             buckets.setdefault(key, []).append(item)
     if counts is not None:
         buckets = {key: buckets.get(key, []) for key in counts}
@@ -245,7 +250,7 @@ async def run_cities(
     counts = await fetch_location_counts(
         client, data, profession=profession, level=level, source=source, country=eff_country,
     ) if total_open else {}
-    rows = compute_city_breakdown(items, lang=lang, top=top, counts=counts)
+    rows = compute_city_breakdown(items, lang=lang, top=top, counts=counts, total=total_open)
 
     payload: dict[str, Any] = {
         'country': eff_country.upper(),
@@ -264,19 +269,19 @@ async def run_cities(
     if getattr(args, 'as_csv', False):
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(['location', 'open', 'share_pct', 'sampled', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills'])
+        writer.writerow(['location', 'open', 'share_pct', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills', 'sampled'])
         for r in rows:
             writer.writerow([
                 r['location'],
                 r['open'],
                 r['share_pct'],
-                r['sampled'],
                 r['office'],
                 r['hybrid'],
                 r['remote'],
                 r['with_salary'],
                 _format_medians(r['medians']),
                 ', '.join(r['top_skills']),
+                r['sampled'],
             ])
         sys.stdout.write(buf.getvalue())
         return 0

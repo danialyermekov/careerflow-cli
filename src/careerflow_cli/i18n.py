@@ -401,7 +401,7 @@ TEXT: dict[str, dict[str, object]] = {
             'err_cold_start_http': '{url} is waking up or temporarily unavailable (HTTP {status}). Wait 20-30 seconds and try again.',
             'err_invalid_response': 'Unexpected response from {url}. The server may be restarting; try again in a moment.',
             'err_rate_limit': 'Rate limit reached. Try again in a minute.',
-            'err_not_offered': '{url} does not offer this yet: its version is older than this command.',
+            'err_not_offered': '{url} does not offer this: its version is older than this command, or it is not a CareerFlow server.',
             'err_auth': 'Authentication required or token expired. Run `careerflow login`.',
             'err_cancelled': 'Cancelled.',
             # vacancies / open / export / apply
@@ -477,7 +477,7 @@ TEXT: dict[str, dict[str, object]] = {
             'cities_col_location': 'Location',
             'cities_col_salary': 'Median salary / mo',
             'cities_empty': 'No vacancies matched these filters.',
-            'cities_footnote': 'Open and Share cover the whole market. O / H / R (office / hybrid / remote), salary and skills: the {count} newest postings.',
+            'cities_footnote': 'Open and Share cover the whole market; a job open in several cities is in each, so shares can add up to more than 100%. O / H / R (office / hybrid / remote), salary and skills: the {count} newest postings.',
             'cities_top_range': '--top must be between 1 and 30.',
             # careerflow apps stats / export
             'apps_stats_title': 'Application funnel & stats',
@@ -1104,7 +1104,7 @@ TEXT: dict[str, dict[str, object]] = {
             'cities_col_location': 'Локация',
             'cities_col_salary': 'Медианная ЗП / мес',
             'cities_empty': 'По этим фильтрам вакансии не найдены.',
-            'cities_footnote': 'Число вакансий и доля: весь рынок. Оф. / гиб. / уд. (офис / гибрид / удалённо), зарплата и навыки: {count} самых новых вакансий.',
+            'cities_footnote': 'Число вакансий и доля: весь рынок; вакансия в нескольких городах есть в каждом, поэтому доли в сумме бывают больше 100%. Оф. / гиб. / уд. (офис / гибрид / удалённо), зарплата и навыки: {count} самых новых вакансий.',
             'cities_top_range': 'Значение --top должно быть от 1 до 30.',
             # careerflow apps stats / export
             'apps_stats_title': 'Воронка и статистика откликов',
@@ -1731,7 +1731,7 @@ TEXT: dict[str, dict[str, object]] = {
             'cities_col_location': 'Орналасуы',
             'cities_col_salary': 'Медиандық ЖА / ай',
             'cities_empty': 'Бұл сүзгілер бойынша бос орындар табылмады.',
-            'cities_footnote': 'Бос орын саны мен үлесі: бүкіл нарық. Кең. / гиб. / қаш. (кеңсе / гибрид / қашықтан), жалақы мен дағдылар: ең жаңа {count} бос орын.',
+            'cities_footnote': 'Бос орын саны мен үлесі: бүкіл нарық; бірнеше қаладағы бос орын әр қалада саналады, сондықтан үлестер қосындысы 100%-дан асуы мүмкін. Кең. / гиб. / қаш. (кеңсе / гибрид / қашықтан), жалақы мен дағдылар: ең жаңа {count} бос орын.',
             'cities_top_range': '--top мәні 1 мен 30 аралығында болуы керек.',
             # careerflow apps stats / export
             'apps_stats_title': 'Өтінімдер воронкасы мен статистикасы',

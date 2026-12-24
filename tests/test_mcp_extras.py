@@ -116,7 +116,7 @@ async def test_tool_get_cities_breakdown_uses_server_city_counts_and_labels_samp
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/vacancies':
             if eligibility := request.url.params.get('eligibility'):
-                return httpx.Response(200, json={'total': {'worldwide': 250, 'kz_listed': 8}[eligibility], 'items': []})
+                return httpx.Response(200, json={'total': {'worldwide': 250, 'kz_listed': 8, 'kz': 942}[eligibility], 'items': []})
             return httpx.Response(
                 200,
                 json={

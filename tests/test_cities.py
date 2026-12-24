@@ -9,6 +9,7 @@ import pytest
 from careerflow_cli.api import CareerFlowClient
 from careerflow_cli.cities import compute_city_breakdown
 from careerflow_cli.config import UserConfig
+from careerflow_cli.export import format_vacancy_place
 from careerflow_cli.main import main
 
 VACANCIES = [
@@ -131,5 +132,30 @@ def test_cli_cities_json_csv_md_and_ru_table(
 
 def test_a_job_open_in_two_cities_counts_in_both() -> None:
     job = {'title': 'DevOps', 'location_city': 'astana', 'other_cities': ['almaty'], 'work_format': 'office', 'skills': ['docker']}
-    rows = compute_city_breakdown([job], counts={'astana': 1, 'almaty': 1})
+    rows = compute_city_breakdown([job], counts={'astana': 1, 'almaty': 1}, total=1)
+    assert [row['share_pct'] for row in rows] == [100.0, 100.0]
     assert {row['key']: (row['open'], row['sampled']) for row in rows} == {'astana': (1, 1), 'almaty': (1, 1)}
+
+
+def test_every_vacancy_is_somewhere_though_some_are_in_two_cities(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = {'total': 100, 'cities': [{'city': 'almaty', 'count': 60}, {'city': 'astana', 'count': 30}], 'items': [], 'no_city': 30}
+        asked = request.url.params.get('eligibility')
+        return httpx.Response(200, json=answer | {'worldwide': {'total': 10}, 'kz_listed': {'total': 0}, 'kz': {'total': 90, 'no_city': 20}}.get(asked, {}))
+
+    assert main(['cities', '--json'], client=CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)) == 0
+    rows = json.loads(capsys.readouterr().out)['locations']
+    assert [(row['key'], row['open'], row['share_pct']) for row in rows] == [
+        ('almaty', 60, 60.0), ('astana', 30, 30.0), ('__kz_other__', 20, 20.0), ('__worldwide__', 10, 10.0)]
+
+
+@pytest.mark.parametrize(('others', 'short', 'full'), [
+    (['astana'], 'Almaty +1 · Office', 'Almaty, Astana · Office'), (None, 'Almaty · Office', 'Almaty · Office'),
+    (1, 'Almaty · Office', 'Almaty · Office'), ('astana', 'Almaty · Office', 'Almaty · Office'),
+])
+def test_the_cities_of_a_vacancy_are_named(others: object, short: str, full: str) -> None:
+    item = {'location_city': 'almaty', 'work_format': 'office', 'other_cities': others}
+    assert (format_vacancy_place(item), format_vacancy_place(item, every_city=True)) == (short, full)

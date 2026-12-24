@@ -197,7 +197,7 @@ async def tool_get_cities_breakdown(
             **({'sample_salaries': row['medians']} if row['medians'] else {}),
             **({'sample_top_skills': row['top_skills'][:4]} if row['top_skills'] else {}),
         }
-        for row in compute_city_breakdown(items, lang='en', top=clamped_top, counts=counts)
+        for row in compute_city_breakdown(items, lang='en', top=clamped_top, counts=counts, total=total_open)
     ]
 
     return {
@@ -210,7 +210,7 @@ async def tool_get_cities_breakdown(
         'sample_size': len(items),
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'sample_note': (
-            'Open counts and shares cover the full market; '
+            'Open counts and shares cover the full market; a job open in several cities is counted in each, so shares can add up to more than 100%. '
             f'sample_formats, sample_salaries (min {MIN_SALARY_SAMPLE} per currency, month/annual only), '
             f'and sample_top_skills are computed from {len(items)} sampled postings.'
         ),

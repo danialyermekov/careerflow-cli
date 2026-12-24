@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from careerflow_cli.api import normalize_city
+from careerflow_cli.api import city_slugs, normalize_city
 from careerflow_cli.config import config_path, normalize_country
 
 
@@ -119,7 +119,7 @@ def filter_local_vacancies(
         if place == 'remote' and not is_remote:
             continue
 
-        cities = {normalize_city(str(slug or '')) for slug in (item.get('location_city'), *(item.get('other_cities') or ()))}
+        cities = {normalize_city(str(slug or '')) for slug in city_slugs(item) or ('',)}
         if target_city and target_city not in cities:
             continue
 

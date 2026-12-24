@@ -76,7 +76,9 @@ def test_docs_commands_md_documents_every_primary_cli_command() -> None:
 
 
 @pytest.mark.parametrize(('typed', 'answer'), [
-    ('vacancy', 'Did you mean: vacancies'), ('salarys', 'Did you mean: salaries'), ('qa', 'careerflow profession qa'), ('zzzz', 'unknown command: zzzz. All commands'),
+    ('vacancy', 'Did you mean: vacancies'), ('salarys', 'Did you mean: salaries'), ('qa', 'careerflow profession qa-engineer'),
+    ('frontend', 'careerflow profession frontend-developer'), ('ds', 'careerflow profession data-scientist'), ('data analyst', 'careerflow profession data-analyst.'),
+    ('zzzz', 'unknown command: zzzz. All commands'),
 ])
 def test_a_mistyped_command_gets_a_suggestion_not_the_whole_list(typed: str, answer: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as stopped:

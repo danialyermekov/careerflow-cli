@@ -213,6 +213,11 @@ def _lookup_table() -> dict[str, str]:
 _LOOKUP = _lookup_table()
 
 
+def is_profession_name(raw: str) -> bool:
+    """Whether it is a name, a slug or an alias as it stands, not a guess."""
+    return ' '.join(raw.split()).lower() in _LOOKUP
+
+
 def resolve_profession(raw: str, extra_names: list[str] | None = None) -> str:
     """Resolve a profession name case-insensitively with slug, localized name, and alias support."""
     cleaned = ' '.join(raw.strip().split())

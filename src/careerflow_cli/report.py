@@ -527,7 +527,9 @@ def _render_single_sections_html(
         for lbl, val, sub in kpis
     )
 
-    svg_trend = _render_svg_trend(payload.get('series') or [], grad_id=grad_id, label=say('Vacancy trend'))
+    history = payload.get('series') or []
+    start = comparable_since([str(row.get('day')) for row in history], payload.get('compared_from'))  # as in Markdown
+    svg_trend = _render_svg_trend(history[start or 0:], grad_id=grad_id, label=say('Vacancy trend'))
     trend_section = (
         f'<section class="card"><h2>{say("Vacancy trend")}</h2>'
         f'<div class="chart-wrap">{svg_trend}</div></section>'
