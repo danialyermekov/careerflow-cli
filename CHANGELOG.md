@@ -20,6 +20,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - Shell completion is built from the CLI itself and offers every flag.
 - `salaries` and `profession` show every level from junior to lead: how many vacancies are open and what they pay.
 - New command `skill <name>`: how many open vacancies ask for a skill, in which professions, with which other skills, and what they pay in total and by level. MCP: `skill_brief`, and `levels` in `salary_stats`.
+- `profession` and MCP `role_brief` name the professions closest by skills: what is in common and what is left to learn.
 - New command `city <name>`: who is wanted in a city, with which skills, in what format, and what it pays next to the whole country.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.
 - A command the site does not know yet says so, instead of "Not Found".

@@ -19,6 +19,7 @@ from careerflow_cli.charts import skill_label
 from careerflow_cli.config import load_config, normalize_country
 from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.professions import normalize_place, profession_value, resolve_profession, resolve_professions
+from careerflow_cli.related import fetch_related
 from careerflow_cli.searches import load_searches, load_seen, update_seen, vacancy_id
 
 TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that accept this country.'
@@ -78,13 +79,14 @@ async def tool_role_brief(
             country=resolved_country,
             limit=1,
         ),
+        fetch_related(client, resolved_prof, resolved_country),
     ]
     if include_juniors:
         tasks.append(client.market_juniors(country=resolved_country))
 
     results = await asyncio.gather(*tasks)
     hist, sal, vac_head = results[0], results[1], results[2]
-    juniors = results[3] if include_juniors else None
+    related, juniors = results[3], results[4] if include_juniors else None
 
     snap = hist.get('snapshot') or {}
     in_country = int(snap.get('country') or 0)
@@ -137,6 +139,9 @@ async def tool_role_brief(
         ],
         'top_cities': top_cities,
         'top_cities_note': TOP_CITIES_NOTE,
+        **({'related_professions': [{
+            **row, 'shared': [skill_label(skill) for skill in row['shared']], 'to_learn': [skill_label(skill) for skill in row['to_learn']],
+        } for row in related]} if related else {}),
     }
     if juniors is not None:
         jrow = next(

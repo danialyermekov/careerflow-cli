@@ -211,7 +211,7 @@ def test_every_level_has_its_vacancies_and_its_salary_in_the_currency_of_the_mar
               {'level': 'senior', 'open': 7, 'groups': [usd]}, {'level': 'lead', 'open': 0, 'groups': []}]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        answer = {'/market/history': HIST_BY_PROF['Data Analyst'], '/market/juniors': JUNIORS_SAMPLE,
+        answer = {'/market/history': HIST_BY_PROF['Data Analyst'], '/market/juniors': JUNIORS_SAMPLE, '/market/professions': {'items': []},
                   '/market/salaries': {'open': 59, 'with_salary': 14, 'period': 'month', 'groups': [], 'levels': levels}}
         return httpx.Response(200, json=answer[request.url.path])
 
