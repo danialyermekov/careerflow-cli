@@ -104,12 +104,12 @@ _CITY_ALIASES: dict[str, str] = {
     'yekaterinburg': 'yekaterinburg', 'ekaterinburg': 'yekaterinburg', 'екатеринбург': 'yekaterinburg', 'екб': 'yekaterinburg',
     'kazan': 'kazan', 'казань': 'kazan', 'қазан': 'kazan',
     'nizhny-novgorod': 'nizhny-novgorod', 'nizhny novgorod': 'nizhny-novgorod', 'nizhniy novgorod': 'nizhny-novgorod',
-    'нижний новгород': 'nizhny-novgorod', 'нн': 'nizhny-novgorod',
+    'нижний новгород': 'nizhny-novgorod', 'төменгі новгород': 'nizhny-novgorod', 'нн': 'nizhny-novgorod',
     'chelyabinsk': 'chelyabinsk', 'челябинск': 'chelyabinsk',
     'samara': 'samara', 'самара': 'samara',
     'omsk': 'omsk', 'омск': 'omsk', 'омбы': 'omsk',
     'rostov-on-don': 'rostov-on-don', 'rostov on don': 'rostov-on-don', 'rostov': 'rostov-on-don', 'rostov-na-donu': 'rostov-on-don',
-    'ростов-на-дону': 'rostov-on-don', 'ростов на дону': 'rostov-on-don', 'ростов': 'rostov-on-don',
+    'ростов-на-дону': 'rostov-on-don', 'ростов на дону': 'rostov-on-don', 'ростов': 'rostov-on-don', 'дондағы ростов': 'rostov-on-don',
     'ufa': 'ufa', 'уфа': 'ufa',
     'krasnoyarsk': 'krasnoyarsk', 'красноярск': 'krasnoyarsk',
     'voronezh': 'voronezh', 'воронеж': 'voronezh',
@@ -117,7 +117,7 @@ _CITY_ALIASES: dict[str, str] = {
     'volgograd': 'volgograd', 'волгоград': 'volgograd',
     'krasnodar': 'krasnodar', 'краснодар': 'krasnodar',
     'saratov': 'saratov', 'саратов': 'saratov',
-    'tyumen': 'tyumen', 'тюмень': 'tyumen',
+    'tyumen': 'tyumen', 'тюмень': 'tyumen', 'түмен': 'tyumen',
     'tomsk': 'tomsk', 'томск': 'tomsk',
     'innopolis': 'innopolis', 'иннополис': 'innopolis',
     'kaliningrad': 'kaliningrad', 'калининград': 'kaliningrad',
@@ -661,6 +661,13 @@ class CareerFlowClient:
                 )
             if response.status_code >= 400:
                 detail = _extract_error_detail(response)
+                if response.status_code == 404 and detail in (None, 'Not Found'):  # no such address, unlike an unknown name
+                    raise ApiError(
+                        f'{self.base_url} does not offer this yet ({path}): its version is older than this command.',
+                        status_code=404,
+                        kind='not_offered',
+                        base_url=self.base_url,
+                    )
                 msg = detail or f'API {path} returned HTTP {response.status_code}'
                 raise ApiError(msg, status_code=response.status_code, kind='http', base_url=self.base_url)
             return response

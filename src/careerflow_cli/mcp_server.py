@@ -547,10 +547,12 @@ async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str
     asked = (skill or '').strip()
     if not asked:
         raise ValueError('`skill` is required.')
+    if ',' in asked:
+        raise ValueError('Pass one skill at a time.')
     try:
         data = await client.market_skill(asked, country=resolved_country)
     except ApiError as error:
-        if error.status_code != 404:
+        if error.status_code != 404 or error.kind == 'not_offered':
             raise
         raise ValueError(f'Unknown skill: "{asked[:60]}". Pass one skill name, e.g. "python", "k8s" or "power bi".') from None
     return {

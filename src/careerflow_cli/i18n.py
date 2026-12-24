@@ -401,6 +401,7 @@ TEXT: dict[str, dict[str, object]] = {
             'err_cold_start_http': '{url} is waking up or temporarily unavailable (HTTP {status}). Wait 20-30 seconds and try again.',
             'err_invalid_response': 'Unexpected response from {url}. The server may be restarting; try again in a moment.',
             'err_rate_limit': 'Rate limit reached. Try again in a minute.',
+            'err_not_offered': '{url} does not offer this yet: its version is older than this command.',
             'err_auth': 'Authentication required or token expired. Run `careerflow login`.',
             'err_cancelled': 'Cancelled.',
             # vacancies / open / export / apply
@@ -550,7 +551,7 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_currency': 'Currency',
             'salaries_col_median': 'Median',
             'salaries_col_count': 'Postings (n)',
-            'city_page_unknown': 'No page for the city: {city}. All cities with vacancies: careerflow cities.',
+            'city_page_unknown': 'No page for the city: {city}. The largest ones: careerflow cities --top 30 (--country ru for Russia).',
             'city_none': 'no open vacancies right now',
             'city_header': '{open} open vacancies ({share}% of the country), new in 7 days: {new}, for juniors: {junior}',
             'city_office': 'Office', 'city_hybrid': 'Hybrid', 'city_remote': 'Remote',
@@ -558,7 +559,10 @@ TEXT: dict[str, dict[str, object]] = {
             'city_skills': 'Skill',
             'salaries_all_header': '{with_salary} of {open} open vacancies ({pct}%) state a monthly or annual salary in {currency}',
             'salaries_all_none': 'Too few vacancies state a salary here.',
+            'salaries_all_none_level': 'At this level ({level}) too few vacancies of any profession state a salary.',
+            'salaries_default_place': 'The default place ({place}) is not applied here: this is the whole market.',
             'salaries_place_needs_profession': '--place works together with a profession, e.g. careerflow salaries da --place remote',
+            'skill_one': 'Shown for {skill}: the command takes one skill at a time.',
             'skill_unknown': 'Unknown skill: {skill}.',
             'skill_none': 'No open vacancy asks for {skill}',
             'skill_header': 'asked for by {open} open vacancies ({share}%), new in 7 days: {new}, for juniors: {junior}',
@@ -1016,6 +1020,7 @@ TEXT: dict[str, dict[str, object]] = {
             'err_cold_start_http': 'Сервер {url} запускается или временно недоступен (HTTP {status}). Подожди 20-30 секунд и повтори.',
             'err_invalid_response': 'Неожиданный ответ от {url}. Сервер может перезапускаться; попробуй снова через несколько секунд.',
             'err_rate_limit': 'Слишком много запросов. Повтори через минуту.',
+            'err_not_offered': '{url} этого пока не умеет: там версия старше этой команды.',
             'err_auth': 'Требуется вход или токен истёк. Запусти `careerflow login`.',
             'err_cancelled': 'Отменено.',
             # vacancies / open / export / apply
@@ -1165,7 +1170,7 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_currency': 'Валюта',
             'salaries_col_median': 'Медиана',
             'salaries_col_count': 'Вакансий (n)',
-            'city_page_unknown': 'Страницы города нет: {city}. Все города с вакансиями: careerflow cities.',
+            'city_page_unknown': 'Страницы города нет: {city}. Самые крупные: careerflow cities --top 30 (для России --country ru).',
             'city_none': 'сейчас нет открытых вакансий',
             'city_header': 'открытых вакансий: {open} ({share}% по стране), новых за 7 дней: {new}, для джуниоров: {junior}',
             'city_office': 'Офис', 'city_hybrid': 'Гибрид', 'city_remote': 'Удалённо',
@@ -1173,7 +1178,10 @@ TEXT: dict[str, dict[str, object]] = {
             'city_skills': 'Навык',
             'salaries_all_header': 'месячная или годовая зарплата в {currency} указана в {with_salary} из {open} открытых вакансий ({pct}%)',
             'salaries_all_none': 'Здесь зарплату указывают слишком мало вакансий.',
+            'salaries_all_none_level': 'На этом уровне ({level}) ни у одной профессии не набралось достаточно вакансий с зарплатой.',
+            'salaries_default_place': 'Место из настроек ({place}) здесь не применяется: это весь рынок.',
             'salaries_place_needs_profession': '--place работает вместе с профессией, например: careerflow salaries da --place remote',
+            'skill_one': 'Показан навык {skill}: команда берёт по одному навыку.',
             'skill_unknown': 'Неизвестный навык: {skill}.',
             'skill_none': 'Ни одна открытая вакансия не требует {skill}',
             'skill_header': 'требуют в {open} открытых вакансиях ({share}%), новых за 7 дней: {new}, для джуниоров: {junior}',
@@ -1631,6 +1639,7 @@ TEXT: dict[str, dict[str, object]] = {
             'err_cold_start_http': '{url} сервері іске қосылып жатыр немесе уақытша қолжетімсіз (HTTP {status}). 20-30 секунд күтіп қайталаңыз.',
             'err_invalid_response': '{url} серверінен күтпеген жауап келді. Сервер қайта жүктеліп жатуы мүмкін; сәлден соң қайталаңыз.',
             'err_rate_limit': 'Сұраулар тым көп. Бір минуттан кейін қайталаңыз.',
+            'err_not_offered': '{url} мұны әзірге істей алмайды: ондағы нұсқа бұл командадан ескі.',
             'err_auth': 'Кіру қажет немесе токен мерзімі бітті. `careerflow login` іске қосыңыз.',
             'err_cancelled': 'Тоқтатылды.',
             # vacancies / open / export / apply
@@ -1780,7 +1789,7 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_currency': 'Валюта',
             'salaries_col_median': 'Медиана',
             'salaries_col_count': 'Бос орын (n)',
-            'city_page_unknown': 'Бұл қаланың беті жоқ: {city}. Бос орны бар барлық қала: careerflow cities.',
+            'city_page_unknown': 'Бұл қаланың беті жоқ: {city}. Ең ірілері: careerflow cities --top 30 (Ресей үшін --country ru).',
             'city_none': 'қазір ашық бос орын жоқ',
             'city_header': 'ашық бос орын: {open} (ел бойынша {share}%), 7 күндегі жаңасы: {new}, джуниорларға: {junior}',
             'city_office': 'Кеңсе', 'city_hybrid': 'Гибрид', 'city_remote': 'Қашықтан',
@@ -1788,7 +1797,10 @@ TEXT: dict[str, dict[str, object]] = {
             'city_skills': 'Дағды',
             'salaries_all_header': '{open} ашық бос орынның {with_salary} ({pct}%) айлық немесе жылдық жалақыны {currency} түрінде көрсетеді',
             'salaries_all_none': 'Мұнда жалақыны көрсететін бос орын тым аз.',
+            'salaries_all_none_level': 'Бұл деңгейде ({level}) жалақысы көрсетілген бос орын бірде-бір мамандықта жеткіліксіз.',
+            'salaries_default_place': 'Баптаудағы орын ({place}) мұнда қолданылмайды: бұл бүкіл нарық.',
             'salaries_place_needs_profession': '--place мамандықпен бірге жұмыс істейді, мысалы: careerflow salaries da --place remote',
+            'skill_one': '{skill} дағдысы көрсетілді: команда бір дағдыны ғана қабылдайды.',
             'skill_unknown': 'Белгісіз дағды: {skill}.',
             'skill_none': 'Бірде-бір ашық бос орын {skill} талап етпейді',
             'skill_header': '{open} ашық бос орында талап етіледі ({share}%), 7 күндегі жаңасы: {new}, джуниорларға: {junior}',
@@ -1894,6 +1906,8 @@ def format_api_error(error: Exception, lang: str = 'en', *, default_url: str = '
         return cli['err_invalid_response'].format(url=url)
     if kind == 'rate_limit':
         return cli['err_rate_limit']
+    if kind == 'not_offered':
+        return cli['err_not_offered'].format(url=url)
     if kind == 'auth':
         return cli['err_auth']
     return str(error)
