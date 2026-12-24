@@ -1,7 +1,6 @@
 """Fetch the vacancies of a saved search. `search run`, `new`, `digest` and the MCP `saved_searches` tool share it, so a
 saved search finds what the same `careerflow vacancies` command does: the server filters the whole market, and the
 filters it does not know (applied, duplicates, more than 3 missing skills) run on its answer."""
-import contextlib
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,19 +11,11 @@ from careerflow_cli.config import normalize_country
 from careerflow_cli.export import (
     applied_status_for,
     dedupe_vacancies,
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
-    market_min_salary,
-    parse_exclude_terms,
-    parse_min_salary,
-    parse_since,
     salary_sort_key,
-    since_to_published_after,
 )
 from careerflow_cli.fit import VacancyFit, apply_fit_and_filter, fit_from_match_item, fit_sort_key
 from careerflow_cli.searches import vacancy_id
+from careerflow_cli.vacancy_filter import VacancyFilter
 
 DEFAULT_LIMIT = 50
 
@@ -59,43 +50,31 @@ async def fetch_saved_search(
     limit = int(spec.get('limit') or DEFAULT_LIMIT)
     sort_mode = str(spec.get('sort') or ('fit' if spec.get('fit') else 'date'))
     missing_max = spec.get('missing_max')
-    published_after = since = min_salary = None
-    if spec.get('since'):
-        with contextlib.suppress(ValueError):
-            since = parse_since(str(spec['since']))
-            published_after = since_to_published_after(str(spec['since']), now=now)
-    if spec.get('min_salary'):
-        with contextlib.suppress(ValueError):
-            min_salary = parse_min_salary(str(spec['min_salary']), default_country=country)
-    exclude = str(spec['exclude']) if spec.get('exclude') else None
+    filters = VacancyFilter.parse(
+        country,
+        eligibility=spec.get('eligibility'),
+        since=str(spec.get('since') or ''),
+        min_salary=str(spec.get('min_salary') or ''),
+        exclude=str(spec.get('exclude') or ''),
+        salary_only=bool(spec.get('salary_only')),
+        lenient=True,
+    )
     query: dict[str, Any] = {
+        **filters.query(now=now),
         'profession': spec.get('profession'),
         'place': spec.get('place'),
         'level': spec.get('level'),
         'city': spec.get('city'),
         'work_format': spec.get('work_format'),
-        'eligibility': spec.get('eligibility'),
-        'published_after': published_after,
         'q': spec.get('query'),
-        'has_salary': True if (spec.get('salary_only') or spec.get('min_salary')) else None,
-        'min_salary': market_min_salary(min_salary, country),
-        'exclude': exclude,
         'source': spec.get('source'),
-        'country': country,
         'limit': MAX_VACANCIES_LIMIT if seen else limit,
         'fresh': fresh,
     }
-    exclude_terms = parse_exclude_terms(exclude)
     hidden = applied_map if spec.get('hide_applied') else None
 
     def keep(item: dict[str, Any]) -> bool:
-        kept = filter_by_eligibility([item], spec.get('eligibility'))
-        if since is not None:
-            kept = filter_since(kept, since, now=now)
-        if min_salary is not None:
-            kept = filter_min_salary(kept, min_salary)
-        kept = filter_exclude(kept, exclude_terms)
-        return bool(kept) and not (hidden and applied_status_for(item, hidden))
+        return bool(filters.apply([item], now=now)) and not (hidden and applied_status_for(item, hidden))
 
     by_fit = bool(spec.get('skills') or spec.get('fit') or sort_mode == 'fit' or missing_max is not None)
     data: dict[str, Any] | None = None

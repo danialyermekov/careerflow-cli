@@ -77,10 +77,6 @@ from careerflow_cli.export import (
     build_applied_map,
     dedupe_vacancies,
     export_vacancies_to_file,
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
     format_vacancies_csv,
     format_vacancies_markdown,
     format_vacancy_age,
@@ -90,12 +86,9 @@ from careerflow_cli.export import (
     format_vacancy_salary,
     format_work_format,
     infer_export_format,
-    market_min_salary,
-    parse_exclude_terms,
     parse_min_salary,
     parse_since,
     salary_sort_key,
-    since_to_published_after,
 )
 from careerflow_cli.fit import (
     VacancyFit,
@@ -184,6 +177,7 @@ from careerflow_cli.updater import (
     run_upgrade,
 )
 from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
+from careerflow_cli.vacancy_filter import VacancyFilter
 from careerflow_cli.vacancy_table import fit_style, print_vacancy_rows
 
 
@@ -768,27 +762,17 @@ def _apply_post_filters_and_sort(
     *,
     user_skills: list[str],
     sort_mode: str,
-    since: str | None,
     missing_max: int | None,
     hide_applied: bool,
     applied_map: dict[str, str],
-    eligibility: str | None = None,
-    min_salary: str | None = None,
-    exclude: str | None = None,
-    country: str = 'kz',
+    filters: VacancyFilter,
     dedupe: bool = False,
 ) -> tuple[list[dict[str, Any]], list[VacancyFit] | None]:
-    items = filter_since(raw_items, parse_since(since)) if since else list(raw_items)
-    if eligibility:
-        items = filter_by_eligibility(items, eligibility)
-    if min_salary:
-        items = filter_min_salary(items, parse_min_salary(min_salary, default_country=country))
-    if exclude:
-        items = filter_exclude(items, parse_exclude_terms(exclude))
+    items = filters.apply(raw_items)
     if hide_applied and applied_map:
         items = [item for item in items if not applied_status_for(item, applied_map)]
     if dedupe:
-        items, _ = dedupe_vacancies(items, country=country)
+        items, _ = dedupe_vacancies(items, country=filters.country)
     if user_skills:
         paired = apply_fit_and_filter(
             items,
@@ -1880,11 +1864,15 @@ async def _run_subcommand(
         if args.append and not args.output:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['export_append_needs_output']}")
             return 2
-        if args.since:
-            parse_since(args.since)
-        if args.min_salary:
-            parse_min_salary(args.min_salary, default_country=country)
-        eligibility = validate_eligibility_for_country(args.eligibility, country)
+        # Read once for the plain list and for the one sorted by skills, and again for what comes back.
+        filters = VacancyFilter.parse(
+            country,
+            eligibility=validate_eligibility_for_country(args.eligibility, country),
+            since=args.since,
+            min_salary=args.min_salary,
+            exclude=args.exclude,
+            salary_only=args.salary_only,
+        )
         if args.hide_applied and not client.is_authenticated:
             console.print(f"[bold #EF4444]{cli['error']}:[/] {cli['vac_hide_applied_needs_login']}")
             return 2
@@ -1908,8 +1896,6 @@ async def _run_subcommand(
             return 2
 
         applied_map = await _load_applied_map(client)
-        pub_after = since_to_published_after(args.since) if args.since else None
-        min_salary_kzt = parse_min_salary(args.min_salary, default_country=country) if args.min_salary else None
         seen_bucket = normalize_bucket(getattr(args, 'seen_bucket', None))
         exclude_seen = bool(getattr(args, 'exclude_seen', False))
         seen_skipped = 0
@@ -1929,41 +1915,31 @@ async def _run_subcommand(
                 level=args.level,
                 city=args.city,
                 work_format=args.work_format,
-                eligibility=eligibility,
+                eligibility=filters.eligibility,
                 q=args.query,
-                has_salary=bool(args.salary_only or args.min_salary),
+                has_salary=filters.salary_only,
                 source=args.source,
                 country=country,
             )
-        # The same filters for the plain list and for the one sorted by skills, and again for what comes back.
         query: dict[str, Any] = {
+            **filters.query(),
             'profession': profession,
             'place': place,
             'level': args.level,
             'city': normalize_city(args.city),
             'work_format': args.work_format,
-            'eligibility': eligibility,
-            'published_after': pub_after,
             'q': args.query,
-            'exclude': args.exclude,
-            'has_salary': True if (args.salary_only or args.min_salary) else None,
-            'min_salary': market_min_salary(min_salary_kzt, country),
             'source': args.source,
-            'country': country,
             'limit': args.limit,
         }
         post_filter = functools.partial(
             _apply_post_filters_and_sort,
             user_skills=user_skills,
             sort_mode=sort_mode,
-            since=args.since,
             missing_max=args.missing_max,
             hide_applied=bool(args.hide_applied),
             applied_map=applied_map,
-            eligibility=eligibility,
-            min_salary=args.min_salary,
-            exclude=args.exclude,
-            country=country,
+            filters=filters,
             dedupe=dedupe_flag,
         )
         local_only_source = bool(args.source and str(args.source).strip().lower() not in VACANCY_SOURCES)
@@ -1984,19 +1960,11 @@ async def _run_subcommand(
             used_server_match = True
         elif needs_fit and user_skills:
             seen_keys = get_seen_keys(seen_bucket) if exclude_seen else set()
-            since_delta = parse_since(args.since) if args.since else None
-            exclude_terms = parse_exclude_terms(args.exclude) if args.exclude else []
             server_sort = {'date': 'newest', 'salary': 'salary', 'fit': 'fit'}.get(sort_mode, 'fit')
 
             def _keep_cli_item(item: dict[str, Any]) -> bool:
                 nonlocal seen_skipped
-                if since_delta is not None and not filter_since([item], since_delta):
-                    return False
-                if eligibility and not filter_by_eligibility([item], eligibility):
-                    return False
-                if min_salary_kzt is not None and not filter_min_salary([item], min_salary_kzt):
-                    return False
-                if exclude_terms and not filter_exclude([item], exclude_terms):
+                if not filters.apply([item]):
                     return False
                 if args.hide_applied and applied_map and applied_status_for(item, applied_map):
                     return False
@@ -2008,10 +1976,7 @@ async def _run_subcommand(
                 return True
 
             has_post_filter = bool(
-                since_delta is not None
-                or eligibility
-                or min_salary_kzt is not None
-                or exclude_terms
+                filters.active
                 or (args.hide_applied and applied_map)
                 or (exclude_seen and seen_keys)
             )

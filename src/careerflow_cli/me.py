@@ -3,6 +3,7 @@ import argparse
 import json
 import statistics
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -22,17 +23,10 @@ from careerflow_cli.api import (
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.export import (
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
     format_vacancy_eligibility,
     format_vacancy_place,
     format_vacancy_salary,
     format_work_format,
-    market_min_salary,
-    parse_exclude_terms,
-    parse_min_salary,
     parse_published_at,
 )
 from careerflow_cli.fit import (
@@ -53,6 +47,7 @@ from careerflow_cli.professions import (
 )
 from careerflow_cli.searches import vacancy_id
 from careerflow_cli.vacancies_store import save_last_vacancies
+from careerflow_cli.vacancy_filter import VacancyFilter
 from careerflow_cli.vacancy_table import fit_style, print_vacancy_rows
 
 DEFAULT_ME_DAYS = 7
@@ -286,15 +281,17 @@ async def run_me(
     work_format = getattr(args, 'work_format', None)
     eligibility = validate_eligibility_for_country(getattr(args, 'eligibility', None), eff_country)
     level = getattr(args, 'level', None)
-    min_salary_raw = getattr(args, 'min_salary', None)
-    min_salary_kzt = parse_min_salary(min_salary_raw, default_country=eff_country) if min_salary_raw else None
-    exclude_raw = getattr(args, 'exclude', None)
-    exclude_terms = parse_exclude_terms(exclude_raw)
+    filters = VacancyFilter.parse(
+        eff_country,
+        eligibility=eligibility,
+        min_salary=getattr(args, 'min_salary', None),
+        exclude=getattr(args, 'exclude', None),
+    )
 
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
     window = timedelta(days=days)
     cutoff = ref_now - window
-    cutoff_iso = cutoff.isoformat()
+    recent = replace(filters, since=window)
 
     # Prefer server-side POST /market/vacancies/match for full-market accuracy (fallback to GET on 404/405).
     used_server_match = False
@@ -317,11 +314,7 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
-            min_salary=market_min_salary(min_salary_kzt, eff_country),
-            exclude=exclude_raw,
+            **filters.query(),
             missing_max=missing_max,
             sort='fit',
             limit=limit,
@@ -335,12 +328,7 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
-            min_salary=market_min_salary(min_salary_kzt, eff_country),
-            exclude=exclude_raw,
-            published_after=cutoff_iso,
+            **recent.query(now=ref_now),
             missing_max=missing_max,
             sort='fit',
             limit=min(limit, 50),
@@ -348,17 +336,8 @@ async def run_me(
             fresh=False,
         )
         used_server_match = True
-        cur_items = filter_by_eligibility(list(current_match.get('items') or []), eligibility)
-        rec_items = filter_by_eligibility(
-            filter_since(list(recent_match.get('items') or []), window, now=ref_now),
-            eligibility,
-        )
-        if min_salary_kzt is not None:
-            cur_items = filter_min_salary(cur_items, min_salary_kzt)
-            rec_items = filter_min_salary(rec_items, min_salary_kzt)
-        if exclude_terms:
-            cur_items = filter_exclude(cur_items, exclude_terms)
-            rec_items = filter_exclude(rec_items, exclude_terms)
+        cur_items = filters.apply(list(current_match.get('items') or []))
+        rec_items = recent.apply(list(recent_match.get('items') or []), now=ref_now)
 
         cur_counts = dict(current_match.get('counts') or {})
         rec_counts = dict(recent_match.get('counts') or {})
@@ -403,9 +382,7 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
+            **filters.query(),
             limit=limit,
             fresh=False,
         )
@@ -415,25 +392,13 @@ async def run_me(
             level=level,
             city=city,
             work_format=work_format,
-            eligibility=eligibility,
-            country=eff_country,
-            has_salary=True if min_salary_kzt is not None else None,
-            published_after=cutoff_iso,
+            **recent.query(now=ref_now),
             limit=min(limit, 100),
             fresh=False,
         )
 
-        current_raw = filter_by_eligibility(list(current_data.get('items') or []), eligibility)
-        recent_raw = filter_by_eligibility(
-            filter_since(list(recent_data.get('items') or []), window, now=ref_now),
-            eligibility,
-        )
-        if min_salary_kzt is not None:
-            current_raw = filter_min_salary(current_raw, min_salary_kzt)
-            recent_raw = filter_min_salary(recent_raw, min_salary_kzt)
-        if exclude_terms:
-            current_raw = filter_exclude(current_raw, exclude_terms)
-            recent_raw = filter_exclude(recent_raw, exclude_terms)
+        current_raw = filters.apply(list(current_data.get('items') or []))
+        recent_raw = recent.apply(list(recent_data.get('items') or []), now=ref_now)
         total_open = int(current_data.get('total') or len(current_raw))
         all_items = _merge_dedup(current_raw, recent_raw)
         scanned_count = len(all_items)

@@ -41,19 +41,11 @@ from careerflow_cli.export import (
     applied_status_for,
     build_applied_map,
     dedupe_vacancies,
-    filter_by_eligibility,
-    filter_exclude,
-    filter_min_salary,
-    filter_since,
     format_vacancy_eligibility,
     format_vacancy_place,
     format_vacancy_salary,
-    market_min_salary,
     normalize_vacancy_level,
     parse_exclude_terms,
-    parse_min_salary,
-    parse_since,
-    since_to_published_after,
 )
 from careerflow_cli.fit import canonicalize_skills, count_or, fit_from_match_item
 from careerflow_cli.mcp_extras import (
@@ -82,6 +74,7 @@ from careerflow_cli.seen_store import (
     unmark_seen,
 )
 from careerflow_cli.seen_store import mark_seen as store_mark_seen
+from careerflow_cli.vacancy_filter import VacancyFilter
 
 MCP_COUNTRIES: tuple[str, ...] = tuple(c.upper() for c in COUNTRIES)
 APPLICATION_STATUSES: tuple[str, ...] = ('applied', 'interview', 'offer', 'rejected', 'no_response')
@@ -355,18 +348,20 @@ async def tool_search_vacancies(
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped = max(1, min(int(limit), 50))
     clean_q = query.strip()[:100] if query and query.strip() else None
-    clean_since = since.strip() if since and since.strip() else None
-    since_delta = parse_since(clean_since) if clean_since else None
-    pub_after = since_to_published_after(clean_since) if clean_since else None
-    clean_min_sal = min_salary.strip() if min_salary and min_salary.strip() else None
-    min_salary_kzt = parse_min_salary(clean_min_sal, default_country=resolved_country) if clean_min_sal else None
-    exclude_terms = parse_exclude_terms(exclude)
+    filters = VacancyFilter.parse(
+        resolved_country,
+        eligibility=resolved_elig,
+        since=since,
+        min_salary=min_salary,
+        exclude=exclude,
+        salary_only=salary_only,
+    )
 
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
     seen_count = len(get_seen_keys(resolved_bucket, path=seen_path)) if exclude_seen else 0
     # The server filters by salary and exclusions; only a list longer than it accepts is finished here.
-    sent_exclude = server_exclude(exclude)
-    has_client_filter = bool(dedupe or parse_exclude_terms(sent_exclude) != exclude_terms)
+    unsent_exclude = parse_exclude_terms(server_exclude(exclude)) != parse_exclude_terms(exclude)
+    has_client_filter = bool(dedupe or unsent_exclude)
     extra = (
         (min(seen_count, 50) if exclude_seen else 0)
         + (min(len(applied_map), 30) if hide_applied else 0)
@@ -380,23 +375,12 @@ async def tool_search_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
-        eligibility=resolved_elig,
-        published_after=pub_after,
         q=clean_q,
-        has_salary=True if (salary_only or min_salary_kzt is not None) else None,
-        min_salary=market_min_salary(min_salary_kzt, resolved_country),
-        exclude=sent_exclude,
         source=resolved_src,
-        country=resolved_country,
+        **filters.query(),
         limit=fetch_limit,
     )
-    items = filter_by_eligibility(list(data.get('items') or []), resolved_elig)
-    if since_delta is not None:
-        items = filter_since(items, since_delta)
-    if min_salary_kzt is not None:
-        items = filter_min_salary(items, min_salary_kzt)
-    if exclude_terms:
-        items = filter_exclude(items, exclude_terms)
+    items = filters.apply(list(data.get('items') or []))
     deduped_skipped = 0
     if dedupe:
         items, deduped_skipped = dedupe_vacancies(items, country=resolved_country)
@@ -677,13 +661,9 @@ async def tool_match_skills_to_vacancies(
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
     validate_eligibility_for_country(resolved_elig, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
-    clean_since = since.strip() if since and since.strip() else None
-    since_delta = parse_since(clean_since) if clean_since else None
-    pub_after = since_to_published_after(clean_since) if clean_since else None
-    clean_min_sal = min_salary.strip() if min_salary and min_salary.strip() else None
-    min_salary_kzt = parse_min_salary(clean_min_sal, default_country=resolved_country) if clean_min_sal else None
-    clean_exclude = exclude.strip()[:200] if exclude and exclude.strip() else None
-    exclude_terms = parse_exclude_terms(clean_exclude)
+    filters = VacancyFilter.parse(
+        resolved_country, eligibility=resolved_elig, since=since, min_salary=min_salary, exclude=exclude
+    )
     resolved_bucket = normalize_bucket(seen_bucket)
     clamped_limit = max(1, min(int(limit), 25))
     applied_map = await _load_applied_map_for_mcp(client, required=hide_applied)
@@ -694,13 +674,7 @@ async def tool_match_skills_to_vacancies(
 
     def _keep_item(item: dict[str, Any]) -> bool:
         nonlocal seen_skipped, applied_skipped
-        if since_delta is not None and not filter_since([item], since_delta):
-            return False
-        if resolved_elig and not filter_by_eligibility([item], resolved_elig):
-            return False
-        if min_salary_kzt is not None and not filter_min_salary([item], min_salary_kzt):
-            return False
-        if exclude_terms and not filter_exclude([item], exclude_terms):
+        if not filters.apply([item]):
             return False
         if exclude_seen and seen_keys:
             key = normalize_seen_key(item)
@@ -713,10 +687,7 @@ async def tool_match_skills_to_vacancies(
         return True
 
     use_filter = bool(
-        since_delta is not None
-        or resolved_elig
-        or min_salary_kzt is not None
-        or exclude_terms
+        filters.active
         or (exclude_seen and seen_keys)
         or (hide_applied and applied_map)
     )
@@ -728,12 +699,7 @@ async def tool_match_skills_to_vacancies(
         level=resolved_level,
         city=resolved_city,
         work_format=resolved_fmt,
-        eligibility=resolved_elig,
-        published_after=pub_after,
-        has_salary=True if min_salary_kzt is not None else None,
-        min_salary=market_min_salary(min_salary_kzt, resolved_country),
-        exclude=clean_exclude,
-        country=resolved_country,
+        **filters.query(),
         missing_max=missing_max,
         sort='fit',
         limit=fetch_target,
