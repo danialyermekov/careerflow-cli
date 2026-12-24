@@ -7,7 +7,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `vacancies --sort salary`, the sorting of the terminal app and its `Ready ≤1` cover the whole market; they used to sort the page that was loaded. Several professions together are merged in the right order.
 - `--exclude-seen`, `--hide-applied`, `--dedupe` and MCP `search_vacancies` read on until the page is full, so the second run of `vacancies --exclude-seen --mark-seen` is not empty.
 - A vacancy counts as seen only after it was shown or written: a failed request or an unwritable file loses none.
-- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market. `compare` leaves junior figures out where they would not follow the filters.
+- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market; `--csv` has a new last column, `sampled`. `compare` leaves junior figures out where they would not follow the filters.
 - `courses --free` lists only free courses.
 - Errors go to stderr as plain text, and redirected output is UTF-8 on any Windows code page. **A script that read errors from stdout has to read stderr.**
 - The terminal app no longer ends when Up or Page Up is pressed in an empty list, keeps no numbers of another filter or market after a slow or failed answer, and shows one half of the data when the other half did not load. `?` lists all keys.
@@ -23,9 +23,9 @@ All notable changes to `careerflow-cli` are documented in this file.
 - New command `city <name>`: who is wanted in a city, with which skills, in what format, and what it pays next to the whole country.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.
 - A command the site does not know yet says so, instead of "Not Found".
-- A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `cities` counts it in both.
-- A mistyped command gets a suggestion instead of the list of all commands. `doctor` and `breakdown` are translated in full.
-- `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV) while there is none; a change of the counting rules no longer reads as growth.
+- A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `show`, `--csv` and MCP name every city, `cities` counts it in both and its shares are of vacancies.
+- A mistyped command gets a suggestion instead of the list of all commands, and a profession typed as a command the command to use. `doctor` and `breakdown` are translated in full; **`breakdown --md` prints its values in words ("no experience" for `none`)**, `--json` and `--csv` keep the names.
+- `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV, `null` in `professions --json` and MCP `market_overview`) while there is none; a change of the counting rules no longer reads as growth.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 
 ## [0.5.4] - 2026-12-24

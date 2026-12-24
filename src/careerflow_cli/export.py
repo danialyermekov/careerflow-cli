@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from careerflow_cli.api import CURRENCY_TO_KZT, city_label, source_name
+from careerflow_cli.api import CURRENCY_TO_KZT, city_label, city_slugs, source_name
 from careerflow_cli.charts import skill_label
 from careerflow_cli.fit import VacancyFit
 from careerflow_cli.i18n import fmt_app_status, tr_cli
@@ -137,10 +137,12 @@ def _country_place_label(country_code: str, lang: str = 'en') -> str:
 _PLACES = {'en': ('Worldwide', 'Remote'), 'ru': ('Мир', 'Удалённо'), 'kk': ('Әлем', 'Қашықтан')}
 
 
-def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en') -> str:
+def format_vacancy_place(item: dict[str, Any], *, lang: str = 'en', every_city: bool = False) -> str:
     """Return city + format when known (e.g. `Astana · Office`, `Moscow · Hybrid`), else country or `Worldwide`/`Remote`."""
-    named = [str(slug) for slug in (item.get('location_city'), *(item.get('other_cities') or ())) if slug]
-    city = city_label(named[0], lang) + (f' +{len(named) - 1}' if len(named) > 1 else '') if named else ''  # one job, open in several cities
+    named = city_slugs(item)
+    city = city_label(named[0], lang) if named else ''
+    if len(named) > 1:  # one job, open in several cities
+        city = ', '.join(city_label(slug, lang) for slug in named) if every_city else f'{city} +{len(named) - 1}'
     raw_fmt = str(item.get('work_format') or '').strip().lower()
     loc_country = str(item.get('location_country') or '').strip().upper()
     if item.get('is_remote') and item.get('worldwide'):
@@ -488,7 +490,7 @@ def _csv_row_dict(
         'company': str(item.get('company') or ''),
         'profession': str(item.get('profession') or ''),
         'seniority': str(item.get('seniority') or ''),
-        'place': format_vacancy_place(item),
+        'place': format_vacancy_place(item, every_city=True),
         'location_city': str(item.get('location_city') or ''),
         'work_format': str(item.get('work_format') or ''),
         'eligibility': elig_str,

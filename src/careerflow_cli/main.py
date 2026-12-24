@@ -141,6 +141,7 @@ from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
     format_professions,
+    is_profession_name,
     local_profession,
     normalize_place,
     profession_slug,
@@ -287,12 +288,12 @@ class _Parser(argparse.ArgumentParser):
         if unknown:
             asked, known = unknown[1], re.findall(r"[\w-]+", unknown[2])
             message = f'unknown command: {asked}.'
-            if close := difflib.get_close_matches(asked.lower(), known, n=3, cutoff=0.6):
-                message += f" Did you mean: {', '.join(close)}?"
-            else:
+            close = difflib.get_close_matches(asked.lower(), known, n=3, cutoff=0.6)
+            if is_profession_name(asked) or not close:
                 with contextlib.suppress(ProfessionNotFoundError):
-                    resolve_profession(asked)
-                    message += f' For a profession: careerflow profession {asked}.'
+                    message += f' For a profession: careerflow profession {profession_slug(resolve_profession(asked))}.'
+            else:
+                message += f" Did you mean: {', '.join(close)}?"
             message += ' All commands: careerflow commands'
         super().error(message)
 
@@ -1351,7 +1352,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
 
     url = str(item.get('url') or '').strip()
     src = source_name(item.get('source'), url=url, country=item.get('location_country'))
-    place = format_vacancy_place(item, lang=lang)
+    place = format_vacancy_place(item, lang=lang, every_city=True)
     elig = format_vacancy_eligibility(item, lang=lang)
     level = format_vacancy_level(item)
     salary = format_vacancy_salary(item)
@@ -1587,7 +1588,7 @@ async def _run_subcommand(
                 'slug': profession_slug(name),
                 'aliases': _aliases_for(name),
                 'open': int(entry.get('open', 0)),
-                'change': int(entry.get('change', 0)),
+                'change': int(entry.get('change', 0)) if comparable else None,
             })
         rows.sort(key=lambda r: (-r['open'], r['profession']))
         if args.as_json:
@@ -1607,7 +1608,7 @@ async def _run_subcommand(
         tbl.add_column('Δ', justify='right')
         tbl.add_column(cli['col_aliases'], style=TEXT_MUTED)
         for r in rows:
-            delta, color = fmt_signed(r['change']) if comparable else ('—', TEXT_MUTED)
+            delta, color = fmt_signed(r['change']) if r['change'] is not None else ('—', TEXT_MUTED)
             tbl.add_row(r['local_name'], fmt_count(r['open']), Text(delta, style=color), r['aliases'])
         console.print(tbl)
         console.print(cli['professions_languages'].format(

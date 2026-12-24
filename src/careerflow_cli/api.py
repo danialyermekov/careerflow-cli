@@ -398,6 +398,12 @@ def similar_cities(raw: str) -> list[str]:
     return list(dict.fromkeys(_CITY_ALIASES.get(name, name) for name in close))
 
 
+def city_slugs(item: dict[str, Any]) -> list[str]:
+    """Every city the vacancy is open in. `other_cities` of a feed written by hand may be anything; only a list counts."""
+    others = item.get('other_cities')
+    return [str(slug) for slug in (item.get('location_city'), *(others if isinstance(others, list) else ())) if slug]
+
+
 def city_label(slug: str | None, lang: str = 'en') -> str:
     if not slug:
         return ''
@@ -663,7 +669,7 @@ class CareerFlowClient:
                 detail = _extract_error_detail(response)
                 if response.status_code == 404 and detail in (None, 'Not Found'):  # no such address, unlike an unknown name
                     raise ApiError(
-                        f'{self.base_url} does not offer this yet ({path}): its version is older than this command.',
+                        f'{self.base_url} does not offer this yet ({path}): its version is older than this command, or the address is not a CareerFlow server.',
                         status_code=404,
                         kind='not_offered',
                         base_url=self.base_url,
@@ -973,6 +979,7 @@ class CareerFlowClient:
         updated: str | None = None
         sources: dict[str, int] | None = None
         with_salary: int | None = None
+        no_city: int | None = None  # vacancies that name no city; an older server does not count them
         offset = 0
         total = 0
         for _ in range(MAX_FILTERED_PAGES):
@@ -1009,6 +1016,8 @@ class CareerFlowClient:
                 }
             if with_salary is None and isinstance(data.get('with_salary'), int) and not isinstance(data.get('with_salary'), bool):
                 with_salary = int(data['with_salary'])
+            if no_city is None and isinstance(data.get('no_city'), int):
+                no_city = int(data['no_city'])
             page_items = list(data.get('items') or [])
             items.extend(item for item in page_items if item_filter is None or item_filter(item))
             offset += len(page_items)
@@ -1023,6 +1032,8 @@ class CareerFlowClient:
             out['sources'] = sources
         if with_salary is not None:
             out['with_salary'] = with_salary
+        if no_city is not None:
+            out['no_city'] = no_city
         return out
 
     async def market_vacancies_all(
@@ -1156,6 +1167,8 @@ class CareerFlowClient:
             out['sources'] = sources_agg
         if all_have_with_salary:
             out['with_salary'] = with_salary_sum
+        if results and all('no_city' in res for res in results):
+            out['no_city'] = sum(res['no_city'] for res in results)
         return out
 
     async def market_vacancies_match(

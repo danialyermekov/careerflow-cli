@@ -37,7 +37,7 @@ from careerflow_cli.api import (
     validate_eligibility_for_country,
 )
 from careerflow_cli.auth_store import get_token
-from careerflow_cli.charts import skill_label
+from careerflow_cli.charts import comparable_since, skill_label
 from careerflow_cli.config import COUNTRIES, load_config, normalize_country
 from careerflow_cli.export import (
     applied_status_for,
@@ -167,7 +167,7 @@ def _compact_vacancy(
     lvl = normalize_vacancy_level(item)
     if lvl:
         out['level'] = lvl
-    out['place'] = format_vacancy_place(item, lang='en')
+    out['place'] = format_vacancy_place(item, lang='en', every_city=True)
     if item.get('work_format'):
         out['work_format'] = str(item['work_format'])
     elig = format_vacancy_eligibility(item, lang='en')
@@ -266,11 +266,12 @@ async def tool_market_overview(
         ],
     }
     if not resolved_prof:
+        comparable = comparable_since([str(row.get('day')) for row in series], data.get('compared_from')) is not None  # else 0 says nothing
         result['top_professions'] = [
             {
                 'profession': str(p.get('profession') or ''),
                 'open': int(p.get('open') or 0),
-                'change': int(p.get('change') or 0),
+                'change': int(p.get('change') or 0) if comparable else None,
             }
             for p in (data.get('professions') or [])[:10]
         ]

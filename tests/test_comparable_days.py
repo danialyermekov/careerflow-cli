@@ -1,6 +1,7 @@
 """A change is measured from the first comparable day: across a change of the counting rules there is no growth to show."""
 import csv
 import io
+import json
 from typing import Any
 
 import httpx
@@ -62,3 +63,14 @@ def test_no_change_is_shown_until_two_days_compare(capsys: pytest.CaptureFixture
     assert main(['skills', '--trend', '--csv'], client=_client(DAYS[2])) == 0
     row = next(csv.DictReader(io.StringIO(capsys.readouterr().out)))
     assert row['change_pp'] == '+0.0' and len(row['trend']) == 2
+
+
+def test_unknown_changes_are_null_and_the_html_chart_starts_where_days_compare(capsys: pytest.CaptureFixture[str]) -> None:
+    for compared_from, change in ((DAYS[-1], None), (DAYS[2], 0)):
+        assert main(['professions', '--json'], client=_client(compared_from)) == 0
+        rows = json.loads(capsys.readouterr().out)
+        assert [row['change'] for row in rows if row['profession'] == 'Data Analyst'] == [change]
+
+    assert main(['report', '--html'], client=_client(DAYS[2])) == 0
+    chart = capsys.readouterr().out.split('class="trend-svg"')[1].split('</svg>')[0]
+    assert '2026-12-25' in chart and '2026-12-23' not in chart
