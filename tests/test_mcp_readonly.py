@@ -3,26 +3,26 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 from careerflow_cli.api import CareerFlowClient
 
 
+class _FakeFastMCP:
+    def __init__(self, name: str, instructions: str = '') -> None:
+        self.tools: dict[str, Any] = {}
+
+    def tool(self, *, name: str, description: str) -> Any:
+        def dec(fn: Any) -> Any:
+            self.tools[name] = fn
+            return fn
+        return dec
+
+
 async def test_create_readonly_mcp_server_registers_only_public_market_tools() -> None:
-    from typing import Any
-
     from careerflow_cli.mcp_readonly import READONLY_MARKET_TOOL_NAMES, create_readonly_mcp_server
-
-    class _FakeFastMCP:
-        def __init__(self, name: str, instructions: str = '') -> None:
-            self.tools: dict[str, Any] = {}
-
-        def tool(self, *, name: str, description: str) -> Any:
-            def dec(fn: Any) -> Any:
-                self.tools[name] = fn
-                return fn
-            return dec
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/market/history':
@@ -69,10 +69,11 @@ async def test_the_tools_do_not_call_the_unknown_zero_and_say_why_a_city_is_empt
             return httpx.Response(200, json={'snapshot': {'open': 40, 'country': 40}, 'series': [], 'skills': []})
         return httpx.Response(200, json={'total': 0, 'items': [], 'cities': {}})
 
-    server = create_readonly_mcp_server(client_factory=lambda: CareerFlowClient(transport=httpx.MockTransport(handler), retries=0))
+    server = create_readonly_mcp_server(client_factory=lambda: CareerFlowClient(transport=httpx.MockTransport(handler), retries=0),
+                                        fastmcp_cls=_FakeFastMCP)
 
-    async def call(name: str, **asked: object) -> dict:
-        return json.loads((await server.call_tool(name, asked)).content[0].text)
+    async def call(name: str, **asked: object) -> dict[str, Any]:
+        return await server.tools[name](**asked)
 
     rows = (await call('compare_professions', professions=['da', 'java', 'python']))['professions']
     assert [(row['junior_open'], row['junior_share_pct']) for row in rows] == [(5, 25.0), (10, 25.0), (None, None)]
