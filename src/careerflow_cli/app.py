@@ -25,14 +25,14 @@ from careerflow_cli.tui_common import PRESETS, VAC_SORTS, _kpi_markup
 from careerflow_cli.tui_juniors import JuniorsTab
 from careerflow_cli.tui_market import MarketTab
 from careerflow_cli.tui_match import MatchTab
-from careerflow_cli.tui_screens import HelpScreen, LoginScreen, SplashScreen
+from careerflow_cli.tui_screens import HelpScreen, LoginScreen, SkillPickerScreen, SkillScreen, SplashScreen
 from careerflow_cli.tui_vacancies import VacanciesTab
 from careerflow_cli.update_check import check_for_update, update_check_disabled
 
 # The footer shows the keys in the language of the screen (action -> key in i18n `keys`).
 _FOOTER_KEYS = {
     'focus_search': 'search', 'open_selected': 'open', 'pick_profession': 'role', 'cycle_city': 'city', 'cycle_format': 'format',
-    'cycle_source': 'source', 'toggle_ready_only': 'ready', 'pick_saved_search': 'saved', 'view_vacancies': 'vacancies',
+    'cycle_source': 'source', 'toggle_ready_only': 'ready', 'pick_saved_search': 'saved', 'view_vacancies': 'vacancies', 'pick_skill': 'skill',
     'track_vacancy': 'track', 'mark_step_done': 'done', 'unmark_step_done': 'undo', 'toggle_experience': 'exp',
     'open_telegram': 'telegram', 'open_account': 'login', 'run_update': 'update', 'toggle_country': 'country',
     'cycle_lang': 'lang', 'show_help': 'help', 'refresh_data': 'refresh', 'quit': 'quit',
@@ -84,6 +84,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         Binding('f', 'toggle_ready_only', 'Ready ≤1'),
         Binding('S', 'pick_saved_search', 'Saved'),
         Binding('v', 'view_vacancies', 'Vacancies'),
+        Binding('n', 'pick_skill', 'Skill'),
         Binding('a', 'track_vacancy', 'Track'),
         Binding('d', 'mark_step_done', 'Done'),
         Binding('D', 'unmark_step_done', 'Undo step', show=False),
@@ -591,6 +592,22 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         if isinstance(self.focused, Input):
             return
         self.push_screen(HelpScreen(self._lang))
+
+    def action_pick_skill(self) -> None:
+        if not isinstance(self.focused, Input):
+            self._pick_skill()
+
+    @work(exclusive=True, group='skill')
+    async def _pick_skill(self) -> None:
+        country = self._country
+        try:
+            skills = (await self.client.market_skills(country=country)).get('items') or []
+        except ApiError as error:
+            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+            return
+        picked = await self.push_screen_wait(SkillPickerScreen(skills, lang=self._lang))
+        if picked:
+            self.push_screen(SkillScreen(self.client, picked, country=country, lang=self._lang))
 
     def action_toggle_country(self) -> None:
         if isinstance(self.focused, Input):
