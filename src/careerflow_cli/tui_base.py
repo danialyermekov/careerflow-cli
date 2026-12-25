@@ -23,7 +23,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.config import LANGS, UserConfig, load_config, normalize_country
-from careerflow_cli.fit import normalize_skill
+from careerflow_cli.fit import known_skills, normalize_skill
 from careerflow_cli.i18n import country_in_short, fmt_short_day, format_api_error, tr, tr_ui
 from careerflow_cli.tui_common import _NUMBER_COLUMNS, _kpi_markup, _money
 from careerflow_cli.tui_screens import SplashScreen
@@ -225,7 +225,7 @@ class TuiBase(App[tuple[str, str] | None]):
         shown = rows[:max(5, height)]
         shares = [float(row.get('share', 0.0)) for row in shown]
         limit = share_limit(shares)
-        own = {normalize_skill(skill) for skill in self._saved_skills}
+        own = known_skills(self._saved_skills)
         items = [(skill_label(row['skill']), share, f'{round(share * 100)}%') for row, share in zip(shown, shares, strict=True)]
         owned = [skill_label(row['skill']) for row in shown if normalize_skill(str(row['skill'])) in own]
         label_w = min(max((len(label) for label, _, _ in items), default=8), max(8, width // 2 - 3))

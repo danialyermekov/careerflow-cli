@@ -101,6 +101,7 @@ from careerflow_cli.fit import (
     compute_fit,
     count_or,
     fit_from_match_item,
+    known_skills,
     normalize_skill,
     parse_skills_csv,
     resolve_user_skills,
@@ -1441,7 +1442,7 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
     raw_skills = [str(s).strip() for s in (item.get('skills') or []) if str(s).strip()]
     if raw_skills:
         if fit is not None:
-            user_norm = {normalize_skill(s) for s in user_skills}
+            user_norm = known_skills(user_skills)
             matched_lbls = [markup_escape(skill_label(s)) for s in (user_skills if listed else raw_skills) if normalize_skill(s) in user_norm]
             missing_lbls = [markup_escape(skill_label(s)) for s in fit.missing]
             lines.append(f"{label('Fit')}[{fit_style(fit)}]{markup_escape(fit.label)}[/]")
