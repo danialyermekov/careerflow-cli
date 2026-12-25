@@ -11,7 +11,7 @@ from textual.widgets import DataTable, Static
 from careerflow_cli.api import CareerFlowClient
 from careerflow_cli.app import CareerFlowApp
 from careerflow_cli.config import UserConfig
-from careerflow_cli.i18n import tr_cli
+from careerflow_cli.i18n import tr, tr_cli
 from careerflow_cli.main import main
 from careerflow_cli.vacancies_store import load_last_vacancies, save_last_vacancies
 
@@ -56,6 +56,18 @@ async def test_the_help_scrolls_in_a_small_window():
         assert text.scroll_offset.y == text.max_scroll_y
 
 
+@pytest.mark.parametrize('lang', ['en', 'ru', 'kk'])
+async def test_the_help_is_not_cut_off_on_the_right(lang):
+    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig(lang=lang))
+    async with app.run_test(size=(60, 50)) as pilot:
+        await pilot.press('question_mark')
+        await pilot.pause()
+        body = app.screen.query_one('#help-body')
+        shown = ' '.join(' '.join(segment.text for segment in body.render_line(y)) for y in range(body.size.height))
+        for line in str(tr(lang)['help_body']).splitlines():
+            assert all(word in shown for word in line.split()), line
+
+
 def test_without_a_terminal_the_dashboard_does_not_start(capsys):
     assert main(['--lang', 'ru']) == 2
     assert 'careerflow --help' in capsys.readouterr().err
@@ -65,6 +77,7 @@ def test_without_a_terminal_the_dashboard_does_not_start(capsys):
     ['compare', 'da', 'zzzz'], ['trend', 'zzzz'], ['vacancies', '--min-salary', 'abc'], ['vacancies', '--since', '5x'],
     ['vacancies', '-o', 'list.foo'], ['skills', '--place', 'mars'], ['compare-cities', 'almaty'], ['--country', 'ru', 'market', '--place', 'kz'],
     ['match', ' '], ['salaries', '--offer', 'abc'], ['search', 'save', '!!'],
+    ['report', '--country', 'ru', '--place', 'kz', '--md'], ['config', '--country', 'ru', '--place', 'kz'], ['init', '--country', 'ru', '--place', 'kz'],
 ])
 def test_a_mistake_is_explained_in_russian(argv, capsys):
     assert main(['--lang', 'ru', *argv], client=mock_client()) == 2
@@ -72,12 +85,24 @@ def test_a_mistake_is_explained_in_russian(argv, capsys):
     assert any('а' <= letter <= 'я' for letter in message.lower()) and 'Unknown' not in message and 'Invalid' not in message
 
 
+@pytest.mark.parametrize(('argv', 'answer'), [
+    (['vacancies', '--level', 'foo'], '--level: foo не подходит. Можно: junior, junior-1-3, middle, senior, lead'),
+    (['trend', 'da', '--days', 'x'], 'x не подходит, нужно число'), (['trend', 'da', '--days', '1000'], '--days: от '),
+    (['salaries', '--offer'], '--offer: не хватает значения'), (['search', 'save'], 'не хватает: name'),
+    (['market', '--foo'], 'неизвестный флаг или лишнее слово: --foo'), (['vacansies'], 'Возможно, vacancies'),
+])
+def test_a_wrong_option_is_explained_in_russian(argv, answer, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(['--lang', 'ru', *argv])
+    assert stopped.value.code == 2 and answer in capsys.readouterr().err
+
+
 def test_the_error_texts_take_the_same_values_in_every_language():
     def names(text: str) -> set[str]:
         return {name for _, name, _, _ in string.Formatter().parse(text) if name}
 
     english = tr_cli('en')
-    for key in (key for key in english if key.startswith(('err_', 'init_', 'city_'))):
+    for key in (key for key in english if key.startswith(('err_', 'init_', 'city_', 'arg_', 'cmd_'))):
         assert names(english[key]) == names(tr_cli('ru')[key]) == names(tr_cli('kk')[key]), key
 
 
@@ -88,6 +113,9 @@ def test_show_compares_with_the_skills_of_the_listing_and_an_empty_answer_keeps_
     assert '2/3' in capsys.readouterr().out
     nothing = CareerFlowClient(retries=0, transport=httpx.MockTransport(lambda _: httpx.Response(200, json={'total': 0, 'items': []})))
     assert main(['vacancies'], client=nothing) == 0
+    assert main(['search', 'save', 'empty', '--query', 'zzz'], client=nothing) == 0
+    assert main(['search', 'run', 'empty'], client=nothing) == 0
+    assert 'q=zzz' in capsys.readouterr().out
     assert len(load_last_vacancies()) == 1
 
 

@@ -22,6 +22,7 @@ from careerflow_cli.professions import (
     PROFESSIONS,
     ProfessionNotFoundError,
     local_profession,
+    market_place,
     normalize_place,
     resolve_profession,
 )
@@ -89,7 +90,7 @@ async def tool_profession_trend(
     if not canonical:
         raise ValueError('`profession` is required (e.g. "de", "ds", "Data Engineer").')
     resolved_country = normalize_country(country)
-    resolved_place = normalize_place(place) if place else None
+    resolved_place = market_place(place, country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
     clamped_days = max(7, min(_SKILLS_HISTORY_MAX_DAYS, int(days)))
 

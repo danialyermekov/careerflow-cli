@@ -21,6 +21,7 @@ from careerflow_cli.api import (
     CareerFlowClient,
     city_country,
     city_label,
+    junior_part,
     normalize_city,
     source_name,
     validate_eligibility_for_country,
@@ -158,11 +159,7 @@ async def run_compare(
     entries: list[dict[str, Any]] = []
     for prof, hist, sal in zip(resolved, histories, salaries, strict=True):
         snap = hist.get('snapshot') or {}
-        j_row = juniors_by_prof.get(prof)
-        if j_row is None and not place and not level:  # a language is not among the professions of the junior summary
-            of_level = next((row for row in sal.get('levels') or [] if row.get('level') == 'junior'), None)
-            if of_level and sal.get('open'):
-                j_row = {'junior': of_level.get('open'), 'share': int(of_level.get('open') or 0) / int(sal['open'])}
+        junior_open, junior_share = (None, None) if place or level else junior_part(juniors_by_prof.get(prof), sal)
         new_7d = new_in_week(hist.get('series'))
         top_skills = [skill_label(str(s['skill'])) for s in (hist.get('skills') or [])[:5] if s.get('skill')]
         groups = list(sal.get('groups') or [])
@@ -176,8 +173,8 @@ async def run_compare(
             'remote': int(snap.get('remote', 0)),
             'sources': dict(snap.get('sources') or {}),
             'new_7d': new_7d,
-            'junior_open': int(j_row['junior']) if j_row and j_row.get('junior') is not None else None,
-            'junior_share': round(float(j_row['share']), 4) if j_row and j_row.get('share') is not None else None,
+            'junior_open': junior_open,
+            'junior_share': junior_share,
             'with_salary': int(sal.get('with_salary', 0)),
             'salaries': groups,
             'top_skills': top_skills,

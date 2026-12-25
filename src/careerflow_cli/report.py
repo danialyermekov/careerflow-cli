@@ -31,7 +31,7 @@ from careerflow_cli.errors import LocalError
 from careerflow_cli.i18n import country_market_label, country_short
 from careerflow_cli.me import MIN_SALARY_SAMPLE
 from careerflow_cli.phrases import phrases
-from careerflow_cli.professions import local_profession, normalize_place, resolve_professions
+from careerflow_cli.professions import check_place_market, local_profession, normalize_place, resolve_professions
 
 TOP_CITIES_NOTE = 'Employer city; may include remote jobs based abroad that accept this country.'
 DEFAULT_REPORT_DAYS = 30
@@ -1003,6 +1003,8 @@ async def run_report(
     if len(countries) > 1 and len(professions) > 1:
         raise LocalError('Pass at most one profession when comparing markets (--country kz,ru).', 'err_report_markets')
 
+    if len(countries) == 1:
+        check_place_market(getattr(args, 'place', None), countries[0])
     place = normalize_place(args.place) if getattr(args, 'place', None) else (cfg.default_place or None)
     level = getattr(args, 'level', None)
     days = max(7, min(90, int(getattr(args, 'days', DEFAULT_REPORT_DAYS) or DEFAULT_REPORT_DAYS)))

@@ -67,13 +67,13 @@ RU_CITIES = (
 ALL_KNOWN_CITIES = (*KZ_CITIES, *RU_CITIES)
 _CITY_ALIASES: dict[str, str] = {
     'astana': 'astana', 'астана': 'astana', 'nur-sultan': 'astana', 'nursultan': 'astana', 'нур-султан': 'astana',
-    'almaty': 'almaty', 'алматы': 'almaty', 'alma-ata': 'almaty', 'алма-ата': 'almaty',
-    'shymkent': 'shymkent', 'шымкент': 'shymkent', 'чимкент': 'shymkent',
+    'almaty': 'almaty', 'алматы': 'almaty', 'alma-ata': 'almaty', 'алма-ата': 'almaty', 'alma ata': 'almaty', 'алма ата': 'almaty',
+    'shymkent': 'shymkent', 'шымкент': 'shymkent', 'чимкент': 'shymkent', 'chimkent': 'shymkent',
     'karaganda': 'karaganda', 'karagandy': 'karaganda', 'караганда': 'karaganda', 'қарағанды': 'karaganda',
     'atyrau': 'atyrau', 'атырау': 'atyrau',
-    'aktau': 'aktau', 'актау': 'aktau', 'ақтау': 'aktau',
-    'aktobe': 'aktobe', 'актобе': 'aktobe', 'ақтөбе': 'aktobe',
-    'kostanay': 'kostanay', 'костанай': 'kostanay', 'қостанай': 'kostanay',
+    'aktau': 'aktau', 'актау': 'aktau', 'ақтау': 'aktau', 'aqtau': 'aktau',
+    'aktobe': 'aktobe', 'актобе': 'aktobe', 'ақтөбе': 'aktobe', 'aqtobe': 'aktobe',
+    'kostanay': 'kostanay', 'костанай': 'kostanay', 'қостанай': 'kostanay', 'qostanay': 'kostanay',
     'pavlodar': 'pavlodar', 'павлодар': 'pavlodar',
     'oskemen': 'oskemen', 'ust-kamenogorsk': 'oskemen', 'усть-каменогорск': 'oskemen', 'өскемен': 'oskemen',
     'oral': 'oral', 'uralsk': 'oral', 'уральск': 'oral', 'орал': 'oral',
@@ -96,13 +96,14 @@ _CITY_ALIASES: dict[str, str] = {
     'stepnogorsk': 'stepnogorsk', 'степногорск': 'stepnogorsk',
     'ridder': 'ridder', 'риддер': 'ridder',
     # Russia
-    'moscow': 'moscow', 'москва': 'moscow', 'мск': 'moscow', 'мәскеу': 'moscow',
+    'moscow': 'moscow', 'москва': 'moscow', 'мск': 'moscow', 'moskva': 'moscow', 'msk': 'moscow', 'мәскеу': 'moscow',
     'saint-petersburg': 'saint-petersburg', 'saint petersburg': 'saint-petersburg', 'st petersburg': 'saint-petersburg',
     'st. petersburg': 'saint-petersburg', 'петербург': 'saint-petersburg',
-    'spb': 'saint-petersburg', 'спб': 'saint-petersburg', 'питер': 'saint-petersburg',
+    'spb': 'saint-petersburg', 'спб': 'saint-petersburg', 'питер': 'saint-petersburg', 'piter': 'saint-petersburg', 'peterburg': 'saint-petersburg',
+    'sankt-peterburg': 'saint-petersburg', 'sankt peterburg': 'saint-petersburg',
     'санкт-петербург': 'saint-petersburg', 'санкт петербург': 'saint-petersburg',
-    'novosibirsk': 'novosibirsk', 'новосибирск': 'novosibirsk', 'нск': 'novosibirsk',
-    'yekaterinburg': 'yekaterinburg', 'ekaterinburg': 'yekaterinburg', 'екатеринбург': 'yekaterinburg', 'екб': 'yekaterinburg',
+    'novosibirsk': 'novosibirsk', 'новосибирск': 'novosibirsk', 'нск': 'novosibirsk', 'nsk': 'novosibirsk',
+    'yekaterinburg': 'yekaterinburg', 'ekaterinburg': 'yekaterinburg', 'екатеринбург': 'yekaterinburg', 'екб': 'yekaterinburg', 'ekb': 'yekaterinburg',
     'kazan': 'kazan', 'казань': 'kazan', 'қазан': 'kazan',
     'nizhny-novgorod': 'nizhny-novgorod', 'nizhny novgorod': 'nizhny-novgorod', 'nizhniy novgorod': 'nizhny-novgorod',
     'нижний новгород': 'nizhny-novgorod', 'төменгі новгород': 'nizhny-novgorod', 'нн': 'nizhny-novgorod',
@@ -118,7 +119,7 @@ _CITY_ALIASES: dict[str, str] = {
     'volgograd': 'volgograd', 'волгоград': 'volgograd',
     'krasnodar': 'krasnodar', 'краснодар': 'krasnodar',
     'saratov': 'saratov', 'саратов': 'saratov',
-    'tyumen': 'tyumen', 'тюмень': 'tyumen', 'түмен': 'tyumen',
+    'tyumen': 'tyumen', 'тюмень': 'tyumen', 'tumen': 'tyumen', 'түмен': 'tyumen',
     'tomsk': 'tomsk', 'томск': 'tomsk',
     'innopolis': 'innopolis', 'иннополис': 'innopolis',
     'kaliningrad': 'kaliningrad', 'калининград': 'kaliningrad',
@@ -390,6 +391,17 @@ def normalize_city(raw: str | None) -> str | None:
         return None
     cleaned = ' '.join(raw.strip().lower().replace('ё', 'е').split())
     return _CITY_ALIASES.get(cleaned, cleaned)
+
+
+def junior_part(row: dict[str, Any] | None, salaries: dict[str, Any]) -> tuple[int | None, float | None]:
+    """Jobs for juniors and their share: `row` of `/market/juniors`, or the levels of the salaries for a language, which
+    that summary does not have. Unknown is None, not zero."""
+    if row and row.get('junior') is not None and row.get('share') is not None:
+        return int(row['junior']), round(float(row['share']), 4)
+    level = next((entry for entry in salaries.get('levels') or [] if entry.get('level') == 'junior'), None)
+    if not level or not salaries.get('open'):
+        return None, None
+    return int(level.get('open') or 0), round(int(level.get('open') or 0) / int(salaries['open']), 4)
 
 
 def similar_cities(raw: str) -> list[str]:

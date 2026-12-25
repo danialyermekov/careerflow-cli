@@ -83,7 +83,7 @@ def register_readonly_market_tools(
         tool_top_companies_weekly,
     )
     from careerflow_cli.compare_cities import tool_compare_cities
-    from careerflow_cli.mcp_extras import tool_get_cities_breakdown, tool_role_brief
+    from careerflow_cli.mcp_extras import city_note, tool_get_cities_breakdown, tool_role_brief
     from careerflow_cli.mcp_server import (
         _compact_vacancy,
         tool_compare_professions,
@@ -382,7 +382,7 @@ def register_readonly_market_tools(
         missing_max: int = 1,
         limit: int = 10,
     ) -> dict[str, Any]:
-        return await safe_wrap(tool_what_if_skills)(
+        data = await safe_wrap(tool_what_if_skills)(
             get_client(),
             add_skills=add_skills,
             skills=skills,
@@ -397,6 +397,7 @@ def register_readonly_market_tools(
             limit=limit,
             compact_fn=_compact_vacancy,
         )
+        return data if 'error' in data else {**data, **city_note(city, data['country'], data['after']['all'])}
 
     @server.tool(
         name='salary_trend',
@@ -469,7 +470,7 @@ def register_readonly_market_tools(
         source: _SourceParam | None = None,
         country: _CountryParam | None = None,
     ) -> dict[str, Any]:
-        return await safe_wrap(tool_compare_cities)(
+        data = await safe_wrap(tool_compare_cities)(
             get_client(),
             cities=cities,
             profession=profession,
@@ -477,6 +478,8 @@ def register_readonly_market_tools(
             source=source,
             country=country,
         )
+        notes = [note for row in data.get('cities') or [] for note in city_note(row['city'], row['country'], row['open']).values()]
+        return {**data, **({'note': ' '.join(notes)} if notes else {})}
 
 
 def create_readonly_mcp_server(

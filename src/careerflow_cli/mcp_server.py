@@ -31,6 +31,7 @@ from careerflow_cli.api import (
     WORK_FORMATS,
     ApiError,
     CareerFlowClient,
+    junior_part,
     normalize_city,
     server_exclude,
     source_name,
@@ -50,8 +51,8 @@ from careerflow_cli.export import (
     parse_exclude_terms,
 )
 from careerflow_cli.fit import canonicalize_skills, count_or, fit_from_match_item
-from careerflow_cli.i18n import city_hint
 from careerflow_cli.mcp_extras import (
+    city_note,
     tool_get_my_profile,
     tool_saved_searches,
 )
@@ -63,7 +64,7 @@ from careerflow_cli.professions import (
     PLACE_VALUES,
     PROFESSIONS,
     ProfessionNotFoundError,
-    normalize_place,
+    market_place,
     profession_value,
     resolve_profession,
     resolve_professions,
@@ -222,7 +223,7 @@ async def tool_market_overview(
     """Read-only snapshot of Kazakhstan or Russia IT job market (open counts, sources, top professions and skills)."""
     resolved_country = normalize_country(country)
     resolved_prof = resolve_profession(profession) if profession and profession.strip() else None
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
 
     data = await client.market_history(
@@ -311,12 +312,6 @@ def _compact_application(item: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _city_note(city: str | None, country: str, total: int) -> dict[str, str]:
-    """An empty answer for a misspelt city or a city of the other market says so."""
-    hint = '' if total else city_hint(city, country)
-    return {'note': hint} if hint else {}
-
-
 async def tool_search_vacancies(
     client: CareerFlowClient,
     *,
@@ -344,7 +339,7 @@ async def tool_search_vacancies(
     """Search live IT vacancies open to candidates in Kazakhstan or Russia with compact, description-free output."""
     resolved_country = normalize_country(country)
     resolved_prof = profession_value(resolve_professions(profession))
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_city = normalize_city(city)
     resolved_fmt = _normalize_optional_choice(work_format, WORK_FORMATS, 'work_format')
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
@@ -430,7 +425,7 @@ async def tool_search_vacancies(
         'page_aggregates': page_aggregates,
         'filters': filters,
         'items': [_compact_vacancy(item, applied_map=applied_map) for item in items],
-        **_city_note(city, resolved_country, int(data.get('total') or 0)),
+        **city_note(city, resolved_country, int(data.get('total') or 0)),
     }
 
 
@@ -446,7 +441,7 @@ async def tool_top_skills(
     """Return top in-demand skills with vacancy share (%) and estimated open counts."""
     resolved_country = normalize_country(country)
     resolved_prof = resolve_profession(profession) if profession and profession.strip() else None
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
     clamped = max(1, min(int(limit), 30))
 
@@ -522,7 +517,7 @@ async def tool_salary_stats(
     """Return monthly salary percentiles (p25, median, p75) separated by currency for a profession."""
     resolved_country = normalize_country(country)
     resolved_prof = resolve_profession(profession)
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
 
     data = await client.market_salaries(
@@ -608,7 +603,7 @@ async def tool_compare_professions(
     if len(resolved_profs) < 2:
         raise ValueError('Provide at least two distinct professions to compare.')
 
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
 
     histories, salaries, juniors = await asyncio.gather(
@@ -640,7 +635,7 @@ async def tool_compare_professions(
     rows: list[dict[str, Any]] = []
     for prof, hist, sal in zip(resolved_profs, histories, salaries, strict=True):
         snap = hist.get('snapshot') or {}
-        jrow = junior_by_prof.get(prof) or {}
+        junior_open, junior_share = junior_part(junior_by_prof.get(prof), sal)
         in_country = int(snap.get('country') or 0)
         rows.append({
             'profession': prof,
@@ -650,8 +645,8 @@ async def tool_compare_professions(
             'new_7d': new_in_week(hist.get('series')),
             # The junior count covers the whole market, so it is left out next to filtered numbers.
             **({} if resolved_place or resolved_level else {
-                'junior_open': int(jrow.get('junior') or 0),
-                'junior_share_pct': round(float(jrow.get('share') or 0.0) * 100.0, 1),
+                'junior_open': junior_open,
+                'junior_share_pct': None if junior_share is None else round(junior_share * 100.0, 1),
             }),
             'with_salary': int(sal.get('with_salary') or 0),
             'salaries': [
@@ -726,7 +721,7 @@ async def tool_match_skills_to_vacancies(
         raise ValueError('missing_max must be >= 0.')
 
     resolved_prof = profession_value(resolve_professions(profession))
-    resolved_place = normalize_place(place) if place and place.strip() else None
+    resolved_place = market_place(place, resolved_country)
     resolved_city = normalize_city(city)
     resolved_fmt = _normalize_optional_choice(work_format, WORK_FORMATS, 'work_format')
     resolved_elig = _normalize_optional_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')
@@ -852,7 +847,7 @@ async def tool_match_skills_to_vacancies(
         'page_aggregates': page_aggregates,
         'filters': filters,
         'items': out_items,
-        **_city_note(city, resolved_country, matched_count),
+        **city_note(city, resolved_country, matched_count),
     }
 
 

@@ -5,6 +5,8 @@ import time
 import webbrowser
 from typing import Any
 
+from rich.console import Group
+from rich.table import Table
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
@@ -68,6 +70,18 @@ class SplashScreen(Screen[None]):
         self.dismiss(None)
 
 
+def _help_text(body: str) -> Group:
+    """The keys and what they do in two columns, so that a long line wraps under itself in a narrow window."""
+    keys, _, rest = body.partition('\n\n')
+    table = Table.grid(padding=(0, 2))
+    table.add_column(no_wrap=True)
+    table.add_column()
+    for line in keys.splitlines():
+        key, _, does = line.strip().partition('   ')
+        table.add_row(Text(f'  {key}'), Text(does.strip()))
+    return Group(table, Text(f'\n{rest}'))
+
+
 class HelpScreen(ModalScreen[None]):
     """Keyboard shortcut reference overlay opened with `?`."""
 
@@ -80,7 +94,7 @@ class HelpScreen(ModalScreen[None]):
         with Vertical(id='help-box'):
             yield Static(str(strings['help_title']), id='help-title')
             with VerticalScroll(id='help-scroll'):
-                yield Static(str(strings['help_body']), id='help-body')
+                yield Static(_help_text(str(strings['help_body'])), id='help-body')
             yield Static(str(strings['help_close_hint']), id='help-hint')
 
     def on_mount(self) -> None:

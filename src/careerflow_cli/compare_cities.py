@@ -231,7 +231,8 @@ async def tool_compare_cities(
             updated = str(p_upd)
 
         office = hybrid = remote = 0
-        with_salary = hourly = 0
+        with_salary = 0
+        hourly: int | None = 0
         skill_counts: Counter[str] = Counter()
         skill_display: dict[str, str] = {}
         prof_counts: Counter[str] = Counter()
@@ -298,6 +299,7 @@ async def tool_compare_cities(
             by_format = {str(row.get('format')): int(row.get('open') or 0) for row in page.get('formats') or []}
             office, hybrid, remote = (by_format.get(name, 0) for name in ('office', 'hybrid', 'remote'))
             with_salary, sampled = int(page.get('with_salary') or 0), open_count
+            hourly = None  # the site does not count them, and the newest ones are not the whole city
             salaries = [
                 {'currency': str(g['currency']), 'count': int(g['count']), 'median': round(float(g['median']))}
                 for g in page.get('groups') or []
@@ -393,7 +395,7 @@ async def run_compare_cities(
                 fmts['hybrid'],
                 fmts['remote'],
                 row['with_salary'],
-                row['hourly'],
+                '' if row['hourly'] is None else row['hourly'],
                 _format_medians_cell(row['salaries']),
                 ', '.join(row['top_skills']),
                 ', '.join(row['top_professions']),

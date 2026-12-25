@@ -120,8 +120,8 @@ async def test_b1_mcp_schema_still_accepts_case_variants_and_place_synonyms() ->
     pytest.importorskip('mcp')
     srv = create_mcp_server(client_factory=_mock_client, warmup=False)
 
-    # Lowercase country + synonym place="kz" + mixed-case level/work_format/source MUST NOT be rejected by Pydantic
-    res_ov = await srv.call_tool('market_overview', {'country': 'ru', 'place': 'kz', 'level': 'Middle'})
+    # Lowercase country + synonym place="ru" + mixed-case level/work_format/source MUST NOT be rejected by Pydantic
+    res_ov = await srv.call_tool('market_overview', {'country': 'ru', 'place': 'ru', 'level': 'Middle'})
     content_ov = res_ov.content if hasattr(res_ov, 'content') else res_ov
     payload_ov = json.loads(content_ov[0].text)
     assert 'error' not in payload_ov

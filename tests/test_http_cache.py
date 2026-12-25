@@ -66,15 +66,17 @@ def test_disk_cache_shared_across_clients_and_never_caches_private(tmp_path: Pat
     assert calls.count('/applications') == 2  # never cached on disk
 
 
-def test_disk_cache_expiry_corrupt_and_pruning(tmp_path: Path) -> None:
-    cache = DiskCache(tmp_path, ttl=0.05, max_entries=2)
+def test_disk_cache_expiry_corrupt_and_pruning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = DiskCache(tmp_path, ttl=60, max_entries=2)
     cache.set('https://careerflow.live', 'GET', '/market/history', {'days': '7'}, {'v': 1})
     hit, data = cache.get('https://careerflow.live', 'GET', '/market/history', {'days': '7'})
     assert hit is True
     assert data == {'v': 1}
 
-    time.sleep(0.08)
-    hit_after, _ = cache.get('https://careerflow.live', 'GET', '/market/history', {'days': '7'})
+    with monkeypatch.context() as later:  # not a sleep: a slow disk took longer than any short lifetime
+        now = time.time()
+        later.setattr('careerflow_cli.http_cache.time.time', lambda: now + 61)
+        hit_after, _ = cache.get('https://careerflow.live', 'GET', '/market/history', {'days': '7'})
     assert hit_after is False
 
     # Pruning to max_entries=2

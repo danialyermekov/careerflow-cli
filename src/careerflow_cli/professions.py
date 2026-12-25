@@ -311,3 +311,14 @@ def normalize_place(raw: str | None) -> str | None:
     if key in {'remote', 'удалённо', 'удаленно', 'қашықтан'}:
         return 'remote'
     raise LocalError(f"Unknown place '{raw}'. Use: country (or kz/ru) | remote.", 'err_place', raw=raw)
+
+
+def market_place(place: str | None, country: str) -> str | None:
+    """`place` of a tool; "kz" next to the Russian market would answer about Russia under the name of Kazakhstan."""
+    if not place or not place.strip():
+        return None
+    try:
+        check_place_market(place, country)
+    except LocalError as err:
+        raise ValueError(f'place "{place}" is another market: pass country="{str(err.values["country"]).upper()}" or place="country".') from None
+    return normalize_place(place)
