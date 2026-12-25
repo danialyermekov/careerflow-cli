@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
-from rich.console import Console
+from rich.console import Console, RenderableType
 from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
@@ -538,6 +538,31 @@ def _share_table(name_column: str, share_column: str, rows: list[tuple[str, dict
     return tbl
 
 
+def skill_view(data: dict[str, Any], lang: str, country: str) -> list[RenderableType]:
+    """One skill on the market, for `careerflow skill` and for its window in the dashboard."""
+    cli = tr_cli(lang)
+    label, open_count = markup_escape(skill_label(str(data['skill']))), int(data.get('open') or 0)
+    scope = f' ({country_short(country, lang)})' if country != 'kz' else ''
+    if not open_count:
+        return [f"[{TEXT_MUTED}]{cli['skill_none'].format(skill=label)}{scope}[/]"]
+    view: list[RenderableType] = [f'[bold #FAFAFA]{label}{scope}[/] · ' + cli['skill_header'].format(
+        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=_share(data)[:-1],
+        new=fmt_count(data.get('new_7d', 0)), junior=fmt_count(data.get('junior', 0)))]
+    groups = list(data.get('groups') or [])
+    view += [salary_line(group, cli) for group in groups]
+    if not groups:
+        view.append(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=data.get('with_salary', 0))}[/]")
+    by_level = levels_table(data.get('levels'), country, lang)
+    if by_level is not None:
+        view.append(by_level)
+    view.append(_share_table(cli['skill_professions'], cli['skill_share_profession'],
+                             [(local_profession(row['profession'], lang), row) for row in data.get('professions') or []], cli))
+    if data.get('with'):
+        view.append(_share_table(cli['skill_with'].format(skill=label), cli['skill_share_vacancies'],
+                                 [(skill_label(row['skill']), row) for row in data['with']], cli))
+    return view
+
+
 async def run_skill(
     args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str
 ) -> int:
@@ -555,29 +580,13 @@ async def run_skill(
     if args.as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
         return 0
-    label, open_count = markup_escape(skill_label(str(data['skill']))), int(data.get('open') or 0)
+    label = markup_escape(skill_label(str(data['skill'])))
     if len(asked.split()) > 1 and normalize_skill(asked) not in (normalize_skill(str(data['skill'])), normalize_skill(label)):
         console.print(f"[{TEXT_MUTED}]{cli['skill_one'].format(skill=label)}[/]")
-    scope = f' ({country_short(country, lang)})' if country != 'kz' else ''
-    if not open_count:
-        console.print(f"[{TEXT_MUTED}]{cli['skill_none'].format(skill=label)}{scope}[/]")
+    for part in skill_view(data, lang, country):
+        console.print(part)
+    if not data.get('open'):
         return 0
-    console.print(f'[bold #FAFAFA]{label}{scope}[/] · ' + cli['skill_header'].format(
-        open=f'[bold #FAFAFA]{fmt_count(open_count)}[/]', share=_share(data)[:-1],
-        new=fmt_count(data.get('new_7d', 0)), junior=fmt_count(data.get('junior', 0))))
-    groups = list(data.get('groups') or [])
-    for group in groups:
-        console.print(salary_line(group, cli))
-    if not groups:
-        console.print(f"[{TEXT_MUTED}]{cli['salary_few'].format(count=data.get('with_salary', 0))}[/]")
-    by_level = levels_table(data.get('levels'), country, lang)
-    if by_level is not None:
-        console.print(by_level)
-    console.print(_share_table(cli['skill_professions'], cli['skill_share_profession'],
-                               [(local_profession(row['profession'], lang), row) for row in data.get('professions') or []], cli))
-    if data.get('with'):
-        console.print(_share_table(cli['skill_with'].format(skill=label), cli['skill_share_vacancies'],
-                                   [(skill_label(row['skill']), row) for row in data['with']], cli))
     command = 'careerflow courses ' + shlex.quote(str(data['skill']))
     console.print(Text(cli['skill_courses'].format(command=command), style=TEXT_MUTED))
     query = urlencode({'skill': data['skill'], **({'country': country} if country != 'kz' else {})})

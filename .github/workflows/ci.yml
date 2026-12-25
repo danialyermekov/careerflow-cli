@@ -13,6 +13,7 @@ jobs:
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20  # a hung runner would otherwise hold the checks for six hours
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +36,7 @@ jobs:
         run: uv run --locked --extra dev --extra mcp pytest -q tests/test_integration_combined.py
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

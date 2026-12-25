@@ -870,6 +870,21 @@ def main_course(info: dict[str, Any]) -> dict[str, Any] | None:
     return next((course for course in info.get('courses') or [] if course.get('price_type') != 'paid' and course.get('title')), None)
 
 
+def course_lines(courses: list[dict[str, Any]], lang: str) -> list[Text]:
+    """Every course in three lines: its name, what it is like, and its address in full, because a hidden link is lost in a
+    file and in terminals without links."""
+    cli = tr_cli(lang)
+    lines = []
+    for number, course in enumerate(courses, 1):
+        price = cli['price_audit'] if course.get('access') == 'audit' else fmt_course_price(course.get('price_type'), lang)
+        facts = [course.get('platform'), course.get('language'), cli['courses_hours'].format(hours=course['hours']) if course.get('hours') else None,
+                 price, f"★ {float(course['rating']):.1f}" if course.get('rating') else None]
+        lines += [Text(f"\n{number:>2}  {course.get('title') or ''}"), Text('    ' + ' · '.join(str(fact) for fact in facts if fact), style=TEXT_MUTED)]
+        if url := str(course.get('course_url') or ''):
+            lines.append(Text(f'    {url}', style=f'{TEXT_MUTED} link {url}'))
+    return lines
+
+
 async def run_courses(
     args: argparse.Namespace,
     console: Console,
@@ -892,15 +907,8 @@ async def run_courses(
         console.print(f"[{TEXT_MUTED}]{cli['courses_empty'].format(skill=markup_escape(skill))}[/]")
         return 0
     console.print(f"[bold #FAFAFA]{cli['courses_title'].format(skill=markup_escape(skill_label(skill)))}[/]")
-    for number, course in enumerate(courses[:10], 1):
-        price = cli['price_audit'] if course.get('access') == 'audit' else fmt_course_price(course.get('price_type'), lang)
-        facts = [course.get('platform'), course.get('language'), cli['courses_hours'].format(hours=course['hours']) if course.get('hours') else None,
-                 price, f"★ {float(course['rating']):.1f}" if course.get('rating') else None]
-        console.print(Text(f"\n{number:>2}  {course.get('title') or ''}"))
-        console.print(Text('    ' + ' · '.join(str(fact) for fact in facts if fact), style=TEXT_MUTED))
-        # The address in full and on a line of its own: a hidden link is lost in a file and in terminals without links.
-        if url := str(course.get('course_url') or ''):
-            console.print(Text(f'    {url}', style=f'{TEXT_MUTED} link {url}'), soft_wrap=True)
+    for line in course_lines(courses[:10], lang):
+        console.print(line, soft_wrap=True)
     return 0
 
 

@@ -63,6 +63,7 @@ TEXT: dict[str, dict[str, object]] = {
             'open': 'Open URL', 'track': 'Track', 'done': 'Mark done', 'exp': '1-3 yrs', 'telegram': 'Telegram', 'search': 'Search',
             'lang': 'Lang', 'country': 'Market', 'help': 'Help', 'refresh': 'Refresh', 'quit': 'Quit',
             'role': 'Role',
+            'skill': 'Skill',
             'city': 'City',
             'format': 'Format',
             'source': 'Source',
@@ -76,6 +77,10 @@ TEXT: dict[str, dict[str, object]] = {
         'all_places': 'All places', 'kz': 'KZ', 'ru': 'RU', 'remote': 'Remote', 'junior': 'Junior',
         'juniors_only': 'Juniors only', 'plus_1_3': 'Plus 1-3 yrs',
         'salary_only': 'With salary', 'load_more': 'Load more', 'clear_prof': 'Role: All (p)',
+        'skill_picker_title': 'SKILL ON THE MARKET',
+        'skill_picker_placeholder': 'Type a name or a synonym (sql, k8s, power bi)...',
+        'skill_hint_courses': '{keys}: open a course',
+        'skill_hint': 'o: vacancies on the site · Esc: close',
         'picker_title': 'FILTER VACANCIES BY PROFESSION',
         'picker_placeholder': 'Type name or alias (da, ml, qa, 1c)...',
         'match_vac_btn': 'Vacancies: {role} (v)',
@@ -124,6 +129,7 @@ TEXT: dict[str, dict[str, object]] = {
             'match': ('#', 'Profession', 'Index', 'vs best'),
             'apps': ('Title', 'Company', 'Status', 'Updated'),
             'picker': ('Profession', 'Open'),
+            'skill_picker': ('Skill', 'Open'),
             'saved_picker': ('Name', 'Filters'),
         },
         'prof_placeholder': 'Filter professions... (Esc to leave)',
@@ -177,6 +183,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  o                 Open selected posting / profession / course URL\n'
             '  v                 Open vacancies for selected role (Match/Market/Juniors)\n'
             '  p                 Filter vacancies by profession (on Vacancies)\n'
+            '  n                 One skill: who asks for it, what it pays, where to learn it\n'
             '  s                 Cycle vacancy source filter (on Vacancies)\n'
             '  c / w             Cycle city / work format filter (on Vacancies)\n'
             '  f                 Toggle ready vacancies (<=1 missing skill, on Vacancies)\n'
@@ -765,6 +772,7 @@ TEXT: dict[str, dict[str, object]] = {
             'open': 'Открыть', 'track': 'В отклики', 'done': 'Готово', 'exp': '1-3 года', 'telegram': 'Telegram', 'search': 'Поиск',
             'lang': 'Язык', 'country': 'Рынок', 'help': 'Справка', 'refresh': 'Обновить', 'quit': 'Выход',
             'role': 'Профессия',
+            'skill': 'Навык',
             'city': 'Город',
             'format': 'Формат',
             'source': 'Источник',
@@ -778,6 +786,10 @@ TEXT: dict[str, dict[str, object]] = {
         'all_places': 'Все места', 'kz': 'КЗ', 'ru': 'РФ', 'remote': 'Удалённо', 'junior': 'Джуниор',
         'juniors_only': 'Только джуниоры', 'plus_1_3': 'Плюс 1-3 года',
         'salary_only': 'С зарплатой', 'load_more': 'Ещё', 'clear_prof': 'Профессия: Все (p)',
+        'skill_picker_title': 'НАВЫК НА РЫНКЕ',
+        'skill_picker_placeholder': 'Название или синоним (sql, k8s, power bi)...',
+        'skill_hint_courses': '{keys}: открыть курс',
+        'skill_hint': 'o: вакансии на сайте · Esc: закрыть',
         'picker_title': 'ФИЛЬТР ВАКАНСИЙ ПО ПРОФЕССИИ',
         'picker_placeholder': 'Название или сокращение (da, ml, qa, 1c)...',
         'match_vac_btn': 'Вакансии: {role} (v)',
@@ -826,6 +838,7 @@ TEXT: dict[str, dict[str, object]] = {
             'match': ('#', 'Профессия', 'Индекс', 'к лучшей'),
             'apps': ('Вакансия', 'Компания', 'Статус', 'Обновлено'),
             'picker': ('Профессия', 'Откр.'),
+            'skill_picker': ('Навык', 'Откр.'),
             'saved_picker': ('Имя', 'Фильтры'),
         },
         'prof_placeholder': 'Фильтр профессий... (Esc — назад)',
@@ -879,6 +892,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  o                 Открыть ссылку на вакансию / профессию / курс\n'
             '  v                 Вакансии по выбранной профессии (Подбор/Рынок/Джуниоры)\n'
             '  p                 Выбрать профессию для фильтра (на вкладке Вакансии)\n'
+            '  n                 Один навык: кто просит, сколько платят, где выучить\n'
             '  s                 Переключить источник вакансий (на вкладке Вакансии)\n'
             '  c / w             Переключить город / формат работы (на вкладке Вакансии)\n'
             '  f                 Только подходящие (<=1 пробел, на вкладке Вакансии)\n'
@@ -1467,6 +1481,7 @@ TEXT: dict[str, dict[str, object]] = {
             'open': 'Ашу', 'track': 'Тіркеу', 'done': 'Орындалды', 'exp': '1-3 жыл', 'telegram': 'Telegram', 'search': 'Іздеу',
             'lang': 'Тіл', 'country': 'Нарық', 'help': 'Анықтама', 'refresh': 'Жаңарту', 'quit': 'Шығу',
             'role': 'Мамандық',
+            'skill': 'Дағды',
             'city': 'Қала',
             'format': 'Формат',
             'source': 'Дереккөз',
@@ -1480,6 +1495,10 @@ TEXT: dict[str, dict[str, object]] = {
         'all_places': 'Барлығы', 'kz': 'ҚЗ', 'ru': 'РФ', 'remote': 'Қашықтан', 'junior': 'Джуниор',
         'juniors_only': 'Тек джуниорлар', 'plus_1_3': 'Плюс 1-3 жыл',
         'salary_only': 'Жалақымен', 'load_more': 'Тағы', 'clear_prof': 'Мамандық: Барлығы (p)',
+        'skill_picker_title': 'НАРЫҚТАҒЫ ДАҒДЫ',
+        'skill_picker_placeholder': 'Атауы немесе синонимі (sql, k8s, power bi)...',
+        'skill_hint_courses': '{keys}: курсты ашу',
+        'skill_hint': 'o: сайттағы бос орындар · Esc: жабу',
         'picker_title': 'БОС ОРЫНДАРДЫ МАМАНДЫҚ БОЙЫНША СҮЗУ',
         'picker_placeholder': 'Атауы немесе қысқарту (da, ml, qa, 1c)...',
         'match_vac_btn': 'Бос орындар: {role} (v)',
@@ -1528,6 +1547,7 @@ TEXT: dict[str, dict[str, object]] = {
             'match': ('#', 'Мамандық', 'Индекс', 'үздікке'),
             'apps': ('Бос орын', 'Компания', 'Күйі', 'Жаңартылды'),
             'picker': ('Мамандық', 'Ашық'),
+            'skill_picker': ('Дағды', 'Ашық'),
             'saved_picker': ('Атауы', 'Сүзгілер'),
         },
         'prof_placeholder': 'Мамандық іздеу... (Esc — артқа)',
@@ -1581,6 +1601,7 @@ TEXT: dict[str, dict[str, object]] = {
             '  o                 Бос орын / мамандық / курс сілтемесін ашу\n'
             '  v                 Таңдалған мамандықтың бос орындары (Іріктеу/Нарық)\n'
             '  p                 Мамандық бойынша сүзу (Бос орындар)\n'
+            '  n                 Бір дағды: кім талап етеді, қанша төлейді, қайдан үйренуге болады\n'
             '  s                 Дереккөз сүзгісін ауыстыру (Бос орындар)\n'
             '  c / w             Қала / жұмыс форматы сүзгісін ауыстыру (Бос орындар)\n'
             '  f                 Тек қолайлы (<=1 кемшілік, Бос орындар)\n'

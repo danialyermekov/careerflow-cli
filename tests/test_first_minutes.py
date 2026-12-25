@@ -169,3 +169,68 @@ def test_a_failed_request_takes_its_neighbours_along(capsys):
     client = CareerFlowClient(retries=0, transport=httpx.MockTransport(answer))
     assert main(['compare', 'da', 'ds'], client=client) == 1
     assert ended and 'Traceback' not in capsys.readouterr().err
+
+
+def _skill_client(courses: httpx.Response) -> CareerFlowClient:
+    base = mock_client()._transport
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == '/market/skills':
+            return httpx.Response(200, json={'items': [{'skill': 'sql', 'open': 900}, {'skill': 'nosql', 'open': 80}, {'skill': 'kubernetes', 'open': 40}]})
+        if path == '/market/skill/courses':
+            assert dict(request.url.params) == {'skill': 'kubernetes', 'lang': 'ru'}
+            return courses
+        if path == '/market/skill':
+            if request.url.params['skill'] != 'kubernetes':
+                return httpx.Response(404, json={'detail': 'Unknown skill.'})
+            return httpx.Response(200, json={'skill': 'kubernetes', 'open': 40, 'share': .1, 'new_7d': 3, 'junior': 2, 'groups': [], 'with_salary': 1,
+                                             'professions': [{'profession': 'Backend Developer', 'open': 30, 'share': .3}],
+                                             'with': [{'skill': 'docker', 'open': 25, 'share': .6}]})
+        return base.handler(request)
+    return CareerFlowClient(retries=0, transport=httpx.MockTransport(handler))
+
+
+def _shown(app: CareerFlowApp) -> str:
+    return '\n'.join(''.join(segment.text for segment in strip) for strip in app.screen._compositor.render_strips())
+
+
+async def _until(pilot, app: CareerFlowApp, text: str) -> None:
+    for _ in range(100):  # a busy machine takes its time
+        await pilot.pause(.05)
+        if text in _shown(app):
+            return
+    raise AssertionError(f'{text!r} never came:\n{_shown(app)}')
+
+
+async def test_one_skill_in_the_dashboard(monkeypatch):
+    opened: list[str] = []
+    monkeypatch.setattr('webbrowser.open', opened.append)
+    client = _skill_client(httpx.Response(200, json={'items': [{'title': 'Kubernetes с нуля', 'platform': 'Stepik', 'language': 'ru', 'hours': 9, 'url': 'https://stepik.org/7'}]}))
+    app = CareerFlowApp(client=client, show_splash=False, config=UserConfig(lang='ru'))
+    async with app.run_test(size=(110, 50)) as pilot:
+        await pilot.press('n')
+        await _until(pilot, app, 'NoSQL')
+        assert 'НАВЫК НА РЫНКЕ' in _shown(app) and _shown(app).index('SQL') < _shown(app).index('NoSQL')
+        await pilot.press(*'k8s', 'enter')
+        await _until(pilot, app, '1: открыть курс')
+        text = _shown(app)
+        assert 'Бэкенд-разработчик' in text and 'Docker' in text and 'Kubernetes с нуля' in text
+        await pilot.press('1', 'o')
+        assert opened == ['https://stepik.org/7', f'{client.base_url}/market?skill=kubernetes']
+        await pilot.press('escape')
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+
+async def test_a_skill_without_courses_or_unknown(monkeypatch):
+    app = CareerFlowApp(client=_skill_client(httpx.Response(503)), show_splash=False, config=UserConfig(lang='ru'))
+    async with app.run_test(size=(110, 50)) as pilot:
+        for typed, expected in (('k8s', 'Бэкенд-разработчик'), ('zzz', 'Неизвестный навык: zzz')):
+            await pilot.press('n')
+            await _until(pilot, app, 'NoSQL')
+            await pilot.press(*typed, 'enter')
+            await _until(pilot, app, expected)
+            assert 'открыть курс' not in _shown(app)
+            await pilot.press('escape')
+            await pilot.pause()

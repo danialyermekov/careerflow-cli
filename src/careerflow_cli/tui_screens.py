@@ -3,7 +3,8 @@ import asyncio
 import contextlib
 import time
 import webbrowser
-from typing import Any
+from typing import Any, ClassVar
+from urllib.parse import urlencode
 
 from rich.console import Group
 from rich.table import Table
@@ -17,13 +18,15 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, DataTable, Input, Static
 
 from careerflow_cli import __version__
+from careerflow_cli.analytics import skill_view
 from careerflow_cli.api import ApiError, CareerFlowClient, city_label, source_name
 from careerflow_cli.art import render_splash_logo
 from careerflow_cli.auth_store import save_token
-from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count
+from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, skill_label
 from careerflow_cli.config import normalize_country
-from careerflow_cli.i18n import country_name, country_short, tr, tr_cli
-from careerflow_cli.personal import default_device_name
+from careerflow_cli.fit import normalize_skill
+from careerflow_cli.i18n import country_name, country_short, format_api_error, tr, tr_cli, tr_ui
+from careerflow_cli.personal import course_lines, default_device_name
 from careerflow_cli.professions import (
     ALIASES,
     LANGUAGE_ALIASES,
@@ -120,6 +123,8 @@ class HelpScreen(ModalScreen[None]):
 class ProfessionPickerScreen(ModalScreen[str | None]):
     """Fast searchable profession picker modal for filtering Vacancies (`p`)."""
 
+    TEXTS: ClassVar[dict[str, str]] = {'title': 'picker_title', 'placeholder': 'picker_placeholder', 'columns': 'picker'}
+
     def __init__(
         self,
         professions: list[dict[str, Any]],
@@ -141,8 +146,8 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
     def compose(self) -> ComposeResult:
         strings = tr(self._lang)
         with Vertical(id='picker-box'):
-            yield Static(str(strings['picker_title']), id='picker-title')
-            yield Input(placeholder=str(strings['picker_placeholder']), id='picker-input')
+            yield Static(str(strings[self.TEXTS['title']]), id='picker-title')
+            yield Input(placeholder=str(strings[self.TEXTS['placeholder']]), id='picker-input')
             yield DataTable(id='picker-table', cursor_type='row')
             yield Static(str(strings['picker_hint']), id='picker-hint')
 
@@ -150,7 +155,7 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
         table = self.query_one('#picker-table', DataTable)
         tables = tr(self._lang)['tables']
         assert isinstance(tables, dict)
-        table.add_columns(*tables['picker'])
+        table.add_columns(*tables[self.TEXTS['columns']])
         self._populate('')
         self.query_one('#picker-input', Input).focus()
 
@@ -228,6 +233,101 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
             elif event.key == 'k':
                 event.stop()
                 table.action_cursor_up()
+
+
+class SkillPickerScreen(ProfessionPickerScreen):
+    """The skills of the market, the most wanted first (`n`). A skill that is not listed can be typed in full."""
+
+    TEXTS: ClassVar[dict[str, str]] = {'title': 'skill_picker_title', 'placeholder': 'skill_picker_placeholder', 'columns': 'skill_picker'}
+
+    def __init__(self, skills: list[dict[str, Any]], *, lang: str = 'en') -> None:
+        super().__init__([], lang=lang)
+        self._entries = [(str(row['skill']), int(row.get('open') or 0)) for row in skills if row.get('skill')]
+
+    def _populate(self, query: str) -> None:
+        table = self.query_one('#picker-table', DataTable)
+        table.clear()
+        needle = query.strip().lower()
+        same = normalize_skill(needle) if needle else ''  # k8s finds Kubernetes
+        found = [(0 if name == same or skill_label(name).lower().startswith(needle) else 1, name, count) for name, count in self._entries
+                 if name == same or needle in name or needle in skill_label(name).lower()]
+        self._row_keys = []
+        for _, name, count in sorted(found, key=lambda row: row[0]):
+            table.add_row(skill_label(name), fmt_count(count), key=name)
+            self._row_keys.append(name)
+        if self._row_keys:
+            table.move_cursor(row=0)
+
+    def _select_highlighted(self) -> None:
+        typed = self.query_one('#picker-input', Input).value.strip()
+        if self._row_keys:
+            super()._select_highlighted()
+        elif typed:
+            self.dismiss(typed)
+
+
+class SkillScreen(HelpScreen):
+    """One skill: who asks for it, along with what, what it pays and where to learn it.
+
+    Textual calls the handlers of HelpScreen after these: the focus, the scrolling and the closing are its own."""
+
+    def __init__(self, client: CareerFlowClient, skill: str, *, country: str, lang: str = 'en') -> None:
+        super().__init__(lang)
+        self._client, self._skill, self._country = client, skill, country
+        self._courses: list[dict[str, Any]] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id='help-box'):
+            yield Static(str(tr(self._lang)['skill_picker_title']), id='help-title')
+            with VerticalScroll(id='help-scroll'):
+                yield Static(tr_ui(self._lang)['loading'], id='help-body')
+            yield Static(str(tr(self._lang)['skill_hint']), id='help-hint')
+
+    def on_mount(self) -> None:
+        self._load()
+
+    @work(exclusive=True, group='skill')
+    async def _load(self) -> None:
+        body = self.query_one('#help-body', Static)
+        cli = tr_cli(self._lang)
+        try:
+            data = await self._client.market_skill(self._skill, country=self._country)
+        except ApiError as error:
+            unknown = error.status_code == 404 and error.kind != 'not_offered'
+            body.update(Text(cli['skill_unknown'].format(skill=self._skill) if unknown
+                             else format_api_error(error, self._lang, default_url=self._client.base_url), style=TEXT_MUTED))
+            return
+        self._skill = str(data['skill'])
+        view = [Text.from_markup(part) if isinstance(part, str) else part for part in skill_view(data, self._lang, self._country)]
+        body.update(Group(*view))
+        with contextlib.suppress(ApiError):  # the numbers are worth showing without the courses
+            found = (await self._client.skill_courses(self._skill, lang=self._lang)).get('items') or []
+            self._courses = [{**course, 'course_url': course.get('url'), 'price_type': 'free'} for course in found if course.get('url')]
+        if self._courses:
+            title = Text(f"\n{cli['courses_title'].format(skill=skill_label(self._skill))}", style='bold #FAFAFA')
+            body.update(Group(*view, title, *course_lines(self._courses, self._lang)))
+            strings = tr(self._lang)
+            keys = '1' if len(self._courses) == 1 else f'1-{len(self._courses)}'
+            self.query_one('#help-hint', Static).update(f"{str(strings['skill_hint_courses']).format(keys=keys)} · {strings['skill_hint']}")
+
+    def on_click(self, event: Click) -> None:
+        event.stop()
+        event.prevent_default()  # the help closes on any click, and here a course is opened by one
+        if event.widget is self:
+            self.dismiss(None)
+
+    def on_key(self, event: Key) -> None:
+        url = ''
+        if event.key.isdigit() and 1 <= int(event.key) <= len(self._courses):
+            url = str(self._courses[int(event.key) - 1]['course_url'])
+        elif event.key == 'o':
+            query = urlencode({'skill': self._skill, **({'country': self._country} if self._country != 'kz' else {})})
+            url = f'{self._client.base_url}/market?{query}'
+        if url:
+            event.stop()
+            with contextlib.suppress(webbrowser.Error, OSError):
+                webbrowser.open(url)
+            self.notify(tr_ui(self._lang)['n_opened'].format(url=url))
 
 
 def _format_saved_search_summary(spec: dict[str, Any], lang: str) -> str:

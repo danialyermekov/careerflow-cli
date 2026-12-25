@@ -5,7 +5,7 @@ Screen {
 }
 
 /* ─── Full-screen pixel splash & help modal ────────────────────────── */
-SplashScreen, HelpScreen, ProfessionPickerScreen, SavedSearchPickerScreen, LoginScreen {
+SplashScreen, HelpScreen, SkillScreen, ProfessionPickerScreen, SkillPickerScreen, SavedSearchPickerScreen, LoginScreen {
     background: #0A0A0B 88%;
     align: center middle;
 }

@@ -93,6 +93,7 @@ Run `careerflow` with no arguments (minimum terminal size `100×30`).
 | `g` | Global | Switch market country (`KZ` ↔ `RU`) on the fly |
 | `l` | Global | Cycle interface language (`en` → `ru` → `kk`) and save to `config.toml` |
 | `r` | Global | Clear in-memory cache and refresh live data |
+| `n` | Global | One skill: who asks for it, with what, what it pays, free courses (`1`-`3` open one, `o` opens its vacancies on the site) |
 | `?` | Global | Show keyboard shortcuts modal |
 | `q` | Global | Quit |
 
