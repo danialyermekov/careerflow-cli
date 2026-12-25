@@ -202,6 +202,7 @@ async def tool_profession_trend(
         'change_abs': change_abs,
         'change_pct': change_pct,
         'new_7d': new_7d,
+        'breaks': list(hist.get('notes') or []),  # days when a source was added or the counting rules changed
         'series': series,
         'note': note,
     }
@@ -481,7 +482,10 @@ async def run_trend(
     console.print(Panel(body, title=f'{prof_lbl} · {market_lbl} ({phrases(lang)("{n}d", n=data["days"])})', border_style='#27272A'))
 
     real_pts = [pt for pt in data['series'] if not pt.get('reconstructed')]
-    changed = [{'day': data['compared_from'], 'kind': 'changes'}]  # the last such day: the change is measured from it
+    # The breaks are known for the last 30 days; the last of all is where the comparison starts.
+    changed = data['breaks']
+    if data['compared_from'] not in [note.get('day') for note in changed]:
+        changed = [{'day': data['compared_from'], 'kind': 'changes'}, *changed]
     if len(real_pts) >= 2:
         console.print(Panel(pixel_line_chart(real_pts, width=56, lang=lang, notes=changed), title=cli['trend_chart'], border_style='#27272A'))
     return 0

@@ -152,6 +152,26 @@ def test_every_vacancy_is_somewhere_though_some_are_in_two_cities(monkeypatch: p
         ('almaty', 60, 60.0), ('astana', 30, 30.0), ('__kz_other__', 20, 20.0), ('__worldwide__', 10, 10.0)]
 
 
+@pytest.mark.parametrize('answer', [httpx.Response(503), httpx.Response(404), httpx.ReadTimeout('slow')])
+def test_the_cities_are_shown_when_the_facts_do_not_come(
+    answer: httpx.Response | Exception, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/cities':
+            if isinstance(answer, Exception):
+                raise answer
+            return httpx.Response(answer.status_code)
+        if request.url.params.get('eligibility'):
+            return httpx.Response(200, json={'total': 0, 'items': [], 'no_city': 0})
+        return httpx.Response(200, json={'total': 90, 'cities': [{'city': 'almaty', 'count': 60}], 'items': VACANCIES})
+
+    assert main(['cities', '--md'], client=CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)) == 0
+    assert '| 1 | Almaty | 60 |' in (out := capsys.readouterr().out) and 'Top skills' in out
+
+
 def test_the_whole_market_shows_what_is_counted_over_every_vacancy_of_a_city(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -177,7 +197,8 @@ def test_the_whole_market_shows_what_is_counted_over_every_vacancy_of_a_city(
 
     assert '| 1 | Almaty | 60 | 66.7% | 28 | 700 000 KZT (n=273) | Data Analyst |' in (shown := run('--md'))
     assert '| 2 | Astana | 30 | 33.3% | 9 | — | QA Engineer |' in shown and 'every posting' in shown
-    assert next(csv.DictReader(io.StringIO(run('--csv'))))['top_profession'] == 'Data Analyst'
+    first = next(csv.DictReader(io.StringIO(run('--csv'))))
+    assert (first['top_profession'], first['median_basis']) == ('Data Analyst', 'all')
     assert json.loads(run('--json'))['locations'][0]['salary']['median'] == 700000
     asked.clear()
     assert 'Top skills' in run('--md', '--level', 'middle') and '/market/cities' not in asked  # it knows no filters

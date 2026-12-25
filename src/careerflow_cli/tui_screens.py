@@ -25,7 +25,7 @@ from careerflow_cli.auth_store import save_token
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, skill_label
 from careerflow_cli.config import normalize_country
 from careerflow_cli.fit import normalize_skill
-from careerflow_cli.i18n import country_name, country_short, format_api_error, tr, tr_cli, tr_ui
+from careerflow_cli.i18n import country_market_label, country_name, country_short, format_api_error, tr, tr_cli, tr_ui
 from careerflow_cli.personal import course_lines, default_device_name
 from careerflow_cli.professions import (
     ALIASES,
@@ -238,23 +238,32 @@ class ProfessionPickerScreen(ModalScreen[str | None]):
 class SkillPickerScreen(ProfessionPickerScreen):
     """The skills of the market, the most wanted first (`n`). A skill that is not listed can be typed in full."""
 
+    # The site gives these no page of their own, because their developers have one, so its list of skills leaves them out.
+    UNLISTED: ClassVar[tuple[str, ...]] = ('java', 'go', 'c#', 'c++', 'php', '1c', 'swift', 'rust', 'ruby', 'scala', 'c', 'r')
+
     TEXTS: ClassVar[dict[str, str]] = {'title': 'skill_picker_title', 'placeholder': 'skill_picker_placeholder', 'columns': 'skill_picker'}
 
     def __init__(self, skills: list[dict[str, Any]], *, lang: str = 'en') -> None:
         super().__init__([], lang=lang)
         self._entries = [(str(row['skill']), int(row.get('open') or 0)) for row in skills if row.get('skill')]
+        listed = {name for name, _ in self._entries}
+        self._entries += [(name, 0) for name in self.UNLISTED if name not in listed]
 
     def _populate(self, query: str) -> None:
         table = self.query_one('#picker-table', DataTable)
         table.clear()
         needle = query.strip().lower()
         same = normalize_skill(needle) if needle else ''  # k8s finds Kubernetes
-        found = [(0 if name == same or skill_label(name).lower().startswith(needle) else 1, name, count) for name, count in self._entries
-                 if name == same or needle in name or needle in skill_label(name).lower()]
+        found = [(0 if normalize_skill(name) == same else 1 if skill_label(name).lower().startswith(needle) else 2, name, count)
+                 for name, count in self._entries
+                 if normalize_skill(name) == same or needle in name or needle in skill_label(name).lower()]
         self._row_keys = []
         for _, name, count in sorted(found, key=lambda row: row[0]):
-            table.add_row(skill_label(name), fmt_count(count), key=name)
+            table.add_row(skill_label(name), fmt_count(count) if count else '—', key=name)
             self._row_keys.append(name)
+        if found and needle and not any(rank == 0 for rank, _, _ in found):  # what was typed stays within reach, below what it is like
+            table.add_row(query.strip(), '—', key=query.strip())
+            self._row_keys.append(query.strip())
         if self._row_keys:
             table.move_cursor(row=0)
 
@@ -278,7 +287,7 @@ class SkillScreen(HelpScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id='help-box'):
-            yield Static(str(tr(self._lang)['skill_picker_title']), id='help-title')
+            yield Static(f"{tr(self._lang)['skill_picker_title']} · {country_market_label(self._country, self._lang)}", id='help-title')
             with VerticalScroll(id='help-scroll'):
                 yield Static(tr_ui(self._lang)['loading'], id='help-body')
             yield Static(str(tr(self._lang)['skill_hint']), id='help-hint')
@@ -318,7 +327,7 @@ class SkillScreen(HelpScreen):
 
     def on_key(self, event: Key) -> None:
         url = ''
-        if event.key.isdigit() and 1 <= int(event.key) <= len(self._courses):
+        if event.key in {'1', '2', '3'} and int(event.key) <= len(self._courses):
             url = str(self._courses[int(event.key) - 1]['course_url'])
         elif event.key == 'o':
             query = urlencode({'skill': self._skill, **({'country': self._country} if self._country != 'kz' else {})})

@@ -46,7 +46,7 @@ def load_searches(*, path: Path | None = None) -> dict[str, dict[str, Any]]:
 def _filter_value(key: str, value: Any) -> Any:
     """A number typed by hand in place of a name stays readable, so the search says what is wrong instead of failing."""
     if key in {'limit', 'missing_max'}:
-        return value if isinstance(value, int) else int(value) if str(value).isdigit() else None
+        return value if isinstance(value, int) else int(value) if str(value).isdecimal() else None
     if key == 'profession' and isinstance(value, list):
         return [str(item) for item in value]
     return value if isinstance(value, bool | str | None) else str(value)

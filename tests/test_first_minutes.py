@@ -1,5 +1,6 @@
 """What a new user meets first: the arrows, a resized window, the help, a wrong option, no terminal."""
 import asyncio
+import json
 import string
 
 import httpx
@@ -234,3 +235,102 @@ async def test_a_skill_without_courses_or_unknown(monkeypatch):
             assert 'открыть курс' not in _shown(app)
             await pilot.press('escape')
             await pilot.pause()
+
+
+@pytest.mark.parametrize(('typed', 'opened'), [('java', 'java'), ('go', 'go'), ('c', 'c'), ('postg', 'postgresql'), ('sq', 'sql'), ('k8s', 'kubernetes')])
+async def test_enter_opens_the_skill_that_was_typed(typed: str, opened: str):
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/skills':
+            names = ('javascript', 'sql', 'mongodb', 'ci/cd', 'postgresql', 'kubernetes')  # as the site lists them: no Java, Go or C
+            return httpx.Response(200, json={'items': [{'skill': name, 'open': 90 - i} for i, name in enumerate(names)]})
+        if request.url.path == '/market/skill':
+            asked.append(request.url.params['skill'])
+        return httpx.Response(404, json={})
+
+    app = CareerFlowApp(client=CareerFlowClient(retries=0, transport=httpx.MockTransport(handler)), show_splash=False, config=UserConfig(lang='en'))
+    async with app.run_test(size=(110, 50)) as pilot:
+        await pilot.press('n')
+        await _until(pilot, app, 'MongoDB')
+        await pilot.press(*typed, 'enter')
+        await _until(pilot, app, 'SKILL ON THE MARKET · Kazakhstan')
+        await pilot.pause(.1)
+        assert asked == [opened]
+
+
+async def test_a_key_that_is_a_digit_only_by_name_is_ignored():
+    client = _skill_client(httpx.Response(200, json={'items': [{'title': 'Kubernetes с нуля', 'platform': 'Stepik', 'language': 'ru', 'hours': 9, 'url': 'https://stepik.org/7'}]}))
+    app = CareerFlowApp(client=client, show_splash=False, config=UserConfig(lang='ru'))
+    async with app.run_test(size=(110, 50)) as pilot:
+        await pilot.press('n')
+        await _until(pilot, app, 'NoSQL')
+        await pilot.press(*'k8s', 'enter')
+        await _until(pilot, app, '1: открыть курс')
+        await pilot.press('²', '³', '9')  # the first two have keys of their own on a French keyboard
+        await pilot.pause()
+        assert len(app.screen_stack) == 2
+
+
+@pytest.mark.parametrize('key', ['g', 'question_mark'])
+async def test_the_market_or_a_window_changed_while_the_skills_were_loading(key: str):
+    gate = asyncio.Event()
+    asked: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/skills':
+            asked.append(request.url.params.get('country') or 'KZ')
+            await gate.wait()
+            return httpx.Response(200, json={'items': [{'skill': 'sql', 'open': 111 if asked[-1] == 'KZ' else 222}]})
+        return httpx.Response(404, json={})
+
+    app = CareerFlowApp(client=CareerFlowClient(retries=0, transport=httpx.MockTransport(handler)), show_splash=False, config=UserConfig(lang='en'))
+    async with app.run_test(size=(110, 50)) as pilot:
+        await pilot.press('n')
+        while not asked:
+            await pilot.pause(.05)
+        await pilot.press(key)
+        await pilot.pause()
+        gate.set()
+        if key == 'g':
+            await _until(pilot, app, '222')
+            assert asked == ['KZ', 'RU']
+        else:
+            await pilot.pause(.3)
+            assert type(app.screen).__name__ == 'HelpScreen'
+
+
+@pytest.mark.parametrize('width', [48, 60, 66, 80])
+@pytest.mark.parametrize('lang', ['en', 'ru', 'kk'])
+async def test_every_tab_is_in_sight_in_a_narrow_window(width: int, lang: str):
+    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig(lang=lang))
+    async with app.run_test(size=(width, 30)) as pilot:
+        await pilot.pause()
+        assert app.query_one('#tab-applications').region.right <= width
+
+
+def test_the_command_for_courses_works_in_every_shell(capsys):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={'skill': 'machine learning', 'open': 40, 'share': .1, 'new_7d': 3, 'junior': 2, 'groups': [], 'with_salary': 0, 'professions': [], 'with': []})
+    assert main(['--lang', 'en', 'skill', 'machine', 'learning'], client=CareerFlowClient(retries=0, transport=httpx.MockTransport(handler))) == 0
+    assert 'careerflow courses "machine learning"' in capsys.readouterr().out  # cmd.exe does not know single quotes
+
+
+def test_courses_for_several_skills(capsys):
+    asked: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        names = json.loads(request.content)['skills_gaps']
+        asked.append(names)
+        course = {'platform': 'Stepik', 'price_type': 'free'}
+        return httpx.Response(200, json={'courses_by_skills': {name: [{**course, 'title': f'{name} course'}] if name != 'zzz' else [] for name in names}})
+
+    def run(*argv: str) -> str:
+        assert main(['--lang', 'ru', 'courses', *argv], client=CareerFlowClient(retries=0, transport=httpx.MockTransport(handler))) == 0
+        return capsys.readouterr().out
+
+    out = run('python и sql, zzz')
+    assert asked == [['python', 'sql', 'zzz']]
+    assert 'python course' in out and 'sql course' in out and 'zzz' in out and 'адрес неизвестен' in out
+    assert [row['skill'] for row in json.loads(run('python, sql', '--json'))['courses']] == ['python', 'sql']
+    assert json.loads(run('rest api', '--json')) == {'skill': 'rest api', 'courses': [{'platform': 'Stepik', 'price_type': 'free', 'title': 'rest api course'}]}

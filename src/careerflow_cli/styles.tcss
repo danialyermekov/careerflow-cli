@@ -238,6 +238,12 @@ SplashScreen, HelpScreen, SkillScreen, ProfessionPickerScreen, SkillPickerScreen
     padding: 0 1;
 }
 
+/* All five tabs stay in sight (< 84 cols) */
+.-tiny .tab-btn {
+    min-width: 3;
+    padding: 0;
+}
+
 /* ─── Main workspace switcher ──────────────────────────────────────── */
 #switcher {
     height: 1fr;

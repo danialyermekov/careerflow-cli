@@ -13,6 +13,7 @@ from careerflow_cli.charts import GREEN, TEXT, TEXT_MUTED, TEXT_SOFT, fmt_count,
 from careerflow_cli.config import normalize_country
 from careerflow_cli.export import (
     applied_status_for,
+    applied_to_same_job,
     format_vacancy_age,
     format_vacancy_eligibility,
     format_vacancy_place,
@@ -375,6 +376,8 @@ class VacanciesTab(TuiBase):
         title = str(item.get('title') or '')
         if applied_status_for(item, self._applied_map):
             title = f'✓ {title}'
+        elif applied_to_same_job(item, self._applied_map):
+            title = f'≈ {title}'
         salary = format_vacancy_salary(item).replace('KZT', '₸')
         fit = self._vacancy_fit(item)
         if not self._saved_skills or fit.total == 0:
@@ -486,6 +489,9 @@ class VacanciesTab(TuiBase):
             st_style = STATUS_STYLES.get(app_status, TEXT_MUTED)
             out.append(f"{ui['tracked']}: ", style=TEXT_MUTED)
             out.append(f'{fmt_app_status(app_status, self._lang)}\n', style=f'bold {st_style}')
+        elif same := applied_to_same_job(item, self._applied_map):
+            out.append(f"{ui['tracked']}: ", style=TEXT_MUTED)
+            out.append(f"{ui['tracked_same'].format(status=fmt_app_status(same, self._lang))}\n", style=TEXT_SOFT)
 
         sal_compact = format_vacancy_salary(item).replace('KZT', '₸')
         if sal_compact != '—':

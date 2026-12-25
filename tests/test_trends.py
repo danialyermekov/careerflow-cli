@@ -209,3 +209,22 @@ def test_cli_trend_and_rising_json_and_md(
     c4 = CareerFlowClient(transport=httpx.MockTransport(_trend_handler), retries=0)
     assert main_mod.main(['--no-color', 'rising', 'de', '--days', '30'], client=c4) == 0
     assert 'Airflow' in capsys.readouterr().out
+
+
+def test_every_change_of_the_rules_is_marked_in_the_chart(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(main_mod, 'load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    notes: list[dict[str, object]] = [{'day': '2026-12-05', 'kind': 'rules', 'source': None}, {'day': '2026-12-11', 'kind': 'rules', 'source': None}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(_trend_handler(request).content)
+        return httpx.Response(200, json={**body, 'compared_from': '2026-12-11', **({'notes': notes} if request.url.path == '/market/history' else {})})
+
+    def run() -> str:
+        assert main_mod.main(['trend', 'de', '--days', '30'], client=CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)) == 0
+        return capsys.readouterr().out
+
+    both = run()
+    assert '5 Dec, 11 Dec' in both or 'Dec 5, Dec 11' in both, both
+    notes.clear()  # a server that does not name them
+    assert '11' in (last := run()) and '┊' in last

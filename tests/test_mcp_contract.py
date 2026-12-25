@@ -644,6 +644,7 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
         'updated': 'scalar',
     },
     'profession_trend': {
+        'breaks': [],
         'change_abs': 'scalar',
         'change_pct': 'scalar',
         'comparable_days': 'scalar',

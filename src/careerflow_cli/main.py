@@ -1250,13 +1250,13 @@ def _parse_open_indices(
     for token in tokens:
         if '-' in token and not token.startswith('-'):
             parts = token.split('-', 1)
-            if not (parts[0].isdigit() and parts[1].isdigit()):
+            if not (parts[0].isdecimal() and parts[1].isdecimal()):
                 raise ValueError(cli['open_invalid_target'].format(token=token))
             start, end = int(parts[0]), int(parts[1])
             if start < 1 or end < start:
                 raise ValueError(cli['open_invalid_target'].format(token=token))
             expanded = list(range(start, end + 1))
-        elif token.isdigit():
+        elif token.isdecimal():
             expanded = [int(token)]
         else:
             raise ValueError(cli['open_invalid_target'].format(token=token))
