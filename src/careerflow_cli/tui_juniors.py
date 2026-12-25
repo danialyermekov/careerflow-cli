@@ -55,7 +55,7 @@ class JuniorsTab(TuiBase):
             _kpi_markup(
                 country_in_short(self._country, self._lang),
                 fmt_count(data.get('in_country', 0)),
-                ui['no_experience'].format(count=fmt_count(exp.get('none', 0))),
+                ui['on_site'],
                 compact=compact_kpi,
             )
         )

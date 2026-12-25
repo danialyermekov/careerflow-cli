@@ -1772,7 +1772,7 @@ async def _run_subcommand(
         if int(snap.get('open', 0)) == 0 and not (data.get('series') or []) and country != 'kz':
             console.print(f"[{TEXT_MUTED}]{cli['market_no_data'].format(market=country_market_label(country, lang))}[/]")
             return 0
-        console.print(Panel(pixel_line_chart(data.get('series') or [], width=56, height=7, lang=lang), title=header, border_style='#3F3F46'))
+        console.print(Panel(pixel_line_chart(data.get('series') or [], width=56, height=7, lang=lang, notes=data.get('notes') or []), title=header, border_style='#3F3F46'))
         if salary and salary.get('groups'):
             console.print(salary_line(salary['groups'][0], cli))
         skills = (data.get('skills') or [])[:8]
