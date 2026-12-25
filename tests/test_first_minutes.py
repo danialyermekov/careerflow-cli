@@ -44,13 +44,28 @@ async def test_the_arrows_move_the_table_from_the_start_and_a_resize_is_drawn_to
         assert isinstance(app.focused, VerticalScroll)
 
 
-async def test_the_help_scrolls_in_a_small_window():
-    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig())
+@pytest.mark.parametrize('lang', ['en', 'ru', 'kk'])
+async def test_the_header_never_shows_a_part_of_a_number(lang):
+    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig(lang=lang))
     async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause(0.3)
+        ticker = app._base().query_one('#hud-ticker', Static)
+        for width in (60, 74, 80, 96, 100, 122, 136, 160):
+            await pilot.resize_terminal(width, 24)
+            await pilot.pause(0.2)
+            shown = str(ticker.render())
+            assert len(shown) <= ticker.size.width and (not shown or shown.startswith('3 439')), (width, shown)
+        assert '160' in shown
+
+
+@pytest.mark.parametrize('height', [16, 24])
+async def test_the_help_scrolls_in_a_small_window(height):
+    app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig())
+    async with app.run_test(size=(80, height)) as pilot:
         await pilot.press('question_mark')
         await pilot.pause()
         text = app.screen.query_one('#help-scroll', VerticalScroll)
-        assert text.max_scroll_y > 0
+        assert text.max_scroll_y > 0 and app.screen.query_one('#help-hint').region.bottom < height
         await pilot.press('end')
         await pilot.pause(0.6)
         assert text.scroll_offset.y == text.max_scroll_y
@@ -77,6 +92,7 @@ def test_without_a_terminal_the_dashboard_does_not_start(capsys):
     ['compare', 'da', 'zzzz'], ['trend', 'zzzz'], ['vacancies', '--min-salary', 'abc'], ['vacancies', '--since', '5x'],
     ['vacancies', '-o', 'list.foo'], ['skills', '--place', 'mars'], ['compare-cities', 'almaty'], ['--country', 'ru', 'market', '--place', 'kz'],
     ['match', ' '], ['salaries', '--offer', 'abc'], ['search', 'save', '!!'],
+    ['trend', ''], ['init', '--profession', 'zzzz'], ['--country', 'ru', 'config', '--place', 'ru'],
     ['report', '--country', 'ru', '--place', 'kz', '--md'], ['config', '--country', 'ru', '--place', 'kz'], ['init', '--country', 'ru', '--place', 'kz'],
 ])
 def test_a_mistake_is_explained_in_russian(argv, capsys):
@@ -89,7 +105,7 @@ def test_a_mistake_is_explained_in_russian(argv, capsys):
     (['vacancies', '--level', 'foo'], '--level: foo не подходит. Можно: junior, junior-1-3, middle, senior, lead'),
     (['trend', 'da', '--days', 'x'], 'x не подходит, нужно число'), (['trend', 'da', '--days', '1000'], '--days: от '),
     (['salaries', '--offer'], '--offer: не хватает значения'), (['search', 'save'], 'не хватает: name'),
-    (['market', '--foo'], 'неизвестный флаг или лишнее слово: --foo'), (['vacansies'], 'Возможно, vacancies'),
+    (['market', '--country', 'xx'], 'Нет такого рынка: xx'), (['market', '--foo'], 'неизвестный флаг или лишнее слово: --foo'), (['vacansies'], 'Возможно, vacancies'),
 ])
 def test_a_wrong_option_is_explained_in_russian(argv, answer, capsys):
     with pytest.raises(SystemExit) as stopped:
@@ -117,6 +133,18 @@ def test_show_compares_with_the_skills_of_the_listing_and_an_empty_answer_keeps_
     assert main(['search', 'run', 'empty'], client=nothing) == 0
     assert 'q=zzz' in capsys.readouterr().out
     assert len(load_last_vacancies()) == 1
+
+
+def test_a_misspelt_city_is_named_on_stderr_wherever_the_answer_is_empty(capsys):
+    nothing = CareerFlowClient(retries=0, transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, json={'total': 0, 'items': [], 'companies': []})))
+    assert main(['search', 'save', 'typo', '--city', 'Moscw'], client=nothing) == 0
+    capsys.readouterr()
+    for argv in (['companies', '--city', 'Moscw'], ['vacancies', '--city', 'Moscw', '--json'], ['vacancies', '--city', 'Moscw', '--csv'],
+                 ['search', 'run', 'typo', '--json'], ['new', 'typo'], ['new', 'typo', '--json']):
+        assert main(argv, client=nothing) == 0
+        said = capsys.readouterr()
+        assert said.err.count('Did you mean Moscow?') == 1 and 'Did you mean' not in said.out, argv
 
 
 def test_an_answer_that_is_no_object_is_an_error_not_a_traceback(capsys):

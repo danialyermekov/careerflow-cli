@@ -562,7 +562,7 @@ async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str
         'share_pct': _percent(data.get('share')),
         'in_country': int(data.get('in_country') or 0),
         'remote': int(data.get('remote') or 0),
-        'new_7d': int(data.get('new_7d') or 0),
+        'new_7d': data.get('new_7d'),
         'junior_open': int(data.get('junior') or 0),
         'min_sample_per_currency': MIN_SALARY_SAMPLE,
         'with_salary': int(data.get('with_salary') or 0),

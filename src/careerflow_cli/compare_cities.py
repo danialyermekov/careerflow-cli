@@ -342,6 +342,14 @@ async def tool_compare_cities(
     }
 
 
+def empty_cities(cities: list[dict[str, Any]], lang: str = 'en') -> list[str]:
+    """Why some of the compared cities have no vacancies. Cities of two markets compare only when no market is named."""
+    markets = {city_country(row['city']) for row in cities} - {None}
+    if len(markets) > 1 and any(not row['open'] and city_country(row['city']) not in {None, row['country']} for row in cities):
+        return [tr_cli(lang)['cities_two_markets']]
+    return [hint for row in cities if not row['open'] and (hint := city_hint(row['city'], row['country'], lang))]
+
+
 async def run_compare_cities(
     args: argparse.Namespace,
     console: Console,
@@ -365,9 +373,8 @@ async def run_compare_cities(
     except ValueError as err:
         print_error(console, tr_cli(lang), err)
         return 2
-    for row in data['cities']:
-        if not row['open'] and (hint := city_hint(row['city'], row['country'], lang)):
-            Console(stderr=True).print(Text(hint, style=AMBER))
+    for hint in empty_cities(data['cities'], lang):
+        Console(stderr=True).print(Text(hint, style=AMBER))
     sampled = max((row['sampled'] for row in data['cities'] if row['sampled'] < row['open']), default=0)
     sample_note = tr_cli(lang)['cities_sample'].format(count=fmt_count(sampled)) if sampled else ''
 

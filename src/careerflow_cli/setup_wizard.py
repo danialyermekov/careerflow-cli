@@ -137,10 +137,10 @@ def run_init_wizard(
             new_lang = _language(lang) if lang is not None else default_lang or current.lang
             new_place = _place(place, new_country) if place is not None else current.default_place
             new_skills = parse_skills_csv(skills) if skills is not None else list(current.skills)
-            saved_search_name = search_name.strip() if search_name and search_name.strip() else None
+            # A mistake is found before anything is written.
+            saved_search_name = validate_search_name(search_name) if search_name and search_name.strip() else None
             saved_city = normalize_city(city) if city else None
-            # A mistake in the profession is found before anything is written.
-            resolved_profs = resolve_professions(profession) if saved_search_name and profession else []
+            resolved_profs = resolve_professions(profession) if profession else []
 
         updated_cfg = UserConfig(
             lang=new_lang,
@@ -174,7 +174,7 @@ def run_init_wizard(
         print_error(console, cli, error)
         return 2
     cli = tr_cli(updated_cfg.lang)
-    if saved_search_payload and (hint := city_hint(saved_city, new_country, new_lang)):
+    if (hint := city_hint(saved_city, new_country, new_lang)):
         Console(stderr=True).print(Text(hint, style=AMBER))
 
     out: dict[str, Any] = {
@@ -184,6 +184,7 @@ def run_init_wizard(
         'default_place': updated_cfg.default_place or 'all',
         'skills': updated_cfg.skills,
         'saved_search': saved_search_payload,
+        **({'replaced': True} if replaced else {}),
     }
     if as_json:
         print(json.dumps(out, ensure_ascii=False, indent=2))

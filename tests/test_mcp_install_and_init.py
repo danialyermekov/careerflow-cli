@@ -271,6 +271,15 @@ def test_init_keeps_a_search_of_that_name_and_asks_again_for_a_wrong_city_or_pla
     assert searches['daily']['city'] == 'almaty' and searches['daily-ru']['city'] == 'moscow'
     assert run_init_wizard(console=Console(no_color=True), search_name='daily', city='astana') == 0
     assert 'Replaced search: daily' in capsys.readouterr().out
+    assert run_init_wizard(console=Console(no_color=True), search_name='daily', as_json=True) == 0
+    assert json.loads(capsys.readouterr().out)['replaced'] is True
+
+
+def test_init_changes_nothing_when_one_of_its_options_is_wrong(capsys: pytest.CaptureFixture[str]) -> None:
+    assert run_init_wizard(console=Console(no_color=True), search_name='bad/name', skills='go') == 2
+    assert run_init_wizard(console=Console(no_color=True), profession=['zzzz'], skills='go') == 2
+    assert 'Unknown profession: zzzz' in capsys.readouterr().err
+    assert not config_path().exists()
 
 
 def test_init_without_input_saves_nothing(capsys: pytest.CaptureFixture[str]) -> None:

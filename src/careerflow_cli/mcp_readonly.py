@@ -82,8 +82,8 @@ def register_readonly_market_tools(
         tool_salary_trend,
         tool_top_companies_weekly,
     )
-    from careerflow_cli.compare_cities import tool_compare_cities
-    from careerflow_cli.mcp_extras import city_note, tool_get_cities_breakdown, tool_role_brief
+    from careerflow_cli.compare_cities import empty_cities, tool_compare_cities
+    from careerflow_cli.mcp_extras import city_note, tool_get_cities_breakdown, tool_hint, tool_role_brief
     from careerflow_cli.mcp_server import (
         _compact_vacancy,
         tool_compare_professions,
@@ -478,7 +478,7 @@ def register_readonly_market_tools(
             source=source,
             country=country,
         )
-        notes = [note for row in data.get('cities') or [] for note in city_note(row['city'], row['country'], row['open']).values()]
+        notes = [tool_hint(hint) for hint in empty_cities(data.get('cities') or [])]
         return {**data, **({'note': ' '.join(notes)} if notes else {})}
 
 

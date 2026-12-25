@@ -2,6 +2,7 @@
 import contextlib
 from typing import TYPE_CHECKING, Any
 
+from rich.style import Style
 from rich.text import Text
 from textual.app import App
 from textual.css.query import NoMatches
@@ -142,14 +143,14 @@ class TuiBase(App[tuple[str, str] | None]):
             self._base().query_one('#hud-ticker', Static).update('')
             return
         ui = tr_ui(self._lang)
-        day = fmt_short_day(updated, self._lang)
-        parts = [f'[bold #FAFAFA]{fmt_count(open_n)}[/] {ui["hud_open"]}']
-        # From 120 to 125 columns the whole tab names leave no room for the second number.
-        if 96 <= self._width < 120 or self._width >= 126:
-            parts.append(f'[bold #FAFAFA]{fmt_count(jun_n)}[/] {ui["hud_junior"]}')
-        if day and (self._width >= 150 or 112 <= self._width < 120):
-            parts.append(day)
-        self._base().query_one('#hud-ticker', Static).update(' · '.join(parts))
+        number = Style(color='#FAFAFA', bold=True)
+        parts = [Text.assemble((fmt_count(count), number), f' {ui[name]}') for count, name in ((open_n, 'hud_open'), (jun_n, 'hud_junior'))]
+        if day := fmt_short_day(updated, self._lang):
+            parts.append(Text(day))
+        ticker = self._base().query_one('#hud-ticker', Static)
+        choices = [Text(' · ').join(parts[:count]) for count in range(len(parts), 0, -1)] + [Text(fmt_count(open_n), style=number)]
+        # The tabs take their width first, and it depends on the language: a number cut in half would be another number.
+        ticker.update(next((text for text in choices if text.cell_len <= ticker.content_region.width), ''))
 
     def notify(self, message: str, *, markup: bool = False, **options: Any) -> None:
         # Messages carry names, links and server errors, where a square bracket is not markup.

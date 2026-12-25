@@ -15,6 +15,7 @@ from rich.text import Text
 from careerflow_cli.api import VACANCY_LEVELS, CareerFlowClient
 from careerflow_cli.charts import GREEN, RED, TEXT_MUTED, fmt_count, new_in_week, pixel_line_chart, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
+from careerflow_cli.errors import LocalError
 from careerflow_cli.fit import canonicalize_skill, normalize_skill
 from careerflow_cli.i18n import country_market_label, fmt_short_day, tr_cli
 from careerflow_cli.phrases import phrases
@@ -88,9 +89,9 @@ async def tool_profession_trend(
     """Daily open vacancies, % change over comparable history, and 7-day new count for one profession."""
     canonical = _resolve_prof_mcp(profession)
     if not canonical:
-        raise ValueError('`profession` is required (e.g. "de", "ds", "Data Engineer").')
+        raise LocalError('`profession` is required (e.g. "de", "ds", "Data Engineer").', 'arg_required', option='profession')
     resolved_country = normalize_country(country)
-    resolved_place = market_place(place, country)
+    resolved_place = market_place(place, resolved_country)
     resolved_level = _normalize_optional_choice(level, VACANCY_LEVELS, 'level')
     clamped_days = max(7, min(_SKILLS_HISTORY_MAX_DAYS, int(days)))
 

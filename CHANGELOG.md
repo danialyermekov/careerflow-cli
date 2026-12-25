@@ -30,13 +30,13 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV, `null` in `professions --json` and MCP `market_overview`) while there is none; a change of the counting rules no longer reads as growth.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.
 - `compare-cities` and MCP `compare_cities` count formats, salaries, skills and roles over every vacancy of a city; with a filter they use the newest ones and say so. Formats are shown as shares, and `hourly` is empty where the whole city was counted. **Two markets are no longer added up, because a remote job may be open to both: `total_open` is then empty and the new `open_by_country` has each.**
-- "New for 7 days" is shown only after seven days were really counted, and means the same in every command and MCP tool.
-- A misspelt city, or a city of the other market, is named as the reason of an empty answer, with similar names; MCP answers carry a `note`. `--place kz` next to the Russian market is refused.
+- "New for 7 days" is shown only after seven days were really counted. `skill` and `city` say how many of the open vacancies appeared in the last 7 days instead.
+- A misspelt city, or a city of the other market, is named as the reason of an empty answer, with similar names, on stderr next to `--json` and `--csv`; MCP answers carry a `note`. `--place kz` next to the Russian market is refused.
 - Mistakes in options are explained in the chosen language, and `careerflow commands` describes the commands in Russian and Kazakh.
-- `init` speaks the language chosen first, asks again after a mistake instead of ending, understands names of several words ("data engineer, ml") and the options given before the command. It asks again for a city it does not know, and does not write over a saved search of the same name.
+- `init` speaks the language chosen first, asks again after a mistake instead of ending, understands names of several words ("data engineer, ml") and the options given before the command. It asks again for a city it does not know, and for another name when a saved search has it already. With options, `init` changes nothing when one of them is wrong, and `--json` has `replaced` when a saved search was written over.
 - `show` compares with the skills the list was made for; its `--json` then has no `fit.skills_used`, because the list keeps only what matched. An empty search, `search run` included, no longer replaces the last list. `search save` says when it replaced a search, `config --rm-skills` when there was no such skill, `logout` when nobody was signed in.
 - `careerflow` without a terminal ends with an error instead of starting the terminal app.
-- The terminal app: the arrows and Enter work on the table from the start, a resized window is drawn to its new size, the help scrolls and fits a narrow one, and pages open in the chosen market.
+- The terminal app: the arrows and Enter work on the table from the start, a resized window is drawn to its new size, the help scrolls and fits a small one, the header never cuts a number, and pages open in the chosen market.
 - `compare`, MCP `compare_professions` and `role_brief` show junior shares for languages too, and `null` instead of 0 where they are not known. Shell completion offers professions and cities to every command that takes them.
 
 ## [0.5.4] - 2026-12-24

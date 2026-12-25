@@ -12,7 +12,7 @@ from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
-from textual.events import Click, Key
+from textual.events import Click, Key, Resize
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, DataTable, Input, Static
 
@@ -96,6 +96,10 @@ class HelpScreen(ModalScreen[None]):
             with VerticalScroll(id='help-scroll'):
                 yield Static(_help_text(str(strings['help_body'])), id='help-body')
             yield Static(str(strings['help_close_hint']), id='help-hint')
+
+    def on_resize(self, event: Resize) -> None:
+        # The title, the hint and the frame around the text take eight lines.
+        self.query_one('#help-scroll', VerticalScroll).styles.max_height = max(3, event.size.height - 8)
 
     def on_mount(self) -> None:
         self.query_one('#help-scroll', VerticalScroll).focus()  # so the arrows, Page Down and End move the text

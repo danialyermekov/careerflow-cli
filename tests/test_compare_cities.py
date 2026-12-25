@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from careerflow_cli.api import CareerFlowClient
-from careerflow_cli.compare_cities import tool_compare_cities
+from careerflow_cli.compare_cities import empty_cities, tool_compare_cities
 from careerflow_cli.main import main
 
 
@@ -247,3 +247,13 @@ def test_a_sample_is_called_a_sample(monkeypatch: pytest.MonkeyPatch, capsys: py
     assert main(['compare-cities', 'almaty', 'astana', '--profession', 'ds'], client=_mock_client()) == 0
     out = capsys.readouterr().out
     assert '67% / 33% / 0%' in out and 'from the 6 newest vacancies' in out
+
+
+def test_cities_of_two_markets_are_told_to_go_without_a_market() -> None:
+    def row(city: str, country: str, count: int = 0) -> dict[str, object]:
+        return {'city': city, 'country': country, 'open': count}
+
+    assert empty_cities([row('almaty', 'KZ', 9), row('moscow', 'KZ')]) == ['The cities are in both markets: leave out --country to compare them.']
+    assert 'add --country ru' in empty_cities([row('samara', 'KZ'), row('moscow', 'KZ')])[0]
+    assert empty_cities([row('almaty', 'KZ', 9), row('moscow', 'RU', 9)]) == []
+    assert 'Did you mean' in empty_cities([row('almaty', 'KZ', 9), row('moscw', 'KZ')])[0]
