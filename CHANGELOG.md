@@ -26,6 +26,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `salaries [profession] --offer 650k` says where an offer stands among them: below, within or above the middle half, and how far from the median.
 - A command the site does not know yet says so, instead of "Not Found".
 - A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `show`, `--csv` and MCP name every city, `cities` counts it in both and its shares are of vacancies.
+- A job you applied to is recognised when the employer publishes it again under a new id: `vacancies` writes `same job: applied` next to it, the terminal app marks it with `≈`, MCP returns `applied_to_same_job`. It is never hidden for that.
 - A mistyped command gets a suggestion instead of the list of all commands, and a profession typed as a command the command to use. `doctor` and `breakdown` are translated in full; **`breakdown --md` prints its values in words ("no experience" for `none`)**, `--json` and `--csv` keep the names.
 - `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV, `null` in `professions --json` and MCP `market_overview`) while there is none; a change of the counting rules no longer reads as growth. The charts mark the days when a source was added or the rules changed.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.

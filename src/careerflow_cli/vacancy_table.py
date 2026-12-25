@@ -13,6 +13,7 @@ from careerflow_cli.api import source_name
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED, TEXT_SOFT, skill_label
 from careerflow_cli.export import (
     applied_status_for,
+    applied_to_same_job,
     format_vacancy_age,
     format_vacancy_eligibility,
     format_vacancy_level,
@@ -76,6 +77,8 @@ def print_vacancy_rows(
         status = applied_status_for(item, applied_map)
         if status:
             cell.append(f' [{fmt_app_status(status, lang)}]', style=f'bold {STATUS_STYLES.get(status, TEXT_MUTED)}')
+        elif same := applied_to_same_job(item, applied_map):
+            cell.append(f' [{cli["vac_same_job"].format(status=fmt_app_status(same, lang))}]', style=TEXT_MUTED)
         return cell
 
     if as_list:

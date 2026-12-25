@@ -98,8 +98,9 @@ async def test_tui_vacancies_ready_filter_saved_picker_and_applied_badge(
             return httpx.Response(200, json=SAMPLE_JUNIORS)
         if p == '/applications':
             return httpx.Response(200, json={
-                'items': [{'id': 'a1', 'source': 'hh', 'source_id': '1', 'url': 'https://hh.kz/vacancy/1', 'status': 'applied'}],
-                'summary': {'total': 1},
+                'items': [{'id': 'a1', 'source': 'hh', 'source_id': '1', 'url': 'https://hh.kz/vacancy/1', 'status': 'applied'},
+                          {'id': 'a2', 'source': 'hh', 'source_id': '77', 'title': 'Global ML Engineer', 'company': 'Acme AI', 'status': 'rejected'}],
+                'summary': {'total': 2},
             })
         if p == '/market/vacancies':
             params = dict(request.url.params)
@@ -129,6 +130,12 @@ async def test_tui_vacancies_ready_filter_saved_picker_and_applied_badge(
         assert 'Application: applied' in detail_text
         assert '600–800k ₸' in detail_text
         assert '(today)' in detail_text
+
+        # The same job was applied to in another posting: marked differently, and the inspector says why.
+        assert str(table.get_row('1')[0]).startswith('≈ ')
+        table.move_cursor(row=1)
+        await pilot.pause(0.2)
+        assert 'rejected, to another posting of this job' in ' '.join(str(app.query_one('#vac-detail-body', Static).render()).split())
 
         # Row 1 (Global ML Engineer) shows its whole place, not a cut one, and the salary and the skills have their own columns.
         assert str(table.get_cell('1', '4')) == 'Worldwide'

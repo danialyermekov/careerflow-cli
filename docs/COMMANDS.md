@@ -132,7 +132,7 @@ careerflow vacancies [flags]
 | `--sort date\|salary\|fit` | Sort order: `date` (server default), `salary` (monthly KZT-equivalent), or `fit` |
 | `--since PERIOD` | Keep postings published within `PERIOD` (e.g. `24h`, `3d`, `7d`, `2w`; sends `published_after` to the server and filters client-side) |
 | `--missing-max N` | Keep only postings with detected skills missing at most `N` skills (e.g. `1` = ready to apply) |
-| `--hide-applied` | Hide vacancies already tracked in your Applications (requires `careerflow login`) |
+| `--hide-applied` | Hide vacancies already tracked in your Applications (requires `careerflow login`). A job you applied to that is published again under a new id stays in the list, marked `same job` |
 | `--dedupe` | Merge duplicate postings of the same role across boards (same normalized title, company, city, and work format; postings with an empty company are never merged so unrelated roles are not collapsed) |
 | `--exclude-seen` / `--mark-seen` / `--seen-bucket NAME` | Skip or record shown vacancy URLs in `agent_seen.json` (shared with `careerflow seen` and MCP `manage_seen`; separate from saved-search tracking in `seen_vacancies.json`) |
 | `--limit N` | Number of vacancies to fetch (`1`–`200`; paginated in 50-item server pages; default `15`) |

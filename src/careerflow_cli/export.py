@@ -399,6 +399,23 @@ def _norm_url(url: str | None) -> str:
     return str(url or '').strip().rstrip('/')
 
 
+_LOOK_ALIKES = str.maketrans('асеорхукнвмт', 'aceopxykhbmt')
+_LEGAL_FORM = re.compile(r'\b(?:ао|тоо|ооо|оао|зао|ип|кгу|ркп|гу|llp|llc|jsc|inc|ltd|limited|plc|gmbh|тм|tm)\b')
+
+
+def _job_key(item: dict[str, Any]) -> str:
+    """The company and title compared loosely, as the market does when it counts a reposted job once (domain/postings.py on
+    the site). Empty without a company: the title alone does not tell two employers apart."""
+    def loose(text: str) -> str:
+        return ' '.join(re.sub(r'[^\w+#]+', ' ', text.translate(_LOOK_ALIKES)).split())
+
+    company = re.sub(r'\([^)]*\)|[«»"“”]', ' ', str(item.get('company') or '').lower()).strip()
+    company = re.sub(r'[.,]\s.*$', '', company)  # a department after the name
+    company = loose(_LEGAL_FORM.sub(' ', company))
+    title = loose(str(item.get('title') or '').lower())
+    return f'job:{company}|{title}' if company and title else ''
+
+
 def build_applied_map(applications: list[dict[str, Any]]) -> dict[str, str]:
     """Build lookup map from vacancy ID / URL to application status."""
     mapping: dict[str, str] = {}
@@ -410,6 +427,8 @@ def build_applied_map(applications: list[dict[str, Any]]) -> dict[str, str]:
         url = _norm_url(app.get('url'))
         if url:
             mapping[url] = status
+        if job := _job_key(app):
+            mapping.setdefault(job, status)
     return mapping
 
 
@@ -424,6 +443,14 @@ def applied_status_for(item: dict[str, Any], applied_map: dict[str, str] | None)
     if url and url in applied_map:
         return applied_map[url]
     return None
+
+
+def applied_to_same_job(item: dict[str, Any], applied_map: dict[str, str] | None) -> str | None:
+    """Status of an application to another posting of this job: employers publish one again under a new id. It is only
+    shown, never used to hide a posting: a company can also have two openings with one title."""
+    if not applied_map or applied_status_for(item, applied_map):
+        return None
+    return applied_map.get(_job_key(item))
 
 
 def _item_dedup_key(item: dict[str, Any]) -> str:

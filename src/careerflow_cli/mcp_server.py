@@ -42,6 +42,7 @@ from careerflow_cli.charts import comparable_since, new_in_week, skill_label
 from careerflow_cli.config import COUNTRIES, load_config, normalize_country
 from careerflow_cli.export import (
     applied_status_for,
+    applied_to_same_job,
     build_applied_map,
     dedupe_vacancies,
     format_vacancy_eligibility,
@@ -157,6 +158,8 @@ def _compact_vacancy(
     app_status = applied_status_for(item, applied_map) if applied_map else None
     if app_status:
         base['applied_status'] = app_status
+    elif same_job := applied_to_same_job(item, applied_map):
+        base['applied_to_same_job'] = same_job
 
     out = dict(base)
     if item.get('profession'):
