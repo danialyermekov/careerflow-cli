@@ -7,7 +7,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `vacancies --sort salary`, the sorting of the terminal app and its `Ready ≤1` cover the whole market; they used to sort the page that was loaded. Several professions together are merged in the right order.
 - `--exclude-seen`, `--hide-applied`, `--dedupe` and MCP `search_vacancies` read on until the page is full, so the second run of `vacancies --exclude-seen --mark-seen` is not empty.
 - A vacancy counts as seen only after it was shown or written: a failed request or an unwritable file loses none.
-- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market; `--csv` has a new last column, `sampled`. `compare` leaves junior figures out where they would not follow the filters.
+- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market and, without filters, shows its juniors, median salary and the profession wanted most over every vacancy; `--csv` has new last columns, `sampled`, `junior` and `top_profession`. `compare` leaves junior figures out where they would not follow the filters.
 - `courses --free` lists only free courses.
 - Errors go to stderr as plain text, and redirected output is UTF-8 on any Windows code page. **A script that read errors from stdout has to read stderr.**
 - The terminal app no longer ends when Up or Page Up is pressed in an empty list, keeps no numbers of another filter or market after a slow or failed answer, and shows one half of the data when the other half did not load. `?` lists all keys.

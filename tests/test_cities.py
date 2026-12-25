@@ -152,6 +152,36 @@ def test_every_vacancy_is_somewhere_though_some_are_in_two_cities(monkeypatch: p
         ('almaty', 60, 60.0), ('astana', 30, 30.0), ('__kz_other__', 20, 20.0), ('__worldwide__', 10, 10.0)]
 
 
+def test_the_whole_market_shows_what_is_counted_over_every_vacancy_of_a_city(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '160')
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == '/market/cities':
+            salary = {'currency': 'KZT', 'count': 273, 'median': 700000, 'p25': 500000, 'p75': 900000}
+            return httpx.Response(200, json={'items': [{'city': 'almaty', 'open': 60, 'junior': 28, 'profession': 'Data Analyst', 'salary': salary},
+                                                       {'city': 'astana', 'open': 30, 'junior': 9, 'profession': 'QA Engineer', 'salary': None}]})
+        if request.url.params.get('eligibility'):
+            return httpx.Response(200, json={'total': 0, 'items': [], 'no_city': 0})
+        cities = [{'city': 'almaty', 'count': 60}, {'city': 'astana', 'count': 30}]
+        return httpx.Response(200, json={'total': 90, 'cities': cities, 'items': VACANCIES})
+
+    def run(*argv: str) -> str:
+        assert main(['cities', *argv], client=CareerFlowClient(transport=httpx.MockTransport(handler), retries=0)) == 0
+        return capsys.readouterr().out
+
+    assert '| 1 | Almaty | 60 | 66.7% | 28 | 700 000 KZT (n=273) | Data Analyst |' in (shown := run('--md'))
+    assert '| 2 | Astana | 30 | 33.3% | 9 | — | QA Engineer |' in shown and 'every posting' in shown
+    assert next(csv.DictReader(io.StringIO(run('--csv'))))['top_profession'] == 'Data Analyst'
+    assert json.loads(run('--json'))['locations'][0]['salary']['median'] == 700000
+    asked.clear()
+    assert 'Top skills' in run('--md', '--level', 'middle') and '/market/cities' not in asked  # it knows no filters
+
 @pytest.mark.parametrize(('others', 'short', 'full'), [
     (['astana'], 'Almaty +1 · Office', 'Almaty, Astana · Office'), (None, 'Almaty · Office', 'Almaty · Office'),
     (1, 'Almaty · Office', 'Almaty · Office'), ('astana', 'Almaty · Office', 'Almaty · Office'),

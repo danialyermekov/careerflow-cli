@@ -340,7 +340,8 @@ async def _run_skills_trend(
         return None if data.get('dates') and start is None else float(skill.get('change') or 0.0)
 
     def line(skill: dict[str, Any]) -> str:
-        return _sparkline([float(share) for share in (skill.get('shares') or [])[start or 0:]])
+        # Days counted by other rules are left out here as well: a jump of the rules would look like one of the market.
+        return '—' if points(skill) is None else _sparkline([float(share) for share in (skill.get('shares') or [])[start or 0:]])
 
     if args.as_csv:
         rows = [

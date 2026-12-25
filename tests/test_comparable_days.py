@@ -59,7 +59,8 @@ def test_no_change_is_shown_until_two_days_compare(capsys: pytest.CaptureFixture
             assert expected in ' '.join(capsys.readouterr().out.split())
 
     assert main(['skills', '--trend', '--csv'], client=_client(DAYS[-1])) == 0
-    assert next(csv.DictReader(io.StringIO(capsys.readouterr().out)))['change_pp'] == ''
+    row = next(csv.DictReader(io.StringIO(capsys.readouterr().out)))
+    assert row['change_pp'] == '' and row['trend'] == '—'  # no line across the change of the rules either
     assert main(['skills', '--trend', '--csv'], client=_client(DAYS[2])) == 0
     row = next(csv.DictReader(io.StringIO(capsys.readouterr().out)))
     assert row['change_pp'] == '+0.0' and len(row['trend']) == 2
