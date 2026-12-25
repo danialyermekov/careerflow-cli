@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-25
+
 - `match --resume cv.pdf` takes the skills from a resume (PDF, DOCX or TXT), and `--save` keeps them for the other commands.
 - `match`, its tab in the terminal app and `ask` rank professions on the market of your settings (`match --country ru` for another one); they always used Kazakhstan. The plan and its vacancy counts follow the market the match was made on.
 - `match` and the terminal app say when a skill may be a misspelling (`raect (perhaps React)`) and when the ranking is only about the number of vacancies.
@@ -170,7 +172,8 @@ Other changes:
 
 - Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
 
-[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.1...v0.5.2
