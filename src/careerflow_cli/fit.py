@@ -76,7 +76,7 @@ IMPLIED: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(('django', 'flask', 'fastapi', 'pandas', 'numpy', 'scikit-learn', 'pytorch', 'tensorflow', 'pytest'), ('python',)),
     **dict.fromkeys(('spring', 'hibernate'), ('java',)), 'entity framework': ('c#',), 'unity': ('c#',),
     **dict.fromkeys(('unreal engine', 'qt'), ('c++',)), 'flutter': ('dart',), 'ruby on rails': ('ruby',),
-    **dict.fromkeys(('laravel', 'symfony', 'bitrix'), ('php',)),
+    **dict.fromkeys(('laravel', 'symfony'), ('php',)),
     **dict.fromkeys(('mysql', 'postgresql', 'ms sql server', 'oracle', 'clickhouse', 'greenplum', 'bigquery', 'snowflake', 'dbt'), ('sql',)),
     **dict.fromkeys(('deep learning', 'gradient boosting'), ('machine learning',)),
     'helm': ('kubernetes',), 'kubernetes': ('docker',), 'jenkins': ('ci/cd',),
