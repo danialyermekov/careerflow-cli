@@ -235,7 +235,8 @@ def test_personal_subcommands_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys
         if p == '/courses/filter':
             return httpx.Response(200, json={
                 'courses_by_skills': {
-                    'power bi': [{'title': 'Power BI Free', 'platform': 'YouTube', 'price_type': 'free', 'rating': 4.8, 'course_url': 'https://example.com/pbi'}]
+                    'power bi': [{'title': 'Power BI Free', 'platform': 'YouTube', 'price_type': 'free', 'rating': 4.8, 'language': 'en', 'hours': 12, 'access': 'audit',
+                                  'course_url': 'https://example.com/' + 'pbi' * 40}]
                 }
             })
         if p == '/chat/stream':
@@ -279,7 +280,8 @@ def test_personal_subcommands_end_to_end(monkeypatch: pytest.MonkeyPatch, capsys
 
     # courses
     assert main(['courses', 'power bi', '--free'], client=make_client()) == 0
-    assert 'Power BI Free' in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines()[2:] == [
+        ' 1  Power BI Free', '    YouTube · en · 12 h · free, no certificate · ★ 4.8', f"    https://example.com/{'pbi' * 40}"]
 
     # ask without env key -> exit 2
     monkeypatch.delenv('GEMINI_API_KEY', raising=False)

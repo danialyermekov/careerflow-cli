@@ -5,6 +5,7 @@ import contextlib
 import csv
 import io
 import json
+import shlex
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -577,6 +578,8 @@ async def run_skill(
     if data.get('with'):
         console.print(_share_table(cli['skill_with'].format(skill=label), cli['skill_share_vacancies'],
                                    [(skill_label(row['skill']), row) for row in data['with']], cli))
+    command = 'careerflow courses ' + shlex.quote(str(data['skill']))
+    console.print(Text(cli['skill_courses'].format(command=command), style=TEXT_MUTED))
     query = urlencode({'skill': data['skill'], **({'country': country} if country != 'kz' else {})})
     url = f'{client.base_url}/market?{query}'
     console.print(f"{cli['web_page']}: [underline #A1A1AA link={url}]{url}[/]")

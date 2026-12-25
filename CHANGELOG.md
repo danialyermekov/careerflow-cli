@@ -8,7 +8,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `--exclude-seen`, `--hide-applied`, `--dedupe` and MCP `search_vacancies` read on until the page is full, so the second run of `vacancies --exclude-seen --mark-seen` is not empty.
 - A vacancy counts as seen only after it was shown or written: a failed request or an unwritable file loses none.
 - `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market and, without filters, shows its juniors, median salary and the profession wanted most over every vacancy; `--csv` has new last columns, `sampled`, `junior` and `top_profession`. `compare` leaves junior figures out where they would not follow the filters.
-- `courses --free` lists only free courses.
+- `courses --free` lists only free courses. `courses` shows the language, the length and the whole address of each course, and `skill` names the command.
 - Errors go to stderr as plain text, and redirected output is UTF-8 on any Windows code page. **A script that read errors from stdout has to read stderr.**
 - The terminal app no longer ends when Up or Page Up is pressed in an empty list, keeps no numbers of another filter or market after a slow or failed answer, and shows one half of the data when the other half did not load. `?` lists all keys.
 - `seen mark 1 3-5` takes numbers and ranges of the last listing. Several programs can write the lists of seen vacancies at once. A search renamed on the site keeps its history.
@@ -19,7 +19,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `missing-max` above 3: when the list was not read to the end the total is shown as "at least" (`total_at_least` in `--json`).
 - Shell completion is built from the CLI itself and offers every flag.
 - `salaries` and `profession` show every level from junior to lead: how many vacancies are open and what they pay.
-- New command `skill <name>`: how many open vacancies ask for a skill, in which professions, with which other skills, and what they pay in total and by level. MCP: `skill_brief`, and `levels` in `salary_stats`.
+- New command `skill <name>`: how many open vacancies ask for a skill, in which professions, with which other skills, and what they pay in total and by level. MCP: `skill_brief`, with free courses in the language `lang`, and `levels` in `salary_stats`.
 - `profession` and MCP `role_brief` name the professions closest by skills: what is in common and what is left to learn.
 - New command `city <name>`: who is wanted in a city, with which skills, in what format, and what it pays next to the whole country.
 - `salaries` without a profession compares all of them, for one `--level` if asked; also with `--json`, `--csv` and `--md`.

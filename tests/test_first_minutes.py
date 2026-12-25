@@ -67,7 +67,7 @@ async def test_the_help_scrolls_in_a_small_window(height):
         text = app.screen.query_one('#help-scroll', VerticalScroll)
         assert text.max_scroll_y > 0 and app.screen.query_one('#help-hint').region.bottom < height
         await pilot.press('end')
-        await pilot.pause(0.6)
+        await pilot.wait_for_scheduled_animations()  # the scroll is smooth, and a busy machine takes its time
         assert text.scroll_offset.y == text.max_scroll_y
 
 

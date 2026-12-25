@@ -795,6 +795,10 @@ class CareerFlowClient:
     async def market_skill(self, skill: str, *, country: str | None = None, fresh: bool = False) -> dict[str, Any]:
         return await self._get('/market/skill', {'skill': skill, 'country': api_country_param(country)}, fresh=fresh)
 
+    async def skill_courses(self, skill: str, *, lang: str) -> dict[str, Any]:
+        """Up to three free courses for one skill, in `lang` or the closest language that has one."""
+        return await self._get('/market/skill/courses', {'skill': skill, 'lang': lang})
+
     async def market_city(self, city: str, *, fresh: bool = False) -> dict[str, Any]:
         """One city of either market: the city itself says which."""
         return await self._get('/market/city', {'city': city}, fresh=fresh)
