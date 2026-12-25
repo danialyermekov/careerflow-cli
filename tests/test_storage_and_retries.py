@@ -191,3 +191,27 @@ def test_timeout_flag_gives_up_after_one_attempt(monkeypatch: pytest.MonkeyPatch
     assert 'timeout' not in made[1]
     with pytest.raises(SystemExit):
         cli.main(['--timeout', '0', 'cities'])
+
+
+def test_match_asks_about_a_misspelling_and_ranks_on_the_market_of_the_settings(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from careerflow_cli.main import main
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en', country='ru'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    sent: list[dict[str, object]] = []
+    fit = {'Data Analyst': 0.4}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            'final_scores': {'Data Analyst': 0.5}, 'skill_scores': fit, 'top_profession': 'Data Analyst',
+            'unrecognized_skills': ['raect'], 'skill_suggestions': {'raect': 'react.js'}})
+
+    def client() -> CareerFlowClient:
+        return CareerFlowClient(transport=httpx.MockTransport(answer))
+    assert main(['match', 'python, raect'], client=client()) == 0
+    out = ' '.join(capsys.readouterr().out.split())
+    assert 'left out of the match: raect (perhaps React)' in out and 'Russia' in out and 'rare in open vacancies' not in out
+    fit['Data Analyst'] = 0
+    assert main(['match', 'python, raect', '--country', 'kz'], client=client()) == 0
+    assert 'rare in open vacancies' in ' '.join(capsys.readouterr().out.split())
+    assert [body['country'] for body in sent] == ['RU', 'KZ']

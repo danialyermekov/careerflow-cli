@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `match`, its tab in the terminal app and `ask` rank professions on the market of your settings (`match --country ru` for another one); they always used Kazakhstan. The plan and its vacancy counts follow the market the match was made on.
+- `match` and the terminal app say when a skill may be a misspelling (`raect (perhaps React)`) and when the ranking is only about the number of vacancies.
 - `vacancies --sort salary`, the sorting of the terminal app and its `Ready ≤1` cover the whole market; they used to sort the page that was loaded. Several professions together are merged in the right order.
 - `--exclude-seen`, `--hide-applied`, `--dedupe` and MCP `search_vacancies` read on until the page is full, so the second run of `vacancies --exclude-seen --mark-seen` is not empty.
 - A vacancy counts as seen only after it was shown or written: a failed request or an unwritable file loses none.

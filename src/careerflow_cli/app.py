@@ -640,6 +640,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         self._all_professions = []
         self._market_professions = []
         self._ticker_counts = (0, 0, '')
+        self._match_result = None  # the match is made again for the new market when its tab is open
         self._populate_professions_table()
         self._base().query_one('#juniors-prof-table', DataTable).clear()
         self._render_vacancies_table()
@@ -659,6 +660,9 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
             with contextlib.suppress(NoMatches):
                 if self.query_one('#switcher', ContentSwitcher).current == 'pane-vacancies':
                     self._load_vacancies(reset=True)
+        with contextlib.suppress(NoMatches):
+            if self.query_one('#switcher', ContentSwitcher).current == 'pane-match' and self._saved_skills:
+                self._run_match(', '.join(self._saved_skills))
 
     def action_cycle_lang(self) -> None:
         if isinstance(self.focused, Input):

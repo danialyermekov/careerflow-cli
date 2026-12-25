@@ -125,6 +125,7 @@ from careerflow_cli.personal import (
     APPLICATION_STATUSES,
     REJECTION_REASONS,
     extract_profile_skills,
+    match_notes,
     run_applications,
     run_apply,
     run_ask,
@@ -650,6 +651,7 @@ def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
     p_match.add_argument('--from-profile', action='store_true', help='use skills from your latest saved account recommendation')
     p_match.add_argument('--save', action='store_true', help='save these skills to your local CLI config')
     p_match.add_argument('--json', action='store_true', dest='as_json')
+    _add_country_arg(p_match)
 
     sub.add_parser('learn', help='links to interactive browser SQL and Python practice')
 
@@ -2364,19 +2366,19 @@ async def _run_subcommand(
         if args.save:
             cfg.skills = skills
             save_config(cfg)
-        data = await client.recommend(skills, lang=lang)
+        data = await client.recommend(skills, lang=lang, country=country)
         if args.as_json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return 0
         cli = tr_cli(lang)
-        unknown = [str(name) for name in data.get('unrecognized_skills') or []]
         ranked = sorted((data.get('final_scores') or {}).items(), key=lambda kv: -float(kv[1]))[:8]
         bars = [(local_profession(name, lang), float(score), f'{round(float(score) * 100)}%') for name, score in ranked]
-        console.print(Panel(pixel_bars(bars, label_width=24, accent=GREEN, max_value=1.0), title=cli['match_panel'], border_style='#27272A'))
-        if unknown:
-            console.print(f"[{AMBER}]{markup_escape(cli['match_unrecognized'].format(names=', '.join(unknown)))}[/]")
-        if unknown and len(unknown) >= len(skills):
-            console.print(cli['match_none_recognized'])
+        title = f"{cli['match_panel']} · {country_name(country, lang)}"
+        console.print(Panel(pixel_bars(bars, label_width=24, accent=GREEN, max_value=1.0), title=title, border_style='#27272A'))
+        notes, by_demand = match_notes(data, skills, lang)
+        for note in notes:
+            console.print(f'[{AMBER}]{markup_escape(note)}[/]')
+        if by_demand:
             return 0
         top_prof = data.get('top_profession')
         gap = ((data.get('roadmaps_by_profession') or {}).get(top_prof) or {}).get('gap') or {}
