@@ -16,7 +16,7 @@ import secrets
 import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Self
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 from careerflow_cli import __version__
 from careerflow_cli.config import normalize_country
@@ -1489,6 +1489,12 @@ class CareerFlowClient:
         clean = [skill.strip() for skill in skills if skill.strip()]
         response = await self._request('POST', '/recommend', repeatable=True, json={'skills': clean, 'lang': lang, 'country': country.upper()})
         return self._parse_json(response, '/recommend')
+
+    async def parse_resume(self, filename: str, content: bytes) -> dict[str, Any]:
+        """The skills and the profession named in a resume (PDF, DOCX or text). The site reads the file and does not keep it."""
+        response = await self._request('POST', '/parse-resume', repeatable=True, content=content,
+                                       headers={'X-Filename': quote(filename), 'Content-Type': 'application/octet-stream'})
+        return self._parse_json(response, '/parse-resume')
 
     async def filter_courses(
         self,
