@@ -889,25 +889,18 @@ async def run_courses(
         print(json.dumps({'skill': skill, 'courses': courses}, ensure_ascii=False, indent=2))
         return 0
     if not courses:
-        console.print(f"[{TEXT_MUTED}]{cli['courses_empty'].format(skill=skill)}[/]")
+        console.print(f"[{TEXT_MUTED}]{cli['courses_empty'].format(skill=markup_escape(skill))}[/]")
         return 0
-    tbl = Table(
-        title=cli['courses_title'].format(skill=skill_label(skill)),
-        border_style='#27272A',
-        header_style='bold #A1A1AA',
-    )
-    tbl.add_column(cli['courses_col_course'], max_width=50)
-    tbl.add_column(cli['courses_col_platform'], max_width=18)
-    tbl.add_column(cli['courses_col_price'])
-    tbl.add_column(cli['courses_col_rating'], justify='right')
-    for course in courses[:10]:
-        title = str(course.get('title') or '')
-        url = str(course.get('course_url') or '')
-        cell = Text(title, style=f'link {url}') if url else Text(title)
-        price = fmt_course_price(course.get('price_type'), lang)
-        rating = f"{float(course['rating']):.1f}" if course.get('rating') else '—'
-        tbl.add_row(cell, Text(str(course.get('platform') or '—')), price, rating)
-    console.print(tbl)
+    console.print(f"[bold #FAFAFA]{cli['courses_title'].format(skill=markup_escape(skill_label(skill)))}[/]")
+    for number, course in enumerate(courses[:10], 1):
+        price = cli['price_audit'] if course.get('access') == 'audit' else fmt_course_price(course.get('price_type'), lang)
+        facts = [course.get('platform'), course.get('language'), cli['courses_hours'].format(hours=course['hours']) if course.get('hours') else None,
+                 price, f"★ {float(course['rating']):.1f}" if course.get('rating') else None]
+        console.print(Text(f"\n{number:>2}  {course.get('title') or ''}"))
+        console.print(Text('    ' + ' · '.join(str(fact) for fact in facts if fact), style=TEXT_MUTED))
+        # The address in full and on a line of its own: a hidden link is lost in a file and in terminals without links.
+        if url := str(course.get('course_url') or ''):
+            console.print(Text(f'    {url}', style=f'{TEXT_MUTED} link {url}'), soft_wrap=True)
     return 0
 
 

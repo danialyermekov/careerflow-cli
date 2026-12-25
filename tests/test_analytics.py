@@ -249,6 +249,7 @@ def test_a_skill_shows_who_asks_for_it_and_names_an_unknown_one(
     rows = [[cell.strip() for cell in line.split('│')[1:-1]] for line in out.splitlines() if '│' in line]
     assert ['Аналитик данных', '700', '60%'] in rows and ['SQL', '900', '75%'] in rows
     assert '1 200' in out and '150 000 ₽' in out and 'https://careerflow.live/market?skill=powerbi&country=ru' in out
+    assert 'Где выучить: careerflow courses powerbi' in out
     assert main(['skill', 'zzz'], client=client) == 2
     assert 'Неизвестный навык: zzz' in capsys.readouterr().err
 

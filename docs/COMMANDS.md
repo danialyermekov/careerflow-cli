@@ -561,7 +561,7 @@ careerflow roadmap --json
 
 ### `careerflow courses <skill>`
 
-Look up catalog courses for a skill (localized in `en`/`ru`/`kk`).
+Up to ten courses for a skill in your language: where each is, how long it takes, what it costs and its address.
 
 ```bash
 careerflow courses "power bi"
