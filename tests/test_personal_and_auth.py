@@ -78,7 +78,7 @@ SAMPLE_REC_SESSION = {
         'session_id': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
         'top_profession': 'Data Analyst',
         'final_scores': {'Data Analyst': 0.85, 'Data Scientist': 0.61},
-        '_formData': {'skills': ['python', 'sql'], 'lang': 'en'},
+        '_formData': {'skills': ['python', 'sql'], 'lang': 'en', 'country': 'RU'},
         'roadmaps_by_profession': {
             'Data Analyst': {
                 'full': {'analytics': ['sql', 'tableau']},
@@ -614,7 +614,7 @@ def test_roadmap_follows_the_learning_path_and_saves_only_the_settings_asked(
             stored.update(body)
             return httpx.Response(200, json={'saved': True, 'progress': dict(stored)})
         if p == '/recommendation/learning-path':
-            assert body == {'profession': 'Data Analyst', 'skills': ['python', 'sql'], 'lang': 'en'}
+            assert body == {'profession': 'Data Analyst', 'skills': ['python', 'sql'], 'lang': 'en', 'country': 'RU'}
             return httpx.Response(200, json=path)
         if p == '/recommendation/progress-impact':
             assert body['done_skills'] == ['analytics::power bi']

@@ -67,6 +67,22 @@ _CANONICAL_DISPLAY: dict[str, str] = {
 }
 
 
+# What a skill cannot be used without, for what a person knows: the server counts the same (tests/contracts/market_rules.json).
+IMPLIED: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(('typescript', 'node.js', 'react native'), ('javascript',)),
+    **dict.fromkeys(('next.js', 'redux'), ('react.js',)),
+    'nestjs': ('node.js', 'typescript'),
+    **dict.fromkeys(('react.js', 'vue.js', 'angular.js'), ('javascript', 'html', 'css')),
+    **dict.fromkeys(('django', 'flask', 'fastapi', 'pandas', 'numpy', 'scikit-learn', 'pytorch', 'tensorflow', 'pytest'), ('python',)),
+    **dict.fromkeys(('spring', 'hibernate'), ('java',)), 'entity framework': ('c#',), 'unity': ('c#',),
+    **dict.fromkeys(('unreal engine', 'qt'), ('c++',)), 'flutter': ('dart',), 'ruby on rails': ('ruby',),
+    **dict.fromkeys(('laravel', 'symfony'), ('php',)),
+    **dict.fromkeys(('mysql', 'postgresql', 'ms sql server', 'oracle', 'clickhouse', 'greenplum', 'bigquery', 'snowflake', 'dbt'), ('sql',)),
+    **dict.fromkeys(('deep learning', 'gradient boosting'), ('machine learning',)),
+    'helm': ('kubernetes',), 'kubernetes': ('docker',), 'jenkins': ('ci/cd',),
+}
+
+
 def count_or(data: dict[str, Any], name: str, default: int) -> int:
     """A number from an answer of the server; zero is an answer too."""
     value = data.get(name)
@@ -76,6 +92,9 @@ def count_or(data: dict[str, Any], name: str, default: int) -> int:
 def normalize_skill(name: str) -> str:
     raw = ''.join(ch for ch in str(name).strip().lower() if ch not in ' ._-')
     return _SKILL_ALIASES.get(raw, raw)
+
+
+_IMPLIED_KEYS = {normalize_skill(skill): tuple(normalize_skill(name) for name in others) for skill, others in IMPLIED.items()}
 
 
 def canonicalize_skill(name: str) -> str:
@@ -112,6 +131,18 @@ def parse_skills_csv(raw: str | None) -> list[str]:
     return canonicalize_skills([s.strip() for s in raw.replace(';', ',').split(',') if s.strip()])
 
 
+def known_skills(user_skills: list[str]) -> set[str]:
+    """The normalized skills of a person with those they imply: React is not used without JavaScript."""
+    known = {normalize_skill(s) for s in user_skills if str(s).strip()}
+    waiting = list(known)
+    while waiting:
+        for skill in _IMPLIED_KEYS.get(waiting.pop(), ()):
+            if skill not in known:
+                known.add(skill)
+                waiting.append(skill)
+    return known
+
+
 @dataclass(frozen=True)
 class VacancyFit:
     matched: int
@@ -130,7 +161,7 @@ class VacancyFit:
 def compute_fit(vacancy_skills: list[str] | None, user_skills: list[str]) -> VacancyFit:
     if not vacancy_skills:
         return VacancyFit(matched=0, total=0, missing=())
-    user_set = {normalize_skill(s) for s in user_skills if str(s).strip()}
+    user_set = known_skills(user_skills)
     seen: set[str] = set()
     matched = 0
     missing: list[str] = []

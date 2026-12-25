@@ -8,10 +8,18 @@ from textual.css.query import NoMatches
 from textual.widgets import Button, ContentSwitcher, DataTable, Input, Static
 
 from careerflow_cli.api import ApiError
-from careerflow_cli.charts import GREEN, TEXT, TEXT_MUTED, TEXT_SOFT, bar_line, fmt_count, skill_label
+from careerflow_cli.charts import AMBER, GREEN, TEXT, TEXT_MUTED, TEXT_SOFT, bar_line, fmt_count, skill_label
 from careerflow_cli.config import save_config
 from careerflow_cli.i18n import fmt_short_day, fmt_vacancies_gain, format_api_error, tr, tr_ui
-from careerflow_cli.personal import extract_profile_skills, extract_roadmap, main_course, order_steps, step_dates
+from careerflow_cli.personal import (
+    extract_profile_skills,
+    extract_roadmap,
+    main_course,
+    match_notes,
+    order_steps,
+    result_country,
+    step_dates,
+)
 from careerflow_cli.professions import local_profession
 from careerflow_cli.tui_base import TuiBase
 from careerflow_cli.tui_common import _clip, _number, row_key
@@ -71,7 +79,7 @@ class MatchTab(TuiBase):
             pass
         self.query_one('#match-gap-body', Static).update(str(tr(self._lang)['plan_loading']))
         try:
-            result = await self.client.recommend(skills, lang=self._lang)
+            result = await self.client.recommend(skills, lang=self._lang, country=self._country)
         except ApiError as error:
             self.query_one('#match-gap-body', Static).update(
                 f'[#EF4444]{format_api_error(error, self._lang, default_url=self.client.base_url)}[/]'
@@ -97,7 +105,7 @@ class MatchTab(TuiBase):
             top_prof = self._match_selected_prof
             path: dict[str, Any] | None = None
             with contextlib.suppress(ApiError):
-                fetched = await self.client.learning_path(top_prof, skills, lang=self._lang)
+                fetched = await self.client.learning_path(top_prof, skills, lang=self._lang, country=result_country(result))
                 if isinstance(fetched, dict) and fetched.get('profession') == top_prof:
                     path = fetched
             self._match_paths[(top_prof, self._lang)] = path
@@ -115,7 +123,7 @@ class MatchTab(TuiBase):
     async def _load_match_path(self, profession: str, lang: str) -> None:
         path: dict[str, Any] | None = None
         with contextlib.suppress(ApiError):
-            fetched = await self.client.learning_path(profession, list(self._saved_skills), lang=lang)
+            fetched = await self.client.learning_path(profession, list(self._saved_skills), lang=lang, country=result_country(self._match_result))
             if isinstance(fetched, dict) and fetched.get('profession') == profession:
                 path = fetched
         self._match_paths[(profession, lang)] = path
@@ -168,6 +176,8 @@ class MatchTab(TuiBase):
             done_text = str(strings['plan_done_count']).format(done=len(learned), total=len(steps))
             out.append(f' · {done_text}', style=GREEN)
         out.append('\n')
+        for note in match_notes(self._match_result, self._saved_skills, self._lang)[0]:
+            out.append(note + '\n', style=AMBER)
 
         if path and path.get('steps'):
             hours = sum(int((step['path'] or {}).get('hours') or 0) for step in open_steps)
@@ -351,7 +361,8 @@ class MatchTab(TuiBase):
         impact: dict[str, Any] | None = None
         if mark_done and done_skills:
             with contextlib.suppress(ApiError):
-                impact = await self.client.progress_impact(profession, list(self._saved_skills), done_skills)
+                impact = await self.client.progress_impact(profession, list(self._saved_skills), done_skills,
+                                                           country=result_country(self._match_result))
             if impact:
                 self._match_impacts[profession] = impact
         elif not done_skills:

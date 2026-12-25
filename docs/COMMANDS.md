@@ -536,12 +536,13 @@ careerflow profession da [--json]       # detailed single-profession report with
 
 ### `careerflow match [skills]`
 
-Rank all 20 professions by your skills and show the top profession's missing skills.
+Rank all 20 professions by your skills on the market of `--country` (or of your settings) and show the top profession's missing skills. A skill that was not recognised is named, with the one it may be a misspelling of.
 
 ```bash
 careerflow match "python, sql, docker"
 careerflow match "python, sql, docker" --save        # also save skills to config.toml
 careerflow match --from-profile                      # use skills from your latest saved account session
+careerflow match "php, laravel" --country ru
 careerflow match "python, sql" --json
 ```
 

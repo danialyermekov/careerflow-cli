@@ -705,15 +705,16 @@ async def run_roadmap(
         progress = saved.get('progress') or progress
 
     skills = [str(s) for s in ((results.get('_formData') or {}).get('skills') or [])]
+    market = result_country(results)
     path: dict[str, Any] | None = None
     with contextlib.suppress(ApiError):
-        path = await client.learning_path(str(profession), skills, lang=lang)
+        path = await client.learning_path(str(profession), skills, lang=lang, country=market)
     if path is not None and path.get('profession') != profession:
         path = None
     impact: dict[str, Any] | None = None
     if changed and done_skills:
         with contextlib.suppress(ApiError):
-            impact = await client.progress_impact(str(profession), skills, done_skills)
+            impact = await client.progress_impact(str(profession), skills, done_skills, country=market)
 
     steps = order_steps(roadmap, (path or {}).get('steps') or [], list(progress.get('priority') or []))
     done_set = set(done_skills)
@@ -821,6 +822,26 @@ async def run_roadmap(
     if remind:
         console.print(f"[{TEXT_MUTED}]{cli['roadmap_remind_hint']}[/]")
     return 0
+
+
+def result_country(results: dict[str, Any] | None) -> str:
+    """The market a recommendation was made for, kept with it."""
+    return normalize_country(((results or {}).get('_formData') or {}).get('country') or 'kz')
+
+
+def match_notes(results: dict[str, Any], skills: list[str], lang: str) -> tuple[list[str], bool]:
+    """What to say about the skills of a match, and whether its ranking is only about the number of vacancies."""
+    cli = tr_cli(lang)
+    unknown = [str(name) for name in results.get('unrecognized_skills') or []]
+    meant = results.get('skill_suggestions') or {}
+    named = [cli['match_perhaps'].format(name=name, meant=skill_label(meant[name])) if meant.get(name) else name for name in unknown]
+    notes = [cli['match_unrecognized'].format(names=', '.join(named))] if unknown else []
+    fits = list((results.get('skill_scores') or {}).values())
+    if unknown and len(unknown) >= len(skills):
+        return [*notes, cli['match_none_recognized']], True
+    if fits and not any(fits):
+        return [*notes, cli['match_no_fit']], True
+    return notes, False
 
 
 def extract_roadmap(results: dict[str, Any], profession: str) -> dict[str, Any]:
@@ -948,7 +969,7 @@ async def run_ask(
             session_id = str(items[0]['id'])
     if not session_id:
         if cfg.skills:
-            rec = await client.recommend(cfg.skills, lang=lang)
+            rec = await client.recommend(cfg.skills, lang=lang, country=cfg.country)
             session_id = str(rec['session_id'])
         else:
             console.print(

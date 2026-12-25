@@ -6,6 +6,7 @@ import pytest
 
 from careerflow_cli.api import CITY_LABELS, city_country, normalize_city
 from careerflow_cli.export import CURRENCY_TO_KZT
+from careerflow_cli.fit import IMPLIED, compute_fit
 from careerflow_cli.professions import LANGUAGE_ALIASES, LANGUAGES, PROFESSIONS, profession_slug, resolve_profession
 
 RULES = json.loads((Path(__file__).parent / 'contracts' / 'market_rules.json').read_text(encoding='utf-8'))
@@ -31,3 +32,10 @@ def test_the_cli_knows_every_city_of_the_server(country: str):
 
 def test_salaries_are_compared_at_the_same_rates():
     assert RULES['currency_to_kzt'] == CURRENCY_TO_KZT
+
+
+def test_a_skill_brings_those_it_cannot_be_used_without():
+    assert {skill: list(others) for skill, others in IMPLIED.items()} == RULES['implied_skills']
+    fit = compute_fit(['react.js', 'javascript', 'css', 'typescript'], ['Next.js'])
+    assert (fit.matched, fit.missing) == (3, ('typescript',))
+    assert compute_fit(['react.js'], ['JavaScript']).missing == ('react.js',)  # not the other way round

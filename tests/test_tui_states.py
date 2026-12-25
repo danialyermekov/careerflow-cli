@@ -163,3 +163,34 @@ async def test_the_help_and_the_way_out_fit_the_smallest_screen() -> None:
         await pilot.pause(0.2)
         first = [binding.binding.key for binding in app.screen.active_bindings.values() if binding.binding.show and binding.node is app][:2]
         assert first == ['question_mark', 'q']
+
+
+@pytest.mark.asyncio
+async def test_the_match_is_made_again_for_the_other_market() -> None:
+    def answer(request: httpx.Request, params: dict[str, Any]) -> httpx.Response | None:
+        if request.url.path != '/recommend':
+            return None
+        return httpx.Response(200, json={
+            'session_id': 's', 'final_scores': {'Data Analyst': 0.5}, 'skill_scores': {'Data Analyst': 0.4}, 'top_profession': 'Data Analyst',
+            'unrecognized_skills': ['raect'], 'skill_suggestions': {'raect': 'react.js'}, '_formData': {'country': params['country']}})
+
+    app, requests = dashboard(answer, country='kz', skills=['sql', 'raect'])
+
+    def markets() -> list[str]:
+        return [params['country'] for path, params in requests if path == '/recommend']
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause(0.2)
+        await pilot.press('4')
+        await pilot.pause(0.3)
+        assert markets() == ['KZ']
+        assert 'raect (perhaps React)' in shown(app, '#match-gap-body')
+        await pilot.press('g')
+        await pilot.pause(0.3)
+        assert markets() == ['KZ', 'RU']
+        await pilot.press('1')
+        await pilot.press('g')
+        await pilot.pause(0.3)
+        assert markets() == ['KZ', 'RU']  # not on another tab: the next visit asks
+        await pilot.press('4')
+        await pilot.pause(0.3)
+        assert markets() == ['KZ', 'RU', 'KZ']

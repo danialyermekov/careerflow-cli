@@ -1485,9 +1485,9 @@ class CareerFlowClient:
             out['with_salary'] = with_salary_sum
         return out
 
-    async def recommend(self, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
+    async def recommend(self, skills: list[str], *, lang: str = 'en', country: str = 'kz') -> dict[str, Any]:
         clean = [skill.strip() for skill in skills if skill.strip()]
-        response = await self._request('POST', '/recommend', repeatable=True, json={'skills': clean, 'lang': lang})
+        response = await self._request('POST', '/recommend', repeatable=True, json={'skills': clean, 'lang': lang, 'country': country.upper()})
         return self._parse_json(response, '/recommend')
 
     async def filter_courses(
@@ -1590,16 +1590,16 @@ class CareerFlowClient:
         self.clear_cache()
         return self._parse_json(response, path)
 
-    async def learning_path(self, profession: str, skills: list[str], *, lang: str = 'en') -> dict[str, Any]:
+    async def learning_path(self, profession: str, skills: list[str], *, lang: str = 'en', country: str = 'kz') -> dict[str, Any]:
         """The profession's missing skills as one ordered path: hours and vacancies each step opens."""
         response = await self._request('POST', '/recommendation/learning-path', repeatable=True,
-                                       json={'profession': profession, 'skills': skills, 'lang': lang})
+                                       json={'profession': profession, 'skills': skills, 'lang': lang, 'country': country.upper()})
         return self._parse_json(response, '/recommendation/learning-path')
 
-    async def progress_impact(self, profession: str, skills: list[str], done_skills: list[str]) -> dict[str, Any]:
+    async def progress_impact(self, profession: str, skills: list[str], done_skills: list[str], *, country: str = 'kz') -> dict[str, Any]:
         """How many vacancies the user could apply to before and after the marked steps."""
         response = await self._request('POST', '/recommendation/progress-impact', repeatable=True,
-                                       json={'profession': profession, 'skills': skills, 'done_skills': done_skills})
+                                       json={'profession': profession, 'skills': skills, 'done_skills': done_skills, 'country': country.upper()})
         return self._parse_json(response, '/recommendation/progress-impact')
 
     # --- AI assistant (uses caller-supplied key from environment, never persisted) ---
