@@ -45,7 +45,7 @@ def city_note(city: str | None, country: str, total: int) -> dict[str, str]:
 
 def tool_hint(hint: str) -> str:
     """A hint of the CLI in the words of a tool call."""
-    return re.sub(r'add --country (\w+)', lambda found: f'pass country="{found[1].upper()}"', hint)
+    return re.sub(r'add --country (\w+)', lambda found: f'pass country="{found[1].upper()}"', hint).replace('--country', 'country')
 
 
 async def tool_role_brief(
@@ -345,6 +345,7 @@ async def tool_saved_searches(
             'shown_count': len(shown_items),
             'remaining_new': remaining_new,
             'items': [compact_fn(i) for i in shown_items],
+            **city_note(spec.get('city'), spec_country, found.total),
         }
 
     reports = list(await asyncio.gather(*(_run_one(s_name, spec) for s_name, spec in targets)))

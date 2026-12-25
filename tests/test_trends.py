@@ -91,6 +91,7 @@ async def test_mcp_profession_trend_30d_and_90d_without_422() -> None:
     async with client:
         res30 = await tool_profession_trend(client, profession='de', days=30, country='KZ')
         res90 = await tool_profession_trend(client, profession='de', days=90, country='KZ')
+        assert (await tool_profession_trend(client, profession='de', place='kz', country='Kazakhstan'))['country'] == 'KZ'
 
     assert res30['profession'] == 'Data Engineer'
     assert res30['days_counted'] == 30

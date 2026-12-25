@@ -253,6 +253,9 @@ TEXT: dict[str, dict[str, object]] = {
             'arg_required': 'missing: {option}',
             'arg_unknown': 'unknown option or extra word: {raw}',
             'err_place_market': 'The place {raw} is another market: use --country {country}.',
+            'err_place_market_config': 'The place {raw} is another market. Set both: {command}',
+            'err_fields': '{url} did not accept one of the values: check for one that is too long or empty.',
+            'cities_two_markets': 'The cities are in both markets: leave out --country to compare them.',
             'learn_title': 'Practice in the browser on CareerFlow',
             'show_title': 'Vacancy {index} of {total}',
             'match_need_skill': 'Name at least one skill, e.g. careerflow match "python, sql, docker"',
@@ -619,7 +622,7 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_count': 'Postings (n)',
             'city_page_unknown': 'No page for the city: {city}. The largest ones: careerflow cities --top 30 (--country ru for Russia).',
             'city_none': 'no open vacancies right now',
-            'city_header': '{open} open vacancies ({share}% of the country), new in 7 days: {new}, for juniors: {junior}',
+            'city_header': '{open} open vacancies ({share}% of the country), appeared in 7 days: {new}, for juniors: {junior}',
             'city_office': 'Office', 'city_hybrid': 'Hybrid', 'city_remote': 'Remote',
             'city_country_median': 'Median of the whole country: {median} (n={count})',
             'city_skills': 'Skill',
@@ -642,7 +645,7 @@ TEXT: dict[str, dict[str, object]] = {
             'skill_one': 'Shown for {skill}: the command takes one skill at a time.',
             'skill_unknown': 'Unknown skill: {skill}.',
             'skill_none': 'No open vacancy asks for {skill}',
-            'skill_header': 'asked for by {open} open vacancies ({share}%), new in 7 days: {new}, for juniors: {junior}',
+            'skill_header': 'asked for by {open} open vacancies ({share}%), appeared in 7 days: {new}, for juniors: {junior}',
             'skill_professions': 'Who is asked',
             'skill_share_profession': 'Share of the profession',
             'skill_with': 'Along with {skill}',
@@ -949,6 +952,9 @@ TEXT: dict[str, dict[str, object]] = {
             'arg_required': 'не хватает: {option}',
             'arg_unknown': 'неизвестный флаг или лишнее слово: {raw}',
             'err_place_market': 'Место {raw}: это другой рынок, добавь --country {country}.',
+            'err_place_market_config': 'Место {raw}: это другой рынок. Задай оба: {command}',
+            'err_fields': '{url} не принял одно из значений: проверь, нет ли слишком длинного или пустого.',
+            'cities_two_markets': 'Города из двух рынков: сравни их без --country.',
             'learn_title': 'Практика в браузере на CareerFlow',
             'show_title': 'Вакансия {index} из {total}',
             'match_need_skill': 'Назови хотя бы один навык, например: careerflow match "python, sql, docker"',
@@ -1315,7 +1321,7 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_count': 'Вакансий (n)',
             'city_page_unknown': 'Страницы города нет: {city}. Самые крупные: careerflow cities --top 30 (для России --country ru).',
             'city_none': 'сейчас нет открытых вакансий',
-            'city_header': 'открытых вакансий: {open} ({share}% по стране), новых за 7 дней: {new}, для джуниоров: {junior}',
+            'city_header': 'открытых вакансий: {open} ({share}% по стране), появились за 7 дней: {new}, для джуниоров: {junior}',
             'city_office': 'Офис', 'city_hybrid': 'Гибрид', 'city_remote': 'Удалённо',
             'city_country_median': 'Медиана по всей стране: {median} (n={count})',
             'city_skills': 'Навык',
@@ -1338,7 +1344,7 @@ TEXT: dict[str, dict[str, object]] = {
             'skill_one': 'Показан навык {skill}: команда берёт по одному навыку.',
             'skill_unknown': 'Неизвестный навык: {skill}.',
             'skill_none': 'Ни одна открытая вакансия не требует {skill}',
-            'skill_header': 'требуют в {open} открытых вакансиях ({share}%), новых за 7 дней: {new}, для джуниоров: {junior}',
+            'skill_header': 'требуют в {open} открытых вакансиях ({share}%), появились за 7 дней: {new}, для джуниоров: {junior}',
             'skill_professions': 'У кого просят',
             'skill_share_profession': 'Доля в профессии',
             'skill_with': 'Вместе с {skill}',
@@ -1645,6 +1651,9 @@ TEXT: dict[str, dict[str, object]] = {
             'arg_required': 'жетіспейді: {option}',
             'arg_unknown': 'белгісіз жалау немесе артық сөз: {raw}',
             'err_place_market': '{raw} орны басқа нарық: --country {country} қос.',
+            'err_place_market_config': '{raw} орны: бұл басқа нарық. Екеуін де көрсет: {command}',
+            'err_fields': '{url} мәндердің бірін қабылдамады: тым ұзын не бос мән жоқ па, тексер.',
+            'cities_two_markets': 'Қалалар екі нарықтан: оларды --country қоспай салыстыр.',
             'learn_title': 'CareerFlow браузеріндегі практика',
             'show_title': 'Вакансия {index} / {total}',
             'match_need_skill': 'Кемінде бір дағды ата, мысалы: careerflow match "python, sql, docker"',
@@ -2011,7 +2020,7 @@ TEXT: dict[str, dict[str, object]] = {
             'salaries_col_count': 'Бос орын (n)',
             'city_page_unknown': 'Бұл қаланың беті жоқ: {city}. Ең ірілері: careerflow cities --top 30 (Ресей үшін --country ru).',
             'city_none': 'қазір ашық бос орын жоқ',
-            'city_header': 'ашық бос орын: {open} (ел бойынша {share}%), 7 күндегі жаңасы: {new}, джуниорларға: {junior}',
+            'city_header': 'ашық бос орын: {open} (ел бойынша {share}%), 7 күнде шыққаны: {new}, джуниорларға: {junior}',
             'city_office': 'Кеңсе', 'city_hybrid': 'Гибрид', 'city_remote': 'Қашықтан',
             'city_country_median': 'Бүкіл ел бойынша медиана: {median} (n={count})',
             'city_skills': 'Дағды',
@@ -2034,7 +2043,7 @@ TEXT: dict[str, dict[str, object]] = {
             'skill_one': '{skill} дағдысы көрсетілді: команда бір дағдыны ғана қабылдайды.',
             'skill_unknown': 'Белгісіз дағды: {skill}.',
             'skill_none': 'Бірде-бір ашық бос орын {skill} талап етпейді',
-            'skill_header': '{open} ашық бос орында талап етіледі ({share}%), 7 күндегі жаңасы: {new}, джуниорларға: {junior}',
+            'skill_header': '{open} ашық бос орында талап етіледі ({share}%), 7 күнде шыққаны: {new}, джуниорларға: {junior}',
             'skill_professions': 'Кімнен талап етіледі',
             'skill_share_profession': 'Мамандықтағы үлесі',
             'skill_with': '{skill} дағдысымен бірге',
@@ -2141,6 +2150,8 @@ def format_api_error(error: Exception, lang: str = 'en', *, default_url: str = '
         return cli['err_not_offered'].format(url=url)
     if kind == 'auth':
         return cli['err_auth']
+    if status == 422 and str(error).startswith('Invalid request fields'):  # the server does not say which
+        return cli['err_fields'].format(url=url)
     return str(error)
 
 

@@ -41,6 +41,15 @@ _FOOTER_KEYS = {
 SPLASH_SECONDS = 0.85  # how long the logo stays once the numbers are here; any key closes it earlier
 
 
+class Ticker(Static):
+    """The numbers of the market in the header: as many as fit beside the tabs."""
+
+    def on_resize(self) -> None:
+        app = self.app
+        if isinstance(app, CareerFlowApp) and app.is_mounted:
+            app._render_ticker()
+
+
 class TabPanes(ContentSwitcher):
     """The open tab. Its panels have their new size here, which the app itself is told about too early to draw to."""
 
@@ -138,7 +147,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
                 yield Button('[3] VACANCIES', id='tab-vacancies', classes='tab-btn')
                 yield Button('[4] MATCH', id='tab-match', classes='tab-btn')
                 yield Button('[5] APPS', id='tab-applications', classes='tab-btn')
-            yield Static(id='hud-ticker')
+            yield Ticker(id='hud-ticker')
 
         with TabPanes(initial=self._initial_tab, id='switcher'):
             # ─── TAB 1: MARKET ────────────────────────────────────────

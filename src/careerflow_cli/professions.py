@@ -294,10 +294,13 @@ _MARKET_NAMES = {
 }
 
 
-def check_place_market(raw: str | None, country: str) -> None:
+def check_place_market(raw: str | None, country: str, *, for_config: bool = False) -> None:
     """`--place kz` means "in the country", so next to the Russian market it would show Russia under the name of Kazakhstan."""
     named = next((code for code, names in _MARKET_NAMES.items() if str(raw or '').strip().lower() in names), None)
     if named and named != country.lower():
+        if for_config:  # `--country` before the command is for one run; the saved market has an option of its own
+            command = f'careerflow config --country {named} --place {raw}'
+            raise LocalError(f"Place '{raw}' is in another market: {command}", 'err_place_market_config', raw=raw, command=command)
         raise LocalError(f"Place '{raw}' is in another market: use --country {named}.", 'err_place_market', raw=raw, country=named)
 
 

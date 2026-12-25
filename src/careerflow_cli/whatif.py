@@ -155,7 +155,7 @@ async def tool_what_if_skills(
         except ProfessionNotFoundError as err:
             raise ValueError(f'Unknown profession "{profession}". Valid professions: {", ".join(PROFESSIONS)}.') from err
     prof_param = profession_value(professions)
-    resolved_place = market_place(place, country)
+    resolved_place = market_place(place, resolved_country)
     resolved_city = normalize_city(city)
     resolved_fmt = _norm_choice(work_format, WORK_FORMATS, 'work_format')
     resolved_elig = _norm_choice(eligibility, ELIGIBILITY_VALUES, 'eligibility')

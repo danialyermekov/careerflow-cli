@@ -287,6 +287,7 @@ def _timeout_arg(value: str) -> float:
 # What argparse says, and the text of the same mistake in the chosen language.
 _USAGE_ERRORS = (
     (r"argument (?P<option>.+?): invalid choice: '?(?P<raw>.*?)'? \(choose from (?P<allowed>.*)\)", 'arg_choice'),
+    (r"argument .+?: Unknown country '(?P<raw>.*)'\. Use: .*", 'init_bad_country'),
     (r"argument (?P<option>.+?): invalid \w+ value: '(?P<raw>.*)'", 'arg_value'),
     (r'argument (?P<option>.+?): expected (?:one|at least one|\d+) arguments?', 'arg_missing'),
     (r'argument (?P<option>.+?): must be (?P<low>\d+) to (?P<high>\d+)(?: seconds)?', 'arg_range'),
@@ -326,7 +327,7 @@ class _Parser(argparse.ArgumentParser):
         super().error(message)
 
 
-def _typed_language(argv: list[str] | None) -> str:
+def _typed_language(argv: list[str] | None, configured: str) -> str:
     """The language of the messages about the command itself, which cannot be read as a whole."""
     typed = sys.argv[1:] if argv is None else argv
     for index, word in enumerate(typed):
@@ -334,7 +335,7 @@ def _typed_language(argv: list[str] | None) -> str:
         chosen = value or (typed[index + 1] if index + 1 < len(typed) else '')
         if name == '--lang' and chosen in LANGS:
             return chosen
-    return load_config().lang
+    return configured
 
 
 def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
@@ -1044,6 +1045,9 @@ async def run_new_searches(
             send_notification(title, preview)
 
     reports, all_new, all_new_fits = await check_once()
+    for (_, spec), report in zip(targets, reports, strict=True):
+        if not report['total']:
+            _hint_city(spec.get('city'), normalize_country(spec.get('country') or 'kz'), lang)
     notify_reports(reports)
 
     if output_path is not None:
@@ -1155,6 +1159,12 @@ def _market_counts(snapshot: dict[str, Any], country: str, cli: dict[str, str]) 
         local=fmt_count(snapshot.get('country', 0)),
         remote=fmt_count(snapshot.get('remote', 0)),
     )
+
+
+def _hint_city(city: str | None, country: str, lang: str) -> None:
+    """Say on stderr why a city found nothing: stdout is for the data, or names no filters."""
+    if hint := city_hint(city, country, lang):
+        Console(stderr=True).print(Text(hint, style=AMBER))
 
 
 def _nothing_found(args: argparse.Namespace, professions: list[str], country: str, lang: str) -> str:
@@ -1459,8 +1469,8 @@ async def _run_subcommand(
 ) -> int:
     if args.command != 'report':  # it may cover both markets and checks this itself
         check_place_market(getattr(args, 'place', None), country)
-    if args.command in {'me', 'whatif', 'roi'} and (hint := city_hint(getattr(args, 'city', None), country, lang)):
-        Console(stderr=True).print(Text(hint, style=AMBER))
+    if args.command in {'me', 'whatif', 'roi', 'companies'}:
+        _hint_city(getattr(args, 'city', None), country, lang)
 
     if args.command == 'learn':
         base = client.base_url
@@ -1482,7 +1492,7 @@ async def _run_subcommand(
             cfg.country = normalize_country(args.cfg_country)
             changed = True
         if args.cfg_place is not None:
-            check_place_market(args.cfg_place, cfg.country)
+            check_place_market(args.cfg_place, cfg.country, for_config=True)
             cfg.default_place = '' if args.cfg_place.lower() == 'all' else (normalize_place(args.cfg_place) or '')
             changed = True
         if args.cfg_skills is not None:
@@ -1900,8 +1910,7 @@ async def _run_subcommand(
             }
             replaced = args.name.strip() in load_searches()
             saved = save_search(args.name, spec)
-            if hint := city_hint(args.city, country, lang):
-                Console(stderr=True).print(Text(hint, style=AMBER))
+            _hint_city(args.city, country, lang)
             console.print(
                 f"[bold #16A34A]{cli['search_replaced' if replaced else 'search_saved']}[/] [bold #FAFAFA]{args.name}[/] · "
                 f'{_format_search_filters(saved, lang)}'
@@ -1935,6 +1944,8 @@ async def _run_subcommand(
             )
             if items:
                 save_last_vacancies(items)
+            elif output_path is not None or args.as_json or args.as_csv or args.as_md:
+                _hint_city(spec.get('city'), normalize_country(spec.get('country') or 'kz'), lang)
             if output_path is not None:
                 added, skipped, total_rows = export_vacancies_to_file(
                     output_path,
@@ -2222,6 +2233,8 @@ async def _run_subcommand(
                     fits = [merged_fits[i] for i in order] if merged_fits is not None else None
         if items:  # an empty answer leaves the last list, so `open 1` still opens what is on the screen
             save_last_vacancies(items)
+        elif output_path is not None or args.as_json or args.as_csv or args.as_md:
+            _hint_city(args.city, country, lang)
 
         def remember() -> None:
             """Called once the list has been shown or written: after a failure these postings are new again."""
@@ -2467,9 +2480,9 @@ def _in_terminal() -> bool:
 
 
 def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
-    parser = build_parser(_typed_language(argv))
-    args = parser.parse_args(argv)
     cfg = load_config()
+    parser = build_parser(_typed_language(argv, cfg.lang))
+    args = parser.parse_args(argv)
     lang = args.lang or cfg.lang
     country = normalize_country(getattr(args, 'country', None) or cfg.country)
     # The variable is read here too: the sign-in of careerflow.live must not go to the server it names.
