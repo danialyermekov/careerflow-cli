@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from careerflow_cli.api import (
     BREAKDOWN_DIMENSIONS,
@@ -207,12 +207,12 @@ def register_readonly_market_tools(
         name='skill_brief',
         description=(
             'One skill on the market: open vacancies asking for it, 7d new, junior, salaries (with n) in total and by level, '
-            'professions that ask for it, skills asked for along with it.'
+            'professions that ask for it, skills asked for along with it, free courses in `lang`.'
         ),
         **tool_opts,
     )
-    async def skill_brief(skill: str, country: _CountryParam = 'KZ') -> dict[str, Any]:
-        return await safe_wrap(tool_skill_brief)(get_client(), skill=skill, country=country)
+    async def skill_brief(skill: str, country: _CountryParam = 'KZ', lang: Literal['en', 'ru', 'kk'] = 'en') -> dict[str, Any]:
+        return await safe_wrap(tool_skill_brief)(get_client(), skill=skill, country=country, lang=lang)
 
     @server.tool(
         name='compare_professions',

@@ -5,6 +5,7 @@ allowed ONLY in a minor release (`0.X.0`) with an explicit note in `CHANGELOG.md
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +174,10 @@ def _contract_mock_client(*, authenticated: bool = False) -> CareerFlowClient:
                 'professions': [{'profession': 'Data Analyst', 'slug': 'data-analyst', 'open': 25, 'share': .29}],
                 'with': [{'skill': 'sql', 'open': 30, 'share': .75}],
             })
+        if path == '/market/skill/courses':
+            assert dict(request.url.params) == {'skill': 'python', 'lang': 'ru'}
+            return httpx.Response(200, json={'skill': 'python', 'items': [
+                {'title': 'Python', 'platform': 'Stepik', 'language': 'ru', 'level': 'Beginner', 'hours': 45, 'access': None, 'url': 'https://stepik.org/1'}]})
         if path == '/market/juniors':
             return httpx.Response(
                 200,
@@ -558,6 +563,7 @@ EXPECTED_SCHEMAS: dict[str, dict[str, Any]] = {
     'skill_brief': {
         'asked_with': [{'open': 'scalar', 'share_pct': 'scalar', 'skill': 'scalar'}],
         'country': 'scalar',
+        'free_courses': [{'access': 'scalar', 'hours': 'scalar', 'language': 'scalar', 'level': 'scalar', 'platform': 'scalar', 'title': 'scalar', 'url': 'scalar'}],
         'in_country': 'scalar',
         'junior_open': 'scalar',
         'levels': [{'groups': [{'count': 'scalar', 'currency': 'scalar', 'median': 'scalar', 'p25': 'scalar', 'p75': 'scalar', 'period': 'scalar'}], 'level': 'scalar', 'open': 'scalar', 'with_salary': 'scalar'}],
@@ -877,7 +883,7 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
             'compare_professions': await tool_compare_professions(client, professions=['da', 'ds'], country='KZ'),
             'top_skills': await tool_top_skills(client, profession='da', country='KZ'),
             'salary_stats': await tool_salary_stats(client, profession='da', country='KZ'),
-            'skill_brief': await tool_skill_brief(client, skill='python', country='KZ'),
+            'skill_brief': await tool_skill_brief(client, skill='python', country='KZ', lang='ru'),
             'get_cities_breakdown': await tool_get_cities_breakdown(client, profession='da', country='KZ'),
             'get_my_profile': await tool_get_my_profile(client),
             'saved_searches': await tool_saved_searches(client, action='list', compact_fn=_compact_vacancy),
@@ -903,3 +909,14 @@ async def test_all_mcp_tool_response_key_schemas_match_snapshot(tmp_path: Path, 
 
     for name, expected_shape in EXPECTED_SCHEMAS.items():
         assert _key_shape(actual[name]) == expected_shape, f'Response key contract drifted for MCP tool `{name}`'
+
+
+def test_skill_brief_without_courses_still_answers():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/market/skill/courses':
+            return httpx.Response(503)
+        return httpx.Response(200, json={'skill': 'python', 'open': 40, 'share': .1})
+
+    client = CareerFlowClient(retries=0, transport=httpx.MockTransport(handler))
+    answer = asyncio.run(tool_skill_brief(client, skill='python'))
+    assert answer['open'] == 40 and answer['free_courses'] is None

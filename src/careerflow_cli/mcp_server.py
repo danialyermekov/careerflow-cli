@@ -540,8 +540,8 @@ async def tool_salary_stats(
     }
 
 
-async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str = 'KZ') -> dict[str, Any]:
-    """One skill on the market: demand, pay in total and by level, who asks for it and along with what."""
+async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str = 'KZ', lang: str = 'en') -> dict[str, Any]:
+    """One skill on the market: demand, pay in total and by level, who asks for it, along with what, and free courses."""
     resolved_country = normalize_country(country)
     asked = (skill or '').strip()
     if not asked:
@@ -554,6 +554,10 @@ async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str
         if error.status_code != 404 or error.kind == 'not_offered':
             raise
         raise ValueError(f'Unknown skill: "{asked[:60]}". Pass one skill name, e.g. "python", "k8s" or "power bi".') from None
+    try:
+        courses = (await client.skill_courses(str(data.get('skill') or asked), lang=lang)).get('items')
+    except ApiError:
+        courses = None  # the market of the skill is worth having without them
     return {
         'updated': data.get('updated'),
         'country': resolved_country.upper(),
@@ -576,6 +580,7 @@ async def tool_skill_brief(client: CareerFlowClient, *, skill: str, country: str
             {'skill': row.get('skill'), 'open': int(row.get('open') or 0), 'share_pct': _percent(row.get('share'))}
             for row in data.get('with') or []
         ],
+        'free_courses': courses,
         'shares_note': 'share_pct: of all open vacancies; in professions, of that profession\'s own; in asked_with, of the '
                        'vacancies that ask for this skill.',
     }
