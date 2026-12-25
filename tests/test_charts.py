@@ -70,3 +70,15 @@ def test_formatting_helpers():
     assert fmt_signed(-5)[0] == '-5'
     assert fmt_signed(0)[0] == '0'
     assert skill_label('postgresql') == 'PostgreSQL' and skill_label('python') == 'Python'
+
+
+def test_the_chart_marks_the_days_whose_numbers_do_not_compare() -> None:
+    points = [{'day': f'2026-12-{day}', 'open': 100 + day} for day in range(18, 26)]
+    rules = [{'day': day, 'kind': 'rules', 'source': None} for day in ('2026-12-18', '2026-12-19', '2026-12-25')]
+    *rows, last = pixel_line_chart(points, width=50, lang='ru', notes=rules).plain.split('\n')
+    assert last == '┊ 19 дек, 25 дек: изменились правила подсчёта'  # nothing is before the first day, so it needs no mark
+    assert max(row.count('┊') for row in rows) == 2
+    source = {'day': '2026-12-20', 'kind': 'source', 'source': 'hh'}
+    assert 'sources or counting rules' in pixel_line_chart(points, width=80, notes=[*rules, source]).plain
+    assert all(len(row) <= 30 for row in pixel_line_chart(points, width=30, notes=[*rules, source]).plain.split('\n'))
+    assert '┊' not in pixel_line_chart(points, width=50, notes=[{'day': '2026-11-01', 'kind': 'rules'}]).plain

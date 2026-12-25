@@ -13,7 +13,7 @@ from rich.markup import escape as markup_escape
 from rich.table import Table
 from rich.text import Text
 
-from careerflow_cli.api import MAX_VACANCIES_LIMIT, CareerFlowClient, city_label, city_slugs, source_name
+from careerflow_cli.api import MAX_VACANCIES_LIMIT, ApiError, CareerFlowClient, city_label, city_slugs, source_name
 from careerflow_cli.charts import GREEN, TEXT_MUTED, fmt_count, fmt_money, skill_label
 from careerflow_cli.config import UserConfig, normalize_country
 from careerflow_cli.console import print_error
@@ -26,7 +26,7 @@ from careerflow_cli.me import (
     is_monthly_or_annual_salary,
 )
 from careerflow_cli.phrases import phrases
-from careerflow_cli.professions import format_professions, profession_value, resolve_professions
+from careerflow_cli.professions import format_professions, local_profession, profession_value, resolve_professions
 
 DEFAULT_CITIES_LIMIT = 200
 DEFAULT_CITIES_TOP = 15
@@ -117,6 +117,19 @@ async def fetch_location_counts(
     return {key: count for key, count in counts.items() if count > 0}
 
 
+async def fetch_city_facts(client: CareerFlowClient, country: str) -> dict[str, dict[str, Any]]:
+    """What is counted over every vacancy of a city: `junior`, the most wanted `profession` and the median `salary`.
+    Only for the market as a whole; empty for a server that does not count them."""
+    try:
+        data = await client.market_cities(country=country)
+    except ApiError as error:
+        if error.status_code in {404, 405}:
+            return {}
+        raise
+    return {str(row['city']): {name: row.get(name) for name in ('junior', 'profession', 'salary')}
+            for row in data.get('items') or [] if 'junior' in row}
+
+
 def compute_city_breakdown(
     items: list[dict[str, Any]],
     *,
@@ -201,6 +214,11 @@ def compute_city_breakdown(
     return rows[: max(1, top)]
 
 
+def _shown_medians(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The median over every vacancy of the city where the server has it, else the one of the sample."""
+    return [row['salary']] if row.get('salary') else [] if 'salary' in row else row['medians']
+
+
 def _format_formats(row: dict[str, Any]) -> str:
     return f"{row['office']} / {row['hybrid']} / {row['remote']}" if row['sampled'] else '—'
 
@@ -250,7 +268,9 @@ async def run_cities(
     counts = await fetch_location_counts(
         client, data, profession=profession, level=level, source=source, country=eff_country,
     ) if total_open else {}
-    rows = compute_city_breakdown(items, lang=lang, top=top, counts=counts, total=total_open)
+    facts = {} if profession or level or source or not total_open else await fetch_city_facts(client, eff_country)
+    rows = [{**row, **facts.get(row['key'], {})}
+            for row in compute_city_breakdown(items, lang=lang, top=top, counts=counts, total=total_open)]
 
     payload: dict[str, Any] = {
         'country': eff_country.upper(),
@@ -269,7 +289,8 @@ async def run_cities(
     if getattr(args, 'as_csv', False):
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(['location', 'open', 'share_pct', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills', 'sampled'])
+        writer.writerow(['location', 'open', 'share_pct', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills', 'sampled',
+                         'junior', 'top_profession'])
         for r in rows:
             writer.writerow([
                 r['location'],
@@ -279,27 +300,33 @@ async def run_cities(
                 r['hybrid'],
                 r['remote'],
                 r['with_salary'],
-                _format_medians(r['medians']),
+                _format_medians(_shown_medians(r)),
                 ', '.join(r['top_skills']),
                 r['sampled'],
+                r.get('junior', ''),
+                r.get('profession') or '',
             ])
         sys.stdout.write(buf.getvalue())
         return 0
 
     say = phrases(lang)
-    footnote = cli['cities_footnote'].format(count=fmt_count(len(items)))
+    footnote = cli['cities_footnote'] + ' ' + (cli['cities_facts'] if facts else cli['cities_sampled'].format(count=fmt_count(len(items))))
+
+    def details(row: dict[str, Any]) -> tuple[str, str, str]:
+        if not facts:
+            return _format_formats(row), _format_medians(row['medians']), ', '.join(row['top_skills']) or '—'
+        junior, wanted = row.get('junior'), row.get('profession')
+        return ('—' if junior is None else fmt_count(junior), _format_medians(_shown_medians(row)) if 'salary' in row else '—',
+                local_profession(wanted, lang) if wanted else '—')
+
     if getattr(args, 'as_md', False):
         lines = [
-            (f"| # | {cli['cities_col_location']} | {say('Open')} | {say('Share')} | {say('O / H / R')} "
-            f"| {cli['cities_col_salary']} | {say('Top skills')} |"),
+            (f"| # | {cli['cities_col_location']} | {say('Open')} | {say('Share')} | {cli['cities_col_junior'] if facts else say('O / H / R')} "
+            f"| {cli['cities_col_salary']} | {cli['cities_col_wanted'] if facts else say('Top skills')} |"),
             '| ---: | --- | ---: | ---: | ---: | --- | --- |',
         ]
         for idx, r in enumerate(rows, start=1):
-            lines.append(
-                f"| {idx} | {r['location']} | {r['open']} | {r['share_pct']}% "
-                f"| {_format_formats(r)} | {_format_medians(r['medians'])} "
-                f"| {', '.join(r['top_skills']) or '—'} |"
-            )
+            lines.append(f"| {idx} | {r['location']} | {r['open']} | {r['share_pct']}% | {' | '.join(details(r))} |")
         lines += ['', f'_{footnote}_']
         sys.stdout.write('\n'.join(lines) + '\n')
         return 0
@@ -329,21 +356,21 @@ async def run_cities(
     tbl.add_column(cli['cities_col_location'], style='bold #FAFAFA')
     tbl.add_column(cli['col_open'], justify='right')
     tbl.add_column(cli['col_share'], justify='right', style=TEXT_MUTED)
-    tbl.add_column(cli['col_formats'], justify='right', style=TEXT_MUTED)
+    tbl.add_column(cli['cities_col_junior' if facts else 'col_formats'], justify='right', style=TEXT_MUTED)
     tbl.add_column(cli['cities_col_salary'])
-    tbl.add_column(cli['col_skills'], max_width=28, style=TEXT_MUTED)
+    tbl.add_column(cli['cities_col_wanted' if facts else 'col_skills'], max_width=28, style=TEXT_MUTED)
 
     for idx, r in enumerate(rows, start=1):
-        sal_str = _format_medians(r['medians'])
+        middle, sal_str, last = details(r)
         sal_cell = Text(sal_str, style=GREEN if sal_str != '—' else TEXT_MUTED)
         tbl.add_row(
             str(idx),
             markup_escape(r['location']),
             fmt_count(r['open']),
             f"{r['share_pct']}%",
-            _format_formats(r),
+            middle,
             sal_cell,
-            markup_escape(', '.join(r['top_skills'])) or '—',
+            markup_escape(last),
         )
 
     console.print(tbl)

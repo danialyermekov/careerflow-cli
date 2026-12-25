@@ -143,8 +143,10 @@ class MarketTab(TuiBase):
             )
 
         chart_w, chart_h = self._zone_size('#market-trend-zone', 0.65, 0.3)
+        notes = [note for note in history.get('notes') or [] if chart_h > 5]
         base.query_one('#market-trend-chart', Static).update(
-            pixel_line_chart(series, width=chart_w, height=max(3, chart_h - 1), lang=self._lang, empty=ui['no_series'])
+            pixel_line_chart(series, width=chart_w, height=max(3, chart_h - (2 if notes else 1)), lang=self._lang,
+                             empty=ui['no_series'], notes=notes)
         )
         self._render_skill_bars('#market-skills-zone', '#market-skills-bars', 'skills', history.get('skills') or [])
 

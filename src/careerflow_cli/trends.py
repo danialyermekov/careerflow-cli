@@ -481,8 +481,9 @@ async def run_trend(
     console.print(Panel(body, title=f'{prof_lbl} · {market_lbl} ({phrases(lang)("{n}d", n=data["days"])})', border_style='#27272A'))
 
     real_pts = [pt for pt in data['series'] if not pt.get('reconstructed')]
+    changed = [{'day': data['compared_from'], 'kind': 'changes'}]  # the last such day: the change is measured from it
     if len(real_pts) >= 2:
-        console.print(Panel(pixel_line_chart(real_pts, width=56, lang=lang), title=cli['trend_chart'], border_style='#27272A'))
+        console.print(Panel(pixel_line_chart(real_pts, width=56, lang=lang, notes=changed), title=cli['trend_chart'], border_style='#27272A'))
     return 0
 
 

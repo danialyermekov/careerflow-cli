@@ -173,7 +173,7 @@ async def tool_get_cities_breakdown(
     limit: int = 150,
 ) -> dict[str, Any]:
     """Compare cities using authoritative server `cities` counts, plus sample-based format, salary, and skill stats."""
-    from careerflow_cli.cities import compute_city_breakdown, fetch_location_counts
+    from careerflow_cli.cities import compute_city_breakdown, fetch_city_facts, fetch_location_counts
 
     resolved_country = normalize_country(country)
     resolved_prof = profession_value(resolve_professions(profession)) if profession else None
@@ -195,6 +195,7 @@ async def tool_get_cities_breakdown(
     counts = await fetch_location_counts(
         client, data, profession=resolved_prof, level=resolved_level, source=resolved_source, country=resolved_country,
     ) if total_open else {}
+    facts = {} if resolved_prof or resolved_level or resolved_source or not total_open else await fetch_city_facts(client, resolved_country)
     locations = [
         {
             'location': row['location'],
@@ -202,6 +203,7 @@ async def tool_get_cities_breakdown(
             'open': row['open'],
             'count_source': 'server',
             'share_pct': row['share_pct'],
+            **facts.get(row['key'], {}),
             'sampled_open': row['sampled'],
             **({
                 'sample_formats': {'office': row['office'], 'hybrid': row['hybrid'], 'remote': row['remote']},
@@ -227,6 +229,7 @@ async def tool_get_cities_breakdown(
             'Open counts and shares cover the full market; a job open in several cities is counted in each, so shares can add up to more than 100%. '
             f'sample_formats, sample_salaries (min {MIN_SALARY_SAMPLE} per currency, month/annual only), '
             f'and sample_top_skills are computed from {len(items)} sampled postings.'
+            + (' junior, profession (wanted most) and salary cover every posting of a city.' if facts else '')
         ),
         'top_cities_note': TOP_CITIES_NOTE,
         'locations': locations,

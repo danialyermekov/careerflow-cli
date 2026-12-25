@@ -10,7 +10,7 @@ from typing import Any
 
 from rich.text import Text
 
-from careerflow_cli.i18n import fmt_short_day
+from careerflow_cli.i18n import fmt_short_day, tr_cli
 
 GREEN = '#16A34A'
 GREEN_DIM = '#15803D'
@@ -140,8 +140,10 @@ def pixel_line_chart(
     accent: str = GREEN,
     lang: str = 'en',
     empty: str = 'No daily series available yet.',
+    notes: Collection[dict[str, Any]] = (),
 ) -> Text:
-    """Draw a high-resolution Braille line chart of the open vacancies by day, `width` cells wide with its axis."""
+    """Draw a high-resolution Braille line chart of the open vacancies by day, `width` cells wide with its axis. `notes` are
+    the days when a source was added or the counting rules changed: each is a vertical line, explained in the last line."""
     out = Text(no_wrap=True)
     if not points:
         out.append(empty, style=TEXT_MUTED)
@@ -173,12 +175,16 @@ def pixel_line_chart(
             for s in range(steps + 1):
                 plot(round(x0 + (x1 - x0) * s / steps), round(y0 + (y1 - y0) * s / steps))
 
+    order = [str(point.get('day', '')) for point in points]
+    jumps = {str(note.get('day')): note.get('kind') for note in notes if str(note.get('day')) in order[1:]}
+    columns = {round(order.index(day) * (plot_w - 1) / (len(order) - 1)) for day in jumps}
+
     marks = {min(height - 1, y_to_px(tick) // 4): fmt_count(tick) for tick in ticks}
     for row_idx, row in enumerate(canvas):
         out.append(f'{marks.get(row_idx, "").rjust(label_w)}  ', style=TEXT_MUTED)
         blank = '┈' if row_idx in marks else ' '
-        for mask in row:
-            out.append(chr(0x2800 + mask) if mask else blank, style=accent if mask else TRACK)
+        for column, mask in enumerate(row):
+            out.append(chr(0x2800 + mask) if mask else '┊' if column in columns else blank, style=accent if mask else TRACK)
         out.append('\n')
 
     days = [fmt_short_day(str(point.get('day', '')), lang) for point in points]
@@ -188,6 +194,11 @@ def pixel_line_chart(
     gap = max(1, plot_w - len(first) - len(middle) - len(last))
     left = gap // 2 if middle else gap
     out.append(' ' * (label_w + 2) + first + ' ' * left + middle + ' ' * (gap - left) + last, style=TEXT_MUTED)
+    if jumps:
+        key = 'chart_rules' if set(jumps.values()) == {'rules'} else 'chart_changes'
+        note = Text('┊ ' + tr_cli(lang)[key].format(days=', '.join(fmt_short_day(day, lang) for day in sorted(jumps)[-3:])), style=TEXT_MUTED)
+        note.truncate(width, overflow='ellipsis')
+        out.append('\n').append_text(note)
     return out
 
 

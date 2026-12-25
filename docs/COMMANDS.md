@@ -318,7 +318,7 @@ careerflow companies da --json
 
 ### `careerflow cities [profession ...]`
 
-Compare cities and remote eligibility buckets (`Worldwide`, `KZ listed` / `Russia listed`) by open postings, work-format split (`O / H / R`), monthly/annual salary medians (`n >= 5` per currency; hourly counts reported separately), and top 3 skills per location. `Open` and `Share` are counted by the server over the whole market; formats, salaries and skills come from the newest `--limit` postings, and `sampled` in `--csv` and `--json` says how many of them are in the location. A job open in several cities is counted in each, so the shares can add up to more than 100%.
+Compare cities and remote eligibility buckets (`Worldwide`, `KZ listed` / `Russia listed`) by open postings, work-format split (`O / H / R`), monthly/annual salary medians (`n >= 5` per currency; hourly counts reported separately), and top 3 skills per location. `Open` and `Share` are counted by the server over the whole market. Without filters the table shows, over every vacancy of a city, how many are for juniors, the median salary and the profession wanted most; with a filter the formats, salaries and skills come from the newest `--limit` postings, and `sampled` in `--csv` and `--json` says how many of them are in the location. A job open in several cities is counted in each, so the shares can add up to more than 100%.
 
 ```bash
 careerflow cities
