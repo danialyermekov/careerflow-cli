@@ -6,6 +6,7 @@ import json
 import math
 import os
 import platform
+import re
 import time
 import webbrowser
 from datetime import date, timedelta
@@ -396,7 +397,7 @@ def _expand_apply_targets(raw_targets: list[str], *, lang: str) -> list[str | in
         for tok in tokens:
             if '-' in tok and not tok.startswith('-'):
                 left, right = tok.split('-', 1)
-                if not (left.isdigit() and right.isdigit()):
+                if not (left.isdecimal() and right.isdecimal()):
                     raise ValueError(cli['apply_invalid_target'])
                 start, end = int(left), int(right)
                 if start < 1 or end < start:
@@ -407,7 +408,7 @@ def _expand_apply_targets(raw_targets: list[str], *, lang: str) -> list[str | in
                     if idx not in seen_indices:
                         seen_indices.add(idx)
                         expanded.append(idx)
-            elif tok.lstrip('-').isdigit():
+            elif tok.lstrip('-').isdecimal():
                 idx = int(tok)
                 if idx not in seen_indices:
                     seen_indices.add(idx)
@@ -882,6 +883,8 @@ def course_lines(courses: list[dict[str, Any]], lang: str) -> list[Text]:
         lines += [Text(f"\n{number:>2}  {course.get('title') or ''}"), Text('    ' + ' · '.join(str(fact) for fact in facts if fact), style=TEXT_MUTED)]
         if url := str(course.get('course_url') or ''):
             lines.append(Text(f'    {url}', style=f'{TEXT_MUTED} link {url}'))
+        else:
+            lines.append(Text(f"    {cli['courses_no_url']}", style=TEXT_MUTED))
     return lines
 
 
@@ -897,18 +900,24 @@ async def run_courses(
         print_error(console, cli, cli['courses_missing_skill'])
         return 2
     filters = {'price_types': ['free']} if args.free else {}
-    data = await client.filter_courses([skill], lang=lang, filters=filters)
+    # The server takes a phrase for one skill: "python and sql" would find the courses of one of them only.
+    names = list(dict.fromkeys(name.strip() for name in re.split(r',|\s(?:and|и|және)\s', skill) if name.strip())) or [skill]
+    data = await client.filter_courses(names, lang=lang, filters=filters)
     by_skill = data.get('courses_by_skills') or {}
-    courses = by_skill.get(skill) or by_skill.get(skill.lower()) or next(iter(by_skill.values()), [])
+    found = {name: by_skill.get(name) or by_skill.get(name.lower()) or [] for name in names}
+    if len(names) == 1 and not found[names[0]]:
+        found[names[0]] = next(iter(by_skill.values()), [])
     if args.as_json:
+        courses = found[names[0]] if len(names) == 1 else [{'skill': name, **course} for name in names for course in found[name]]
         print(json.dumps({'skill': skill, 'courses': courses}, ensure_ascii=False, indent=2))
         return 0
-    if not courses:
-        console.print(f"[{TEXT_MUTED}]{cli['courses_empty'].format(skill=markup_escape(skill))}[/]")
-        return 0
-    console.print(f"[bold #FAFAFA]{cli['courses_title'].format(skill=markup_escape(skill_label(skill)))}[/]")
-    for line in course_lines(courses[:10], lang):
-        console.print(line, soft_wrap=True)
+    for name, courses in found.items():
+        if not courses:
+            console.print(f"[{TEXT_MUTED}]{cli['courses_empty'].format(skill=markup_escape(name))}[/]")
+            continue
+        console.print(f"[bold #FAFAFA]{cli['courses_title'].format(skill=markup_escape(skill_label(name)))}[/]")
+        for line in course_lines(courses, lang):
+            console.print(line, soft_wrap=True)
     return 0
 
 

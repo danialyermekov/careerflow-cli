@@ -7,8 +7,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 - `vacancies --sort salary`, the sorting of the terminal app and its `Ready ≤1` cover the whole market; they used to sort the page that was loaded. Several professions together are merged in the right order.
 - `--exclude-seen`, `--hide-applied`, `--dedupe` and MCP `search_vacancies` read on until the page is full, so the second run of `vacancies --exclude-seen --mark-seen` is not empty.
 - A vacancy counts as seen only after it was shown or written: a failed request or an unwritable file loses none.
-- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market and, without filters, shows its juniors, median salary and the profession wanted most over every vacancy; `--csv` has new last columns, `sampled`, `junior` and `top_profession`. `compare` leaves junior figures out where they would not follow the filters.
-- `courses --free` lists only free courses. `courses` shows the language, the length and the whole address of each course, and `skill` names the command.
+- `market <role> --place/--level` and the Market tab show the salary of the same vacancies. `cities` counts each city over the whole market and, without filters, shows its juniors, median salary and the profession wanted most over every vacancy; `--csv` has new last columns, `sampled`, `junior`, `top_profession` and `median_basis` (`all` or `sample`). `compare` leaves junior figures out where they would not follow the filters.
+- `courses --free` lists only free courses. `courses` takes several skills (`"python, sql"`) and shows the language, the length and the whole address of each course, and `skill` names the command.
 - Errors go to stderr as plain text, and redirected output is UTF-8 on any Windows code page. **A script that read errors from stdout has to read stderr.**
 - The terminal app no longer ends when Up or Page Up is pressed in an empty list, keeps no numbers of another filter or market after a slow or failed answer, and shows one half of the data when the other half did not load. `?` lists all keys.
 - `seen mark 1 3-5` takes numbers and ranges of the last listing. Several programs can write the lists of seen vacancies at once. A search renamed on the site keeps its history.
@@ -27,6 +27,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 - A command the site does not know yet says so, instead of "Not Found".
 - A job open in several cities is one vacancy that every city has: `--city` finds it in each, the list shows "Almaty +1", `show`, `--csv` and MCP name every city, `cities` counts it in both and its shares are of vacancies.
 - A job you applied to is recognised when the employer publishes it again under a new id: `vacancies` writes `same job: applied` next to it, the terminal app marks it with `≈`, MCP returns `applied_to_same_job`. It is never hidden for that.
+- The terminal app shows all five tabs from 48 columns on.
 - A mistyped command gets a suggestion instead of the list of all commands, and a profession typed as a command the command to use. `doctor` and `breakdown` are translated in full; **`breakdown --md` prints its values in words ("no experience" for `none`)**, `--json` and `--csv` keep the names.
 - `report`, `skills --trend`, `market` and `professions` measure a change from the first comparable day and show "—" (an empty `change_pp` in CSV, `null` in `professions --json` and MCP `market_overview`) while there is none; a change of the counting rules no longer reads as growth. The charts mark the days when a source was added or the rules changed.
 - New cities: 6 in Kazakhstan and 25 in Russia, as on careerflow.live.

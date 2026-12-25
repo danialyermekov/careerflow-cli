@@ -5,7 +5,6 @@ import contextlib
 import csv
 import io
 import json
-import shlex
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -587,7 +586,8 @@ async def run_skill(
         console.print(part)
     if not data.get('open'):
         return 0
-    command = 'careerflow courses ' + shlex.quote(str(data['skill']))
+    name = str(data['skill'])
+    command = f'careerflow courses "{name}"' if ' ' in name else f'careerflow courses {name}'  # cmd.exe knows only double quotes
     console.print(Text(cli['skill_courses'].format(command=command), style=TEXT_MUTED))
     query = urlencode({'skill': data['skill'], **({'country': country} if country != 'kz' else {})})
     url = f'{client.base_url}/market?{query}'

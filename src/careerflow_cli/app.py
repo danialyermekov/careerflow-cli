@@ -316,9 +316,11 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
     def _apply_responsive(self, width: int, height: int) -> None:
         self._width = width  # `self.size` is still the previous one while a resize is handled
         self._narrow = width < 120
+        self._tiny = width < 84
         self._short = height < 36
         base = self._base()
         base.set_class(self._narrow, '-narrow')
+        base.set_class(self._tiny, '-tiny')
         base.set_class(self._short, '-short')
         if self.is_mounted:
             self._update_hud_chrome()
@@ -367,7 +369,7 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
         ):
             num = ('market', 'juniors', 'vacancies', 'match', 'applications').index(key) + 1
             btn = base.query_one(f'#{btn_id}', Button)
-            new_label = f'[{num}]{tabs_dict[key]}' if self._narrow else f'[{num}] {tabs_dict[key]}'
+            new_label = f'[{num}]' if self._width < 64 else f'[{num}]{tabs_dict[key]}' if self._narrow else f'[{num}] {tabs_dict[key]}'
             if str(btn.label) != new_label:
                 btn.label = new_label
                 btn.refresh(layout=True)
@@ -599,11 +601,16 @@ class CareerFlowApp(MarketTab, JuniorsTab, VacanciesTab, MatchTab, ApplicationsT
 
     @work(exclusive=True, group='skill')
     async def _pick_skill(self) -> None:
-        country = self._country
-        try:
-            skills = (await self.client.market_skills(country=country)).get('items') or []
-        except ApiError as error:
-            self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+        while True:
+            country = self._country
+            try:
+                skills = (await self.client.market_skills(country=country)).get('items') or []
+            except ApiError as error:
+                self.notify(format_api_error(error, self._lang, default_url=self.client.base_url), severity='error')
+                return
+            if country == self._country:
+                break  # else the market was changed meanwhile, and this is the list of the other one
+        if len(self.screen_stack) > 1:  # another window was opened while the list was loading
             return
         picked = await self.push_screen_wait(SkillPickerScreen(skills, lang=self._lang))
         if picked:

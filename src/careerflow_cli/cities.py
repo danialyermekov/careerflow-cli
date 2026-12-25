@@ -119,13 +119,11 @@ async def fetch_location_counts(
 
 async def fetch_city_facts(client: CareerFlowClient, country: str) -> dict[str, dict[str, Any]]:
     """What is counted over every vacancy of a city: `junior`, the most wanted `profession` and the median `salary`.
-    Only for the market as a whole; empty for a server that does not count them."""
+    Only for the market as a whole; empty when the server does not count them or does not answer."""
     try:
         data = await client.market_cities(country=country)
-    except ApiError as error:
-        if error.status_code in {404, 405}:
-            return {}
-        raise
+    except ApiError:  # the counts are worth showing without them
+        return {}
     return {str(row['city']): {name: row.get(name) for name in ('junior', 'profession', 'salary')}
             for row in data.get('items') or [] if 'junior' in row}
 
@@ -290,7 +288,7 @@ async def run_cities(
         buf = io.StringIO()
         writer = csv.writer(buf)
         writer.writerow(['location', 'open', 'share_pct', 'office', 'hybrid', 'remote', 'with_salary', 'median_salary', 'top_skills', 'sampled',
-                         'junior', 'top_profession'])
+                         'junior', 'top_profession', 'median_basis'])
         for r in rows:
             writer.writerow([
                 r['location'],
@@ -305,18 +303,21 @@ async def run_cities(
                 r['sampled'],
                 r.get('junior', ''),
                 r.get('profession') or '',
+                'all' if r.get('salary') else 'sample' if _shown_medians(r) else '',
             ])
         sys.stdout.write(buf.getvalue())
         return 0
 
     say = phrases(lang)
     footnote = cli['cities_footnote'] + ' ' + (cli['cities_facts'] if facts else cli['cities_sampled'].format(count=fmt_count(len(items))))
+    if facts and any('salary' not in row and row['medians'] for row in rows):
+        footnote += ' ' + cli['cities_no_facts'].format(count=fmt_count(len(items)))
 
     def details(row: dict[str, Any]) -> tuple[str, str, str]:
         if not facts:
             return _format_formats(row), _format_medians(row['medians']), ', '.join(row['top_skills']) or '—'
         junior, wanted = row.get('junior'), row.get('profession')
-        return ('—' if junior is None else fmt_count(junior), _format_medians(_shown_medians(row)) if 'salary' in row else '—',
+        return ('—' if junior is None else fmt_count(junior), _format_medians(_shown_medians(row)),
                 local_profession(wanted, lang) if wanted else '—')
 
     if getattr(args, 'as_md', False):

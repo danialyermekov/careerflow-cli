@@ -59,6 +59,7 @@ class TuiBase(App[tuple[str, str] | None]):
 
         # Layout state
         self._narrow: bool = False
+        self._tiny: bool = False
         self._short: bool = False
         self._latest_history: dict[str, Any] | None = None
         self._latest_salary: dict[str, Any] | None = None

@@ -56,7 +56,7 @@ From version 0.5.1 the CLI can write these settings itself: `careerflow mcp inst
 - `what_if_skills` — simulate adding 1+ skills (`add_skills`) to your current stack (`skills`, optional -> saved profile) via two server `/market/vacancies/match` calls; returns exact before/after `exact`/`ready`/`matched` counts, deltas, and compact newly unlocked vacancies (no descriptions)
 - `compare_professions` — side-by-side comparison of 2–6 professions (`open`, `in_country`, `remote`, 7d new, juniors, salaries, sources, top 5 skills)
 - `top_skills` — most demanded skills across the market or one profession
-- `profession_trend` — daily open-vacancy trend, `%` change, and 7-day new count for one profession (`days=7..90`, returns `days_counted`, `comparable_days`, and `insufficient_history` when comparable days `< 2` or open `< 5`)
+- `profession_trend` — daily open-vacancy trend, `%` change, and 7-day new count for one profession (`days=7..90`, returns `days_counted`, `breaks` (days when a source was added or the counting rules changed), `comparable_days`, and `insufficient_history` when comparable days `< 2` or open `< 5`)
 - `skill_trend` — daily vacancy share and percentage-point (`change_pp`) trend for specified skills (`days=7..90`, optional profession, `min_sample=5`)
 - `rising_skills` — top rising (`>= +1.0 pp`) and falling (`<= -1.0 pp`) skills matching the website & Telegram digest rule (`days=7..90`, `min_sample=5`, `insufficient_history` guard)
 - `salary_stats` — monthly `p25` / `median` / `p75` by currency (`KZT`/`RUB`/`USD`/`EUR`), in total and for every level (`levels`), filterable by place and level (includes `updated`, `min_sample_per_currency: 5`; `with_salary` counts month/annual postings only and excludes hourly)
