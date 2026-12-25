@@ -4,6 +4,7 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `match --resume cv.pdf` takes the skills from a resume (PDF, DOCX or TXT), and `--save` keeps them for the other commands.
 - `match`, its tab in the terminal app and `ask` rank professions on the market of your settings (`match --country ru` for another one); they always used Kazakhstan. The plan and its vacancy counts follow the market the match was made on.
 - `match` and the terminal app say when a skill may be a misspelling (`raect (perhaps React)`) and when the ranking is only about the number of vacancies.
 - Skills that cannot be used without another one bring it: React counts as JavaScript, HTML and CSS, Django as Python, MySQL as SQL. The site counts the same.

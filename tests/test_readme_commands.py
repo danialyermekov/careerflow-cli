@@ -39,6 +39,7 @@ def test_readme_commands_are_not_refused(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
     monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(skills=['python']))
     monkeypatch.chdir(tmp_path)
+    (tmp_path / 'cv.pdf').write_bytes(b'%PDF')  # the resume of the examples
     for argv in commands('README.md'):
         if argv[0] in LIVE or '--watch' in argv:
             continue

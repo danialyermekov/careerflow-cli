@@ -10,6 +10,7 @@ import re
 import time
 import webbrowser
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from rich.console import Console
@@ -39,6 +40,7 @@ from careerflow_cli.professions import local_profession, resolve_profession
 from careerflow_cli.vacancies_store import load_last_vacancies
 
 APPLICATION_STATUSES = ('applied', 'interview', 'offer', 'rejected', 'no_response')
+MAX_RESUME_BYTES = 8 * 1024 * 1024  # what the site accepts
 REJECTION_REASONS = ('skills', 'experience', 'english', 'other', 'unknown')
 STATUS_STYLES = {
     'applied': '#A1A1AA',
@@ -111,6 +113,27 @@ async def extract_profile_skills(client: CareerFlowClient) -> list[str]:
     form_data = results.get('_formData') or {}
     raw = form_data.get('skills') or []
     return [str(s).strip() for s in raw if str(s).strip()]
+
+
+async def resume_skills(client: CareerFlowClient, path: str) -> tuple[list[str], str | None]:
+    """The skills in a resume file and the profession it names, as the site reads them."""
+    file = Path(path).expanduser()
+    try:
+        if file.stat().st_size > MAX_RESUME_BYTES:
+            raise LocalError(f'{file.name} is larger than 8 MB.', 'resume_too_large', name=file.name)
+        content = file.read_bytes()
+    except OSError as error:
+        raise LocalError(f'Cannot open {path}: {error.strerror or error}', 'resume_not_opened', path=path) from error
+    try:
+        parsed = await client.parse_resume(file.name, content)
+    except ApiError as error:
+        if error.status_code not in {400, 413}:
+            raise
+        raise LocalError(f'Cannot read {file.name}. It has to be a PDF, DOCX or TXT without a password.', 'resume_unreadable', name=file.name) from error
+    skills = [str(skill) for skill in parsed.get('skills') or []]
+    if not skills:
+        raise LocalError(f'No skills found in {file.name}. A scan has no text: name them in the command.', 'resume_no_skills', name=file.name)
+    return skills, str(parsed.get('role') or '') or None
 
 
 async def run_login(

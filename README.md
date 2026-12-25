@@ -134,6 +134,7 @@ careerflow city astana                  # who is wanted in a city and what it pa
 careerflow salaries --level middle      # all professions side by side
 careerflow salaries ml --country ru     # p25, median, p75 with sample size
 careerflow match "python, sql, excel"   # which professions fit you
+careerflow match --resume cv.pdf        # the same, with the skills of your resume
 careerflow roadmap                      # what to learn next, with free courses (after careerflow login)
 careerflow search save da-astana --profession da --city astana   # search sync shares it with your account
 careerflow new da-astana --watch 300 --notify

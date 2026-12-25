@@ -127,6 +127,7 @@ from careerflow_cli.personal import (
     REJECTION_REASONS,
     extract_profile_skills,
     match_notes,
+    resume_skills,
     run_applications,
     run_apply,
     run_ask,
@@ -648,8 +649,10 @@ def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
     p_new.add_argument('--notify', action='store_true', help='send OS desktop notification when new vacancies appear')
 
     p_match = sub.add_parser('match', help='rank IT professions by your comma-separated skills')
-    p_match.add_argument('skills', nargs='?', default=None, help='comma-separated skills, e.g. "python, sql, docker" (omit with --from-profile)')
-    p_match.add_argument('--from-profile', action='store_true', help='use skills from your latest saved account recommendation')
+    p_match.add_argument('skills', nargs='?', default=None, help='comma-separated skills, e.g. "python, sql, docker" (omit with --from-profile or --resume)')
+    p_match_from = p_match.add_mutually_exclusive_group()
+    p_match_from.add_argument('--resume', default=None, metavar='PATH', help='take the skills from a resume (PDF, DOCX or TXT); the site reads the file and does not keep it')
+    p_match_from.add_argument('--from-profile', action='store_true', help='use skills from your latest saved account recommendation')
     p_match.add_argument('--save', action='store_true', help='save these skills to your local CLI config')
     p_match.add_argument('--json', action='store_true', dest='as_json')
     _add_country_arg(p_match)
@@ -2350,7 +2353,13 @@ async def _run_subcommand(
         return await run_telegram(args, console, client, lang)
 
     if args.command == 'match':
-        if args.skills is not None:
+        resume_role: str | None = None
+        from_resume: list[str] = []
+        if args.resume is not None:
+            from_resume, resume_role = await resume_skills(client, args.resume)
+            typed = [s.strip() for s in (args.skills or '').replace(';', ',').split(',') if s.strip()]
+            skills = list(dict.fromkeys([*typed, *from_resume]))
+        elif args.skills is not None:
             skills = [s.strip() for s in args.skills.replace(';', ',').split(',') if s.strip()]
             if not skills:
                 print_error(console, tr_cli(lang), tr_cli(lang)['match_need_skill'])
@@ -2369,9 +2378,14 @@ async def _run_subcommand(
             save_config(cfg)
         data = await client.recommend(skills, lang=lang, country=country)
         if args.as_json:
+            if args.resume is not None:
+                data = {**data, 'resume': {'profession': resume_role, 'skills': from_resume}}
             print(json.dumps(data, ensure_ascii=False, indent=2))
             return 0
         cli = tr_cli(lang)
+        if from_resume:
+            named = f'{local_profession(resume_role, lang)} · ' if resume_role else ''
+            console.print(f"[{TEXT_MUTED}]{cli['resume_found']}:[/] {markup_escape(named + ', '.join(from_resume))}")
         ranked = sorted((data.get('final_scores') or {}).items(), key=lambda kv: -float(kv[1]))[:8]
         bars = [(local_profession(name, lang), float(score), f'{round(float(score) * 100)}%') for name, score in ranked]
         title = f"{cli['match_panel']} · {country_name(country, lang)}"
