@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.6] - 2027-01-01
+
 - `careerflow --help` fits about one screen: the main commands with a description, the others by name, in the language of the settings.
 - `vacancies --help` and `search save --help` list the options in groups, and a mistake no longer prints all of them.
 - `vacancies --fit` names the missing skills in an 80-column window, and a long company name takes two lines at most.
@@ -11,6 +13,15 @@ All notable changes to `careerflow-cli` are documented in this file.
 - A misspelt option or skill gets a suggestion, a global option after the command is shown in its place, and a missing argument names its values.
 - Without a sign-in, `roadmap`, `applications`, `apply`, `history` and `telegram` say so instead of speaking of an expired token.
 - `commands` leaves the flags out of a window under 100 columns (`--all` shows them), and `compare` leaves out rows without any number.
+- `search sync` no longer deletes local searches after a sign-in to another account, and keeps a search saved while it was running.
+- `apply --status/--note` updates a vacancy that is already tracked, and MCP `track_application` with only a note no longer resets the status to `applied`.
+- `export --append` keeps the `;` delimiter of the file and refuses a file without an `id` or `url` column. Text that a spreadsheet would run as a formula is escaped.
+- `--min-salary` takes `500 000`, `500,000` and `500к`; an unclear number such as `1.5` without `k` or `m` is an error.
+- `mcp install` reads settings with a BOM and keeps symlinks and file permissions.
+- Skills match the names of the site: T-SQL counts as MS SQL Server, PySpark as Spark, .NET as C#.
+- Hourly pay no longer enters the monthly medians of `me` and `roi`, and `report --days 90` works.
+- `new --watch` goes on after a network error, and `--hide-applied` warns when the applications could not be loaded.
+- `roadmap --json` and `config --sync-skills --json` print JSON for an empty result too, Ctrl+C leaves `init` cleanly, and a damaged `credentials.json` is copied before it is replaced.
 
 ## [0.5.5] - 2026-12-25
 
@@ -180,7 +191,8 @@ Other changes:
 
 - Initial release of `careerflow-cli`: 5-tab interactive terminal dashboard (Market, Juniors, Vacancies, Match, Applications) and scriptable CLI commands powered by `careerflow.live`.
 
-[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.6...HEAD
+[0.5.6]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/danialyermekov/careerflow-cli/compare/v0.5.2...v0.5.3
