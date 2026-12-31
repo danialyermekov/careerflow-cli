@@ -9,7 +9,7 @@ import httpx
 import pytest
 from rich.console import Console
 
-from careerflow_cli.api import ApiError, CareerFlowClient
+from careerflow_cli.api import CareerFlowClient
 from careerflow_cli.auth_store import save_token
 from careerflow_cli.config import UserConfig
 from careerflow_cli.fit import apply_fit_and_filter, compute_fit
@@ -135,9 +135,10 @@ def test_c08_new_watch_survives_transient_503(
     async def no_sleep(_sec: float) -> None:
         return None
 
-    from careerflow_cli.main import run_new_searches
     import argparse
     import asyncio
+
+    from careerflow_cli.main import run_new_searches
 
     args = argparse.Namespace(
         name='be',
