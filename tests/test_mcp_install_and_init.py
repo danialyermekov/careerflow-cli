@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -292,20 +294,25 @@ def test_init_without_input_saves_nothing(capsys: pytest.CaptureFixture[str]) ->
     assert not config_path().exists()
 
 
-def test_mcp_install_preserves_symlink_mode_and_reads_bom(tmp_path: Path) -> None:
-    import os
-    import stat
+def test_mcp_install_reads_a_config_saved_with_a_bom(tmp_path: Path) -> None:
+    """Notepad on Windows writes one."""
+    config = tmp_path / 'mcp.json'
+    config.write_bytes(b'\xef\xbb\xbf{"mcpServers": {"other": {"command": "echo"}}}\n')
 
+    install_mcp_client('cursor', path=config, mode='uvx')
+    servers = json.loads(config.read_text(encoding='utf-8'))['mcpServers']
+    assert 'other' in servers and 'careerflow' in servers
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='symlinks need rights on Windows, and files have no such mode there')
+def test_mcp_install_keeps_the_symlink_and_the_file_mode(tmp_path: Path) -> None:
     real = tmp_path / 'real_mcp.json'
-    real.write_bytes(b'\xef\xbb\xbf{"mcpServers": {"other": {"command": "echo"}}}\n')
-    os.chmod(real, 0o600)
+    real.write_text('{"mcpServers": {}}', encoding='utf-8')
+    real.chmod(0o600)
     link = tmp_path / 'mcp.json'
     link.symlink_to(real)
 
     install_mcp_client('cursor', path=link, mode='uvx')
     assert link.is_symlink()
-    assert link.resolve() == real.resolve()
     assert stat.S_IMODE(real.stat().st_mode) == 0o600
-    data = json.loads(real.read_text(encoding='utf-8'))
-    assert 'other' in data['mcpServers'] and 'careerflow' in data['mcpServers']
-
+    assert 'careerflow' in json.loads(real.read_text(encoding='utf-8'))['mcpServers']
