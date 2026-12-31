@@ -409,3 +409,52 @@ def test_cli_seen_subcommand_and_vacancies_exclude_seen(
     assert main_mod.main(['seen', 'clear', '--bucket', 'ml', '--json']) == 0
     cleared = json.loads(capsys.readouterr().out)
     assert cleared['total_cleared'] == 3
+
+
+async def test_track_application_note_does_not_reset_status(tmp_path: Path) -> None:
+    store = tmp_path / 'agent_seen.json'
+    apps_db: list[dict[str, Any]] = []
+    patch_bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == '/applications/import' and request.method == 'POST':
+            body = json.loads(request.content)
+            return httpx.Response(200, json={
+                'source': 'hh', 'source_id': '1001', 'title': 'Data Analyst', 'company': 'Kaspi', 'url': body['url'],
+            })
+        if path == '/applications' and request.method == 'POST':
+            body = json.loads(request.content)
+            existing = next((a for a in apps_db if a.get('source_id') == body.get('source_id')), None)
+            if existing is not None:
+                return httpx.Response(200, json=existing)
+            item = {
+                'id': 'app-1', 'source': body.get('source'), 'source_id': body.get('source_id'),
+                'title': 'Data Analyst', 'company': 'Kaspi', 'url': 'https://hh.kz/vacancy/1001',
+                'status': body.get('status') or 'applied', 'note': body.get('note'), 'reason': None,
+            }
+            apps_db.append(item)
+            return httpx.Response(201, json=item)
+        if path == '/applications/app-1' and request.method == 'PATCH':
+            body = json.loads(request.content)
+            patch_bodies.append(body)
+            apps_db[0].update(body)
+            return httpx.Response(200, json=apps_db[0])
+        if path == '/applications' and request.method == 'GET':
+            return httpx.Response(200, json={'items': apps_db, 'summary': {'total': len(apps_db)}})
+        return httpx.Response(404)
+
+    async with CareerFlowClient(token='tok', transport=httpx.MockTransport(handler), retries=0) as client:
+        first = await tool_track_application(client, url='https://hh.kz/vacancy/1001', status='interview', seen_path=store)
+        assert first['application']['status'] == 'interview'
+
+        second = await tool_track_application(client, url='https://hh.kz/vacancy/1001', note='recruiter called', seen_path=store)
+        assert second['application']['status'] == 'interview'
+        assert second['application']['note'] == 'recruiter called'
+        assert patch_bodies[-1] == {'note': 'recruiter called'}
+
+        third = await tool_track_application(client, application_id='app-1', note='second note', seen_path=store)
+        assert third['application']['status'] == 'interview'
+        assert third['application']['note'] == 'second note'
+        assert patch_bodies[-1] == {'note': 'second note'}
+

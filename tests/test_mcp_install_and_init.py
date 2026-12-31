@@ -290,3 +290,22 @@ def test_init_without_input_saves_nothing(capsys: pytest.CaptureFixture[str]) ->
     shown = capsys.readouterr()
     assert 'Быстрая настройка' in shown.out and 'ничего не сохранено' in shown.err
     assert not config_path().exists()
+
+
+def test_mcp_install_preserves_symlink_mode_and_reads_bom(tmp_path: Path) -> None:
+    import os
+    import stat
+
+    real = tmp_path / 'real_mcp.json'
+    real.write_bytes(b'\xef\xbb\xbf{"mcpServers": {"other": {"command": "echo"}}}\n')
+    os.chmod(real, 0o600)
+    link = tmp_path / 'mcp.json'
+    link.symlink_to(real)
+
+    install_mcp_client('cursor', path=link, mode='uvx')
+    assert link.is_symlink()
+    assert link.resolve() == real.resolve()
+    assert stat.S_IMODE(real.stat().st_mode) == 0o600
+    data = json.loads(real.read_text(encoding='utf-8'))
+    assert 'other' in data['mcpServers'] and 'careerflow' in data['mcpServers']
+

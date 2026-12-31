@@ -62,8 +62,11 @@ def save_search(name: str, spec: dict[str, Any], *, path: Path | None = None) ->
     cleaned = {k: v for k, v in spec.items() if v is not None and v is not False and v != ''}  # 0 is a value: missing_max=0
     with file_lock(target):
         all_searches = load_searches(path=target)
-        if account_id := all_searches.get(clean_name, {}).get('account_id'):  # `search sync` replaces the account's copy
+        existing = all_searches.get(clean_name, {})
+        if account_id := existing.get('account_id'):  # `search sync` replaces the account's copy
             cleaned |= {'account_id': account_id, 'account_changed': True}
+            if account_owner := existing.get('account_owner'):
+                cleaned['account_owner'] = account_owner
         all_searches[clean_name] = cleaned
         write_json(target, all_searches)
     return cleaned

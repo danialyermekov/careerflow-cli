@@ -199,7 +199,7 @@ def _run_codex_mcp(
 def _load_json_object(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
-    raw = path.read_text(encoding='utf-8').strip()
+    raw = path.read_text(encoding='utf-8-sig').strip()
     if not raw:
         return {}
     try:
@@ -227,18 +227,23 @@ def _write_json_atomic_with_backup(
     *,
     now: datetime | None = None,
 ) -> Path | None:
-    """Create a unique dated backup (never overwriting old backups) and atomically replace `path`."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Create a unique dated backup (never overwriting old backups) and atomically replace `path`, keeping symlinks and permissions."""
+    target = path.resolve() if path.is_symlink() else path
+    target.parent.mkdir(parents=True, exist_ok=True)
     backup: Path | None = None
-    if path.is_file():
-        backup = _next_dated_backup_path(path, now=now)
-        shutil.copy2(path, backup)
+    existing_mode: int | None = None
+    if target.is_file():
+        existing_mode = target.stat().st_mode & 0o7777
+        backup = _next_dated_backup_path(target, now=now)
+        shutil.copy2(target, backup)
 
     payload = json.dumps(data, ensure_ascii=False, indent=2) + '\n'
-    tmp = path.parent / f'.{path.name}.{secrets.token_hex(4)}.tmp'
+    tmp = target.parent / f'.{target.name}.{secrets.token_hex(4)}.tmp'
     try:
         tmp.write_text(payload, encoding='utf-8')
-        os.replace(tmp, path)
+        if existing_mode is not None:
+            os.chmod(tmp, existing_mode)
+        os.replace(tmp, target)
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink()
