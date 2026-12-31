@@ -156,3 +156,28 @@ def test_cli_vacancies_search_save_and_me_min_salary_and_exclude(
     me_out = json.loads(capsys.readouterr().out)
     assert me_out['matching_now'] == 1
     assert [i['id'] for i in me_out['top_new']] == ['usd-annual']
+
+
+@pytest.mark.parametrize(('raw', 'country', 'expected'), [
+    ('200,000', 'kz', 200_000.0),
+    ('500,000', 'kz', 500_000.0),
+    ('1,200,000', 'kz', 1_200_000.0),
+    ('500 000', 'kz', 500_000.0),
+    ('500\u00a0000', 'kz', 500_000.0),
+    ('500.000', 'kz', 500_000.0),
+    ('3,000 USD', 'kz', 1_500_000.0),
+    ('$3,000', 'kz', 1_500_000.0),
+    ('200к', 'ru', 1_000_000.0),
+    ('1,5м', 'kz', 1_500_000.0),
+    ('1,500k', 'kz', 1_500_000.0),
+    ('200k₽', 'ru', 1_000_000.0),
+])
+def test_parse_min_salary_matches_backend_rule(raw: str, country: str, expected: float) -> None:
+    assert parse_min_salary(raw, default_country=country) == expected
+
+
+@pytest.mark.parametrize('raw', ['от 500к', '1,23', '500.5', '1,200.000', '$500 RUB', '0k', '-100k'])
+def test_parse_min_salary_rejects_invalid_formats(raw: str) -> None:
+    with pytest.raises(ValueError, match='Invalid --min-salary'):
+        parse_min_salary(raw)
+

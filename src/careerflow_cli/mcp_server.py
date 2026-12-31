@@ -892,7 +892,7 @@ async def tool_track_application(
     *,
     url: str | None = None,
     application_id: str | None = None,
-    status: str = 'applied',
+    status: str | None = None,
     note: str | None = None,
     reason: str | None = None,
     mark_seen: bool = True,
@@ -904,7 +904,7 @@ async def tool_track_application(
         raise ValueError('Authentication required. Ask the user to run `careerflow login` in their terminal first.')
     from careerflow_cli.personal import _match_id_prefix, _submit_imported_application
 
-    resolved_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status') or 'applied'
+    explicit_status = _normalize_optional_choice(status, APPLICATION_STATUSES, 'status')
     resolved_reason = _normalize_optional_choice(reason, REJECTION_REASONS, 'reason')
     clean_url = str(url).strip() if url and str(url).strip() else None
     clean_app_id = str(application_id).strip() if application_id and str(application_id).strip() else None
@@ -918,12 +918,17 @@ async def tool_track_application(
     if clean_app_id:
         apps_data = await client.list_applications(fresh=True)
         target = _match_id_prefix(list(apps_data.get('items') or []), clean_app_id, lang='en')
-        changes: dict[str, Any] = {'status': resolved_status}
+        changes: dict[str, Any] = {}
+        if explicit_status is not None:
+            changes['status'] = explicit_status
         if clean_note is not None:
             changes['note'] = clean_note
         if resolved_reason is not None:
             changes['reason'] = resolved_reason
-        updated = await client.update_application(str(target['id']), changes)
+        if changes:
+            updated = await client.update_application(str(target['id']), changes)
+        else:
+            updated = target
         target_url = str(updated.get('url') or target.get('url') or clean_url or '')
         marked = False
         if mark_seen and target_url:
@@ -931,7 +936,7 @@ async def tool_track_application(
             marked = added > 0
         return {
             'created': False,
-            'updated': True,
+            'updated': bool(changes),
             'marked_seen': marked,
             'seen_bucket': resolved_bucket if mark_seen else None,
             'application': _compact_application(updated),
@@ -942,12 +947,12 @@ async def tool_track_application(
         raise ValueError('`url` must start with http:// or https://.')
 
     imported = await client.import_application(clean_url)
-    item, created = await _submit_imported_application(client, imported, clean_url, resolved_status, clean_note)
+    item, created = await _submit_imported_application(client, imported, clean_url, explicit_status or 'applied', clean_note)
     updated_flag = False
     if not created and item.get('id'):
         changes = {}
-        if item.get('status') != resolved_status:
-            changes['status'] = resolved_status
+        if explicit_status is not None and item.get('status') != explicit_status:
+            changes['status'] = explicit_status
         if clean_note is not None and item.get('note') != clean_note:
             changes['note'] = clean_note
         if resolved_reason is not None and item.get('reason') != resolved_reason:
@@ -1165,7 +1170,7 @@ def create_mcp_server(
     async def track_application(
         url: str | None = None,
         application_id: str | None = None,
-        status: _AppStatusParam = 'applied',
+        status: _AppStatusParam | None = None,
         note: str | None = None,
         reason: _RejectionReasonParam | None = None,
         mark_seen: bool = True,

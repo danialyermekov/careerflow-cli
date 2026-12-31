@@ -273,3 +273,60 @@ def test_apply_by_index_and_new_export_append(
     assert 'Appended 3 new vacancies' in capsys.readouterr().out
     lines = [json.loads(line) for line in export_file.read_text(encoding='utf8').splitlines() if line.strip()]
     assert len(lines) == 3
+
+
+def test_csv_append_handles_semicolon_excel_and_refuses_bad_header(tmp_path: Path) -> None:
+    import csv
+
+    from careerflow_cli.export import export_vacancies_to_file
+
+    now = datetime.now(UTC)
+    items = _sample_items(now)
+    csv_file = tmp_path / 'excel.csv'
+    export_vacancies_to_file(csv_file, items[:1])
+    # Re-save with semicolon delimiter as Russian Excel does
+    with csv_file.open('r', encoding='utf-8', newline='') as fh:
+        rows = list(csv.reader(fh))
+    with csv_file.open('w', encoding='utf-8-sig', newline='') as fh:
+        csv.writer(fh, delimiter=';').writerows(rows)
+
+    added, skipped, total = export_vacancies_to_file(csv_file, items[:2], append=True)
+    assert (added, skipped, total) == (1, 1, 2)
+    with csv_file.open('r', encoding='utf-8', newline='') as fh:
+        result_rows = list(csv.DictReader(fh, delimiter=';'))
+    assert len(result_rows) == 2
+    assert result_rows[0]['url'] == items[0]['url']
+    assert result_rows[1]['url'] == items[1]['url']
+
+    bad_csv = tmp_path / 'bad.csv'
+    original = 'name;city\nAlice;Almaty\n'
+    bad_csv.write_text(original, encoding='utf-8')
+    with pytest.raises(ValueError, match='id.*url'):
+        export_vacancies_to_file(bad_csv, items[:1], append=True)
+    assert bad_csv.read_text(encoding='utf-8') == original
+
+
+def test_csv_escapes_spreadsheet_formulas(tmp_path: Path) -> None:
+    import csv
+
+    from careerflow_cli.export import export_vacancies_to_file, format_vacancies_csv
+
+    evil = {
+        'id': 'evil:1',
+        'title': '=HYPERLINK("https://evil.example","Click")',
+        'company': '+SUM(1,2)',
+        'skills': ['@cmd', '-dash'],
+        'source': 'freehire',
+        'url': 'https://example.com/1',
+    }
+    raw_csv = format_vacancies_csv([evil])
+    row = next(csv.DictReader(raw_csv.splitlines()))
+    assert row['title'].startswith("'=HYPERLINK")
+    assert row['company'].startswith("'+SUM")
+    assert row['skills'].startswith("'@cmd")
+
+    out = tmp_path / 'safe.csv'
+    export_vacancies_to_file(out, [evil])
+    saved_row = next(csv.DictReader(out.open(encoding='utf-8', newline='')))
+    assert saved_row['title'].startswith("'=HYPERLINK")
+

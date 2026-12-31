@@ -110,3 +110,56 @@ def test_guests_are_asked_to_sign_in(account: Account, capsys: pytest.CaptureFix
 ])
 def test_the_accounts_filters_survive_the_way_here_and_back(filters: dict[str, Any]) -> None:
     assert account_filters(local_spec(filters)) == filters
+
+
+def test_sync_under_another_account_unlinks_instead_of_deleting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from careerflow_cli.searches import save_search
+
+    searches_file = tmp_path / 'searches.json'
+    monkeypatch.setattr('careerflow_cli.searches.searches_path', lambda: searches_file)
+    monkeypatch.setattr('careerflow_cli.searches.seen_path', lambda: tmp_path / 'seen.json')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+
+    save_search('da1', {'profession': 'Data Analyst', 'account_id': 'acc-a-1', 'account_owner': 'user-a'})
+    save_search('legacy', {'profession': 'Data Scientist', 'account_id': 'acc-a-2'})
+    created: list[dict[str, Any]] = []
+
+    def handler_user_b(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/account':
+            return httpx.Response(200, json={'id': 'user-b'})
+        if request.url.path == '/account/searches' and request.method == 'GET':
+            return httpx.Response(200, json={'items': [], 'limit': 10})
+        if request.url.path == '/account/searches' and request.method == 'POST':
+            created.append(json.loads(request.content))
+            return httpx.Response(201, json={'id': 'b-1', **created[-1]})
+        return httpx.Response(404)
+
+    rc = main(['search', 'sync'], client=CareerFlowClient(token='tok', retries=0, transport=httpx.MockTransport(handler_user_b)))
+    assert rc == 0
+    saved = load_searches()
+    assert 'da1' in saved and 'account_id' not in saved['da1'] and 'account_owner' not in saved['da1']
+    assert 'legacy' in saved and 'account_id' not in saved['legacy']
+    assert created == []
+
+
+async def test_sync_preserves_search_saved_concurrently(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from careerflow_cli.search_sync import sync_searches
+    from careerflow_cli.searches import save_search
+
+    searches_file = tmp_path / 'searches.json'
+    monkeypatch.setattr('careerflow_cli.searches.searches_path', lambda: searches_file)
+    monkeypatch.setattr('careerflow_cli.searches.seen_path', lambda: tmp_path / 'seen.json')
+    save_search('one', {'query': 'py'})
+
+    class ConcurrentClient:
+        async def account_searches(self) -> dict[str, Any]:
+            return {'items': []}
+
+        async def create_account_search(self, name: str, filters: dict[str, Any], notify_telegram: bool = False) -> dict[str, Any]:
+            save_search('added-meanwhile', {'query': 'go'})
+            return {'id': '1'}
+
+    await sync_searches(ConcurrentClient(), 'en')  # type: ignore[arg-type]
+    assert set(load_searches()) == {'one', 'added-meanwhile'}
+

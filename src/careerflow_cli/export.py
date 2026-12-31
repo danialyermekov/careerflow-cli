@@ -17,9 +17,17 @@ from careerflow_cli.searches import vacancy_id
 MAX_SINCE_DAYS = 365
 _SINCE_RE = re.compile(r'^\s*(\d+)\s*([hdwHDW])\s*$')
 _MIN_SALARY_RE = re.compile(
-    r'^\s*([$€₽])?\s*(\d+(?:[.,]\d+)?)\s*([kKmM])?\s*(kzt|usd|eur|rub|тг|тенге|руб\.?|₽)?\s*$',
+    r'^\s*([\$€₽])?\s*(\d{1,3}(?:[\s\u00a0,.]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|к|m|м)?\s*'
+    r'(kzt|rub|usd|eur|тг|тенге|руб\.?|₽|\$|€)?\s*$',
     re.IGNORECASE,
 )
+_THOUSANDS_RE = re.compile(r'^\d{1,3}(?:[\s\u00a0,.]\d{3})+$')
+_CUR_MAP = {
+    '$': 'USD', 'usd': 'USD',
+    '€': 'EUR', 'eur': 'EUR',
+    '₽': 'RUB', 'rub': 'RUB', 'руб': 'RUB', 'руб.': 'RUB',
+    'kzt': 'KZT', 'тг': 'KZT', 'тенге': 'KZT',
+}
 _MD_LINK_RE = re.compile(r'\]\((https?://[^)\s]+)\)')
 
 EXPORT_FORMATS = ('csv', 'json', 'jsonl', 'md')
@@ -219,34 +227,46 @@ def format_vacancy_salary(item: dict[str, Any]) -> str:
 
 def parse_min_salary(raw: str, *, default_country: str = 'kz', option: str = '--min-salary') -> float:
     """Parse a human-friendly monthly salary threshold (e.g. `500k`, `200k₽`, `180k руб`, `$3k`, `2500eur`) into KZT."""
-    cleaned = re.sub(r'[\s_]+', '', str(raw or ''))
-    match = _MIN_SALARY_RE.match(cleaned)
+    text = str(raw or '').strip() if not isinstance(raw, bool) else str(raw)
+    match = _MIN_SALARY_RE.match(text) if text and not isinstance(raw, bool) and len(text) <= 40 else None
     if not match:
         raise LocalError(
             f'Invalid {option} "{raw}". Use e.g. 500k, 200k₽, 180k руб, $3k, 3000usd, or 2500eur.', 'err_sum', option=option, raw=raw
         )
-    prefix, num_raw, suffix, cur_raw = match.groups()
-    amount = float(num_raw.replace(',', '.'))
-    if suffix:
-        amount *= 1_000_000.0 if suffix.lower() == 'm' else 1_000.0
+    prefix, num_str, mult, suffix = match.groups()
+    if prefix and suffix and _CUR_MAP.get(prefix.lower()) != _CUR_MAP.get(suffix.lower()):
+        raise LocalError(
+            f'Invalid {option} "{raw}". Use e.g. 500k, 200k₽, 180k руб, $3k, 3000usd, or 2500eur.', 'err_sum', option=option, raw=raw
+        )
+    seps = set(re.findall(r'[\s\u00a0,.]', num_str))
+    if seps:
+        if len(seps) > 1:
+            raise LocalError(
+                f'Invalid {option} "{raw}". Use e.g. 500k, 200k₽, 180k руб, $3k, 3000usd, or 2500eur.', 'err_sum', option=option, raw=raw
+            )
+        if mult:
+            if _THOUSANDS_RE.fullmatch(num_str):
+                amount = float(re.sub(r'[\s\u00a0,.]', '', num_str))
+            else:
+                amount = float(num_str.replace(',', '.'))
+        else:
+            if not _THOUSANDS_RE.fullmatch(num_str):
+                raise LocalError(
+                    f'Invalid {option} "{raw}". Use e.g. 500k, 500 000, 3,000 USD, or 2500eur.', 'err_sum', option=option, raw=raw
+                )
+            amount = float(re.sub(r'[\s\u00a0,.]', '', num_str))
+    else:
+        amount = float(num_str)
+    if mult and mult.lower() in {'k', 'к'}:
+        amount *= 1_000.0
+    elif mult and mult.lower() in {'m', 'м'}:
+        amount *= 1_000_000.0
     if amount <= 0:
         raise LocalError(f'Invalid {option} "{raw}". It must be above zero.', 'err_sum_zero', option=option, raw=raw)
 
-    cur = 'RUB' if str(default_country or 'kz').strip().lower() == 'ru' else 'KZT'
-    if prefix == '$':
-        cur = 'USD'
-    elif prefix == '€':
-        cur = 'EUR'
-    elif prefix == '₽':
-        cur = 'RUB'
-    elif cur_raw:
-        low = cur_raw.lower().rstrip('.')
-        if low in {'kzt', 'тг', 'тенге'}:
-            cur = 'KZT'
-        elif low in {'rub', 'руб', '₽'}:
-            cur = 'RUB'
-        else:
-            cur = low.upper()
+    cur_token = (suffix or prefix or '').lower()
+    default_cur = 'RUB' if str(default_country or 'kz').strip().lower() == 'ru' else 'KZT'
+    cur = _CUR_MAP.get(cur_token, default_cur)
     return amount * CURRENCY_TO_KZT.get(cur, 1.0)
 
 
@@ -506,6 +526,13 @@ def _csv_columns(has_fit: bool, has_applied: bool, has_eligibility: bool = False
     return cols
 
 
+def _csv_safe(value: str) -> str:
+    """Prefix leading formula characters so spreadsheet apps do not evaluate vacancy text as formulas."""
+    if value and value[0] in {'=', '+', '-', '@', '\t', '\r'}:
+        return "'" + value
+    return value
+
+
 def _csv_row_dict(
     item: dict[str, Any],
     fit: VacancyFit | None = None,
@@ -540,7 +567,7 @@ def _csv_row_dict(
         row['missing_skills'] = ', '.join(fit.missing)
     if applied_status:
         row['applied_status'] = applied_status
-    return row
+    return {k: _csv_safe(v) for k, v in row.items()}
 
 
 def format_vacancies_csv(
@@ -685,6 +712,13 @@ def export_vacancies_to_file(
     return _export_md(path, items, fits=fits, append=exists_non_empty, applied_map=applied_map, lang=lang)
 
 
+def _detect_csv_delimiter(header_line: str) -> str:
+    try:
+        return csv.Sniffer().sniff(header_line, delimiters=',;').delimiter
+    except csv.Error:
+        return ';' if header_line.count(';') > header_line.count(',') else ','
+
+
 def _export_csv(
     path: Path,
     items: list[dict[str, Any]],
@@ -696,10 +730,16 @@ def _export_csv(
     existing_rows: list[dict[str, str]] = []
     existing_cols: list[str] = []
     seen_keys: set[str] = set()
+    delimiter = ','
     if append:
         with path.open('r', encoding='utf-8-sig', newline='') as fh:
-            reader = csv.DictReader(fh)
+            first_line = fh.readline()
+            delimiter = _detect_csv_delimiter(first_line)
+            fh.seek(0)
+            reader = csv.DictReader(fh, delimiter=delimiter)
             existing_cols = list(reader.fieldnames or [])
+            if 'id' not in existing_cols and 'url' not in existing_cols:
+                raise ValueError(f'Cannot append to "{path}": existing CSV must contain an "id" or "url" column.')
             for row in reader:
                 existing_rows.append(dict(row))
                 key = (row.get('id') or '').strip() or _norm_url(row.get('url'))
@@ -734,7 +774,7 @@ def _export_csv(
 
     all_rows = existing_rows + added_rows
     with path.open('w', encoding='utf8', newline='') as fh:
-        writer = csv.DictWriter(fh, fieldnames=target_cols, extrasaction='ignore')
+        writer = csv.DictWriter(fh, fieldnames=target_cols, delimiter=delimiter, extrasaction='ignore')
         writer.writeheader()
         writer.writerows(all_rows)
     return len(added_rows), skipped, len(all_rows)
