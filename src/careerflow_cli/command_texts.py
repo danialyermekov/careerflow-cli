@@ -1,4 +1,5 @@
 """What every command does, in Russian and Kazakh; the English text is the `help` of its parser."""
+import textwrap
 
 COMMAND_TEXTS: dict[str, tuple[str, str]] = {
     'market': ('рынок сейчас: сколько открыто, график по дням и главные навыки', 'нарық қазір: ашық вакансиялар, күндік график және басты дағдылар'),
@@ -55,3 +56,61 @@ COMMAND_TEXTS: dict[str, tuple[str, str]] = {
 def command_text(name: str, english: str, lang: str) -> str:
     known = COMMAND_TEXTS.get(name)
     return known[0 if lang == 'ru' else 1] if known and lang in {'ru', 'kk'} else english
+
+
+# `careerflow --help`: the commands to begin with, in the order of use. The rest are named under them.
+START: dict[str, dict[str, tuple[str, str, str]]] = {  # group: {command: (English, Russian, Kazakh)}
+    'vacancies': {
+        'vacancies': ('find open vacancies', 'найти открытые вакансии', 'ашық вакансияларды табу'),
+        'show': ('details of number N in the last list', 'подробности номера N из последнего списка', 'соңғы тізімдегі N нөмірінің мәліметі'),
+        'open': ('open number N in the browser', 'открыть номер N в браузере', 'N нөмірін браузерде ашу'),
+        'search': ('save a search under a name', 'сохранить поиск под именем', 'іздеуді атымен сақтау'),
+        'new': ('what is new in the saved searches', 'что нового в сохранённых поисках', 'сақталған іздеулердегі жаңалық'),
+    },
+    'analytics': {
+        'market': ('the market today and its trend', 'рынок сегодня и его динамика', 'бүгінгі нарық және оның динамикасы'),
+        'salaries': ('what a profession pays', 'сколько платят профессии', 'мамандық қанша төлейді'),
+        'skills': ('which skills are asked for most', 'какие навыки просят чаще всего', 'қай дағдылар жиі сұралады'),
+        'compare': ('professions side by side', 'профессии рядом', 'мамандықтар қатар'),
+    },
+    'personal': {
+        'match': ('which professions fit your skills', 'какие профессии подходят к навыкам', 'дағдыларыңа қай мамандықтар сәйкес'),
+        'login': ('sign in: applications and learning plan', 'вход: отклики и план обучения', 'кіру: өтінімдер және оқу жоспары'),
+        'applications': ('your applications', 'твои отклики', 'өтінімдерің'),
+    },
+    'tools': {
+        'init': ('set the market, language and skills once', 'один раз задать рынок, язык и навыки', 'нарық, тіл және дағдыларды бір рет баптау'),
+        'mcp': ('connect to Claude, Cursor or Codex', 'подключить к Claude, Cursor или Codex', 'Claude, Cursor не Codex-ке қосу'),
+        'doctor': ('check that everything works', 'проверить, что всё работает', 'бәрі жұмыс істейтінін тексеру'),
+    },
+}
+
+_HELP_WORDS: dict[str, tuple[str, str, str]] = {
+    'about': (
+        'IT vacancies, salaries and skills in Kazakhstan and Russia (careerflow.live).',
+        'IT-вакансии, зарплаты и навыки в Казахстане и России (careerflow.live).',
+        'Қазақстан мен Ресейдегі IT вакансиялар, жалақы және дағдылар (careerflow.live).',
+    ),
+    'dashboard': ('the dashboard, all in one window', 'всё в одном окне', 'бәрі бір терезеде'),
+    'also': ('also', 'ещё', 'тағы'),
+    'more': (
+        'Flags of a command: careerflow <command> --help\nAll commands with descriptions: careerflow commands',
+        'Флаги команды: careerflow <команда> --help\nВсе команды с описанием: careerflow commands',
+        'Команданың жалаушалары: careerflow <команда> --help\nБарлық команда сипаттамасымен: careerflow commands',
+    ),
+}
+
+
+def start_help(groups: dict[str, list[str]], titles: dict[str, str], lang: str) -> str:
+    """The commands of `careerflow --help`: a few with a description, the others by name, no line above 80 columns."""
+    which = {'ru': 1, 'kk': 2}.get(lang, 0)
+    words = {name: texts[which] for name, texts in _HELP_WORDS.items()}
+    lines = [words['about'], '', f"  {'careerflow':<14}{words['dashboard']}"]
+    for group, names in groups.items():
+        first = START[group]
+        lines += ['', titles[group]]
+        lines += [f'  {name:<14}{texts[which]}' for name, texts in first.items()]
+        if rest := [name for name in names if name not in first]:
+            lines += textwrap.wrap(f"{words['also']}: {', '.join(rest)}", 80, initial_indent='  ', subsequent_indent='    ',
+                                   break_on_hyphens=False)
+    return '\n'.join([*lines, '', words['more']])

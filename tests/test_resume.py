@@ -58,3 +58,15 @@ def test_a_file_that_cannot_be_opened_or_is_too_large_is_not_sent(tmp_path: Path
         file.truncate(8 * 1024 * 1024 + 1)
     assert main(['match', '--resume', str(tmp_path / 'big.pdf')], client=site(sent)) == 2
     assert 'больше 8 МБ' in capsys.readouterr().err and sent == {}
+
+
+def test_match_ends_with_the_command_that_lists_the_vacancies(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('COLUMNS', '60')
+    sent: dict = {}
+    assert main(['match', 'c++, node.js, $(rm x)'], client=site(sent)) == 0
+    # On one line however narrow the window is, and without anything a shell would run.
+    assert 'careerflow vacancies --profession backend-developer --skills "c++, node.js" --fit\n' in capsys.readouterr().out
+    assert main(['match', 'java', '--country', 'ru', '--save'], client=site(sent)) == 0
+    assert 'careerflow vacancies --profession backend-developer --country ru --fit\n' in capsys.readouterr().out
+    assert main(['match', 'java', '--json'], client=site(sent)) == 0
+    assert 'vacancies' not in capsys.readouterr().out

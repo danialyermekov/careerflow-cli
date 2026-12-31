@@ -252,19 +252,21 @@ async def run_compare(
         split_label,
         *[f"{fmt_count(e['in_country'])} / {fmt_count(e['remote'])}" for e in entries],
     )
-    tbl.add_row(
-        cli['compare_new_7d'],
-        *[f"+{fmt_count(e['new_7d'])}" if e['new_7d'] is not None else '—' for e in entries],
-    )
-    tbl.add_row(
-        cli['compare_juniors'],
-        *[
-            f"{round(e['junior_share'] * 100)}% ({fmt_count(e['junior_open'])})"
-            if e['junior_share'] is not None and e['junior_open'] is not None
-            else '—'
-            for e in entries
-        ],
-    )
+    if any(e['new_7d'] is not None for e in entries):  # a row of dashes compares nothing
+        tbl.add_row(
+            cli['compare_new_7d'],
+            *[f"+{fmt_count(e['new_7d'])}" if e['new_7d'] is not None else '—' for e in entries],
+        )
+    if any(e['junior_share'] is not None and e['junior_open'] is not None for e in entries):
+        tbl.add_row(
+            cli['compare_juniors'],
+            *[
+                f"{round(e['junior_share'] * 100)}% ({fmt_count(e['junior_open'])})"
+                if e['junior_share'] is not None and e['junior_open'] is not None
+                else '—'
+                for e in entries
+            ],
+        )
     tbl.add_row(
         cli['compare_salary'],
         *[_format_salary_summary(e['salaries'], with_salary=e['with_salary'], lang=lang) for e in entries],
@@ -562,6 +564,17 @@ def skill_view(data: dict[str, Any], lang: str, country: str) -> list[Renderable
     return view
 
 
+async def _meant_skill(asked: str, client: CareerFlowClient, lang: str, country: str) -> str | None:
+    """The skill the server takes a misspelt name for, the way `match` shows it; None if it has no idea or no answer."""
+    if not asked or len(asked) > MAX_NAME or ',' in asked:
+        return None
+    try:
+        answer = await client.recommend([asked], lang=lang, country=country)
+    except ApiError:
+        return None  # the skill is unknown all the same
+    return next((str(name) for name in (answer.get('skill_suggestions') or {}).values() if name), None)
+
+
 async def run_skill(
     args: argparse.Namespace, console: Console, client: CareerFlowClient, lang: str, *, country: str
 ) -> int:
@@ -574,7 +587,10 @@ async def run_skill(
     except ApiError as error:
         if error.status_code != 404 or error.kind == 'not_offered':
             raise
-        print_error(console, cli, cli['skill_unknown'].format(skill=asked))
+        message = cli['skill_unknown'].format(skill=asked)
+        if meant := await _meant_skill(asked, client, lang, country):
+            message += ' ' + cli['cmd_close'].format(names=skill_label(meant))
+        print_error(console, cli, message)
         return 2
     if args.as_json:
         print(json.dumps(data, ensure_ascii=False, indent=2))

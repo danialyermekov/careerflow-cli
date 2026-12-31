@@ -536,7 +536,7 @@ careerflow profession da [--json]       # detailed single-profession report with
 
 ### `careerflow match [skills]`
 
-Rank all 20 professions by your skills on the market of `--country` (or of your settings) and show the top profession's missing skills. A skill that was not recognised is named, with the one it may be a misspelling of.
+Rank all 20 professions by your skills on the market of `--country` (or of your settings) and show the top profession's missing skills. A skill that was not recognised is named, with the one it may be a misspelling of. The last line is the command that lists the vacancies of that profession.
 
 `--resume` sends the file to the site, which reads the skills and the profession in it and does not keep it. Skills named in the command are added to them; with `--json` they are in `resume`.
 
@@ -647,7 +647,7 @@ careerflow ask "..." --provider gemini|anthropic --session <id> --deep --json
 ```bash
 careerflow init [--country kz|ru] [--lang en|ru|kk] [--place all|country|remote]
 careerflow doctor [--json]                        # check CLI version, MCP extra, API latency, auth, and skills source
-careerflow commands [command] [--all] [--json]    # live offline catalog of every command and flag
+careerflow commands [command] [--all] [--json]    # live offline catalog of every command; flags from 100 columns or with --all
 careerflow mcp                                    # run stdio MCP server (requires careerflow-cli[mcp])
 careerflow mcp install claude-code|claude-desktop|cursor|codex [--mode auto|uvx|local] [--project] [--dry-run] [--json]
 careerflow mcp uninstall claude-code|claude-desktop|cursor|codex [--project] [--dry-run] [--json]

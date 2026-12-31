@@ -47,6 +47,20 @@ def test_wider_windows_show_more_columns():
     assert all(name in head[160] for name in ('Age', 'Missing', 'Lvl', 'Access', 'Source'))
 
 
+def test_the_skills_to_learn_are_shown_in_80_columns_and_once():
+    for width in (80, 100, 160):
+        text = ' '.join(' '.join(render(width)).split())
+        assert text.count('Docker') == 1 and text.count('AWS') == 1, width
+    assert 'Missing: Docker, AWS' in ' '.join(render(80))
+
+
+def test_a_long_company_name_takes_two_lines_at_most(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setitem(ITEMS[0], 'company', 'Страховая компания Freedom Insurance с очень длинным названием')
+    lines = render(80)
+    row = next(index for index, line in enumerate(lines) if 'Senior' in line)
+    assert 'Страховая' in lines[row] and '…' in lines[row + 1] and len([line for line in lines[row:] if line.strip()]) <= 3
+
+
 def test_links_get_their_own_line_in_a_narrow_window():
     assert any(line.strip() == ITEMS[0]['url'] for line in render(60, show_urls=True))
 

@@ -234,7 +234,7 @@ def test_a_skill_shows_who_asks_for_it_and_names_an_unknown_one(
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append({'path': request.url.path, **dict(request.url.params)})
-        if request.url.params['skill'] == 'zzz':
+        if request.url.params.get('skill') in {'zzz', None}:  # None: the question about a misspelling
             return httpx.Response(404, json={'detail': 'Unknown skill: zzz'})
         return httpx.Response(200, json={
             'skill': 'powerbi', 'open': 1200, 'total': 10000, 'share': .12, 'new_7d': 80, 'junior': 40, 'with_salary': 9, 'period': 'month',
@@ -288,6 +288,19 @@ def test_a_city_shows_who_is_wanted_and_its_pay_next_to_the_country(
     assert ['QA-инженер', '240', '20%'] in rows and ['SQL', '600', '50%'] in rows
     assert main(['city', 'atlantis'], client=client) == 2
     assert 'atlantis' in capsys.readouterr().err
+
+
+def test_compare_leaves_out_a_row_without_any_number(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    assert main(['compare', 'da', 'ds'], client=_analytics_client()) == 0
+    whole = capsys.readouterr().out
+    assert 'New (7d)' in whole and 'Junior share' in whole
+    assert main(['compare', 'da', 'ds', '--level', 'middle'], client=_analytics_client()) == 0  # juniors do not follow the level
+    assert 'Junior share' not in capsys.readouterr().out
+    assert main(['compare', 'da', 'ds', '--level', 'middle', '--json'], client=_analytics_client()) == 0
+    assert json.loads(capsys.readouterr().out)['professions'][0]['junior_open'] is None
 
 
 def test_salaries_without_a_profession_compare_all_of_them(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -378,3 +391,19 @@ def test_an_offer_is_placed_among_the_quartiles(monkeypatch: pytest.MonkeyPatch,
     for wrong in (['--offer', 'много'], ['--offer', '450k', '--csv'], ['da', '--offer', '0'], ['da', '--offer', '']):
         assert main(['salaries', *wrong], client=client) == 2, wrong
     assert '--offer' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(('answer', 'said'), [
+    (httpx.Response(200, json={'skill_suggestions': {'dockr': 'docker'}}), 'Unknown skill: dockr. Did you mean: Docker?'),
+    (httpx.Response(200, json={'skill_suggestions': {}}), 'Unknown skill: dockr.'),
+    (httpx.Response(500), 'Unknown skill: dockr.'),
+])
+def test_a_misspelt_skill_gets_the_suggestion_of_the_server(
+    answer: httpx.Response, said: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv('CAREERFLOW_NO_UPDATE_CHECK', '1')
+    monkeypatch.setenv('COLUMNS', '200')
+    monkeypatch.setattr('careerflow_cli.main.load_config', lambda: UserConfig(lang='en'))
+    server = httpx.MockTransport(lambda request: answer if request.method == 'POST' else httpx.Response(404, json={'detail': 'Unknown skill'}))
+    assert main(['skill', 'dockr'], client=CareerFlowClient(transport=server, retries=0)) == 2
+    assert capsys.readouterr().err.strip() == f'Error: {said}'

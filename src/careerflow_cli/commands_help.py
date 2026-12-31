@@ -10,7 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from careerflow_cli.charts import AMBER, GREEN, TEXT_MUTED
-from careerflow_cli.command_texts import command_text
+from careerflow_cli.command_texts import command_text, start_help
 from careerflow_cli.console import print_error
 from careerflow_cli.i18n import tr_cli
 
@@ -163,6 +163,18 @@ def collect_command_catalog(parser: argparse.ArgumentParser) -> dict[str, Any]:
     return {'global_flags': global_flags, 'commands': commands}
 
 
+def short_help(parser: argparse.ArgumentParser, lang: str) -> str:
+    """`careerflow --help`: about one screen. Every command with its flags is in `careerflow commands`."""
+    commands = collect_command_catalog(parser)['commands']
+    groups = {group: [cmd['name'] for cmd in commands if cmd['group'] == group] for group in _GROUP_ORDER}
+    titles = {group: tr_cli(lang)[f'cmds_grp_{group}'] for group in _GROUP_ORDER}
+    formatter = parser.formatter_class(prog=parser.prog)
+    formatter.start_section(None)
+    formatter.add_arguments([action for action in parser._actions if action.option_strings])
+    formatter.end_section()
+    return f'{parser.format_usage()}\n{start_help(groups, titles, lang)}\n\n{formatter.format_help()}'
+
+
 def _short_flags_summary(cmd: dict[str, Any], *, show_all: bool = False) -> str:
     parts: list[str] = []
     if cmd['subcommands']:
@@ -297,6 +309,8 @@ def run_commands_help(
         'personal': cli['cmds_grp_personal'],
         'tools': cli['cmds_grp_tools'],
     }
+    # In a narrow window the flags would squeeze the descriptions; `careerflow commands <name>` has them all.
+    with_flags = show_all or console.width >= 100
     for group_key in _GROUP_ORDER:
         group_cmds = [c for c in commands if c['group'] == group_key]
         if not group_cmds:
@@ -304,12 +318,14 @@ def run_commands_help(
         tbl = Table(title=group_titles[group_key], border_style='#27272A', header_style='bold #A1A1AA')
         tbl.add_column(cli['cmds_col_cmd'], style=f'bold {GREEN}', no_wrap=True)
         tbl.add_column(cli['cmds_col_desc'])
-        tbl.add_column(cli['cmds_col_flags'], style=TEXT_MUTED)
+        if with_flags:
+            tbl.add_column(cli['cmds_col_flags'], style=TEXT_MUTED)
         for cmd in group_cmds:
             label = cmd['name']
             if cmd['aliases']:
                 label += f" ({', '.join(cmd['aliases'])})"
-            tbl.add_row(label, command_text(cmd['name'], cmd['help'], lang) or '—', _short_flags_summary(cmd, show_all=show_all))
+            flags = [_short_flags_summary(cmd, show_all=show_all)] if with_flags else []
+            tbl.add_row(label, command_text(cmd['name'], cmd['help'], lang) or '—', *flags)
         console.print(tbl)
 
     console.print(f"[{TEXT_MUTED}]{cli['cmds_footer_hint']}[/]")
