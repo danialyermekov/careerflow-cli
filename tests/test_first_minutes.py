@@ -59,6 +59,19 @@ async def test_the_header_never_shows_a_part_of_a_number(lang):
         assert '160' in shown
 
 
+@pytest.mark.parametrize(('command', 'token', 'said', 'not_said'), [
+    (['applications'], None, 'You are not signed in', 'expired'),
+    (['roadmap'], None, 'careerflow match', 'expired'),
+    (['roadmap'], 'cf_old', 'token expired', 'You are not signed in'),
+])
+def test_a_command_of_the_account_says_whether_the_sign_in_is_missing_or_old(command, token, said, not_said, capsys, monkeypatch):
+    monkeypatch.setenv('COLUMNS', '200')
+    refused = httpx.MockTransport(lambda request: httpx.Response(401, json={'detail': 'Unauthorized'}))
+    assert main(command, client=CareerFlowClient(token=token, transport=refused, retries=0)) == 1
+    error = capsys.readouterr().err
+    assert said in error and not_said not in error and 'careerflow login' in error
+
+
 @pytest.mark.parametrize('height', [16, 24])
 async def test_the_help_scrolls_in_a_small_window(height):
     app = CareerFlowApp(client=mock_client(), show_splash=False, config=UserConfig())
@@ -334,3 +347,21 @@ def test_courses_for_several_skills(capsys):
     assert 'python course' in out and 'sql course' in out and 'zzz' in out and 'адрес неизвестен' in out
     assert [row['skill'] for row in json.loads(run('python, sql', '--json'))['courses']] == ['python', 'sql']
     assert json.loads(run('rest api', '--json')) == {'skill': 'rest api', 'courses': [{'platform': 'Stepik', 'price_type': 'free', 'title': 'rest api course'}]}
+
+
+@pytest.mark.parametrize(('typed', 'said'), [
+    (['vacancies', '--professon', 'da'], 'Did you mean: --profession?'),
+    (['vacancies', '--mising-max=1'], 'Did you mean: --missing-max?'),
+    (['vacancies', '--no-cache'], '--no-cache goes before the command: careerflow --no-cache vacancies'),
+    (['vacancies', '--timeout', '5'], 'careerflow --timeout 5 vacancies.'),
+    (['search', 'run', 'x', '--jsn'], 'Did you mean: --json?'),
+    (['vacancies', '--zzzz'], 'careerflow vacancies --help'),
+    (['vacancies', 'extra'], 'careerflow vacancies --help'),
+    (['--zzzz'], 'Help: careerflow --help'),
+    (['mcp', 'install'], 'missing: client. One of: claude-desktop, cursor, claude-code, codex.'),
+    (['courses'], 'missing: skill. Help: careerflow courses --help'),
+])
+def test_a_mistake_in_an_option_says_what_to_type(typed, said, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(typed)
+    assert stopped.value.code == 2 and said in capsys.readouterr().err

@@ -66,7 +66,7 @@ from careerflow_cli.charts import (
     skill_label,
 )
 from careerflow_cli.cities import DEFAULT_CITIES_LIMIT, DEFAULT_CITIES_TOP, run_cities
-from careerflow_cli.commands_help import run_commands_help
+from careerflow_cli.commands_help import run_commands_help, short_help
 from careerflow_cli.completion import SHELLS, generate_completion
 from careerflow_cli.config import (
     LANGS,
@@ -221,7 +221,7 @@ def _report_country_arg(raw: str) -> str:
     return ','.join(out)
 
 
-def _add_country_arg(parser: argparse.ArgumentParser) -> None:
+def _add_country_arg(parser: argparse._ActionsContainer) -> None:
     parser.add_argument(
         '--country',
         type=_country_arg,
@@ -232,9 +232,14 @@ def _add_country_arg(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
-    _add_country_arg(parser)
-    parser.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
-    parser.add_argument(
+    """The flags in the order they are looked for: what to find, how it fits, what to show."""
+    cli = tr_cli(_Parser.lang)
+    find = parser.add_argument_group(cli['help_find'])
+    fit = parser.add_argument_group(cli['help_fit'])
+    show = parser.add_argument_group(cli['help_show'])
+    _add_country_arg(find)
+    find.add_argument('-q', '--query', dest='query', default=None, help='server text search query (up to 100 chars)')
+    find.add_argument(
         '--profession',
         nargs='+',
         action='extend',
@@ -242,23 +247,23 @@ def _add_vacancy_filter_args(parser: argparse.ArgumentParser) -> None:
         metavar='ROLE',
         help='profession name(s) or alias(es), e.g. ds ml or ds,ml (repeatable)',
     )
-    parser.add_argument('--place', default=None, help='country (local) | remote')
-    parser.add_argument('--city', default=None, help='filter by city slug or name (e.g. astana, almaty, moscow, kazan)')
-    parser.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
-    parser.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
-    parser.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
-    parser.add_argument('--source', default=None, help='filter by source: hh | freehire | himalayas | remoteok | <local source>')
-    parser.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
-    parser.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (KZT for kz, RUB for ru; supports ₽, руб, $, €)')
-    parser.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude (e.g. "senior, lead, 1c")')
-    parser.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
-    parser.add_argument('--fit', action='store_true', help='sort vacancies by skill match (shorthand for --sort fit)')
-    parser.add_argument('--sort', choices=('date', 'salary', 'fit'), default=None, help='sort order: date | salary | fit')
-    parser.add_argument('--since', default=None, metavar='PERIOD', help='keep postings published within period (e.g. 24h, 3d, 7d, 2w)')
-    parser.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
-    parser.add_argument('--hide-applied', action='store_true', help='hide vacancies already in your applications tracker')
-    parser.add_argument('--dedupe', action='store_true', help='collapse cross-posted duplicates with the same company and title')
-    parser.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
+    find.add_argument('--place', default=None, help='country (local) | remote')
+    find.add_argument('--city', default=None, help='filter by city slug or name (e.g. astana, almaty, moscow, kazan)')
+    find.add_argument('--format', dest='work_format', choices=WORK_FORMATS, default=None, help='work format: office | hybrid | remote')
+    find.add_argument('--eligibility', choices=ELIGIBILITY_VALUES, default=None, help='eligibility: kz | kz_listed | ru | ru_listed | worldwide')
+    find.add_argument('--level', choices=VACANCY_LEVELS, default=None, help='seniority level: junior | junior-1-3 | middle | senior | lead')
+    find.add_argument('--source', default=None, help='filter by source: hh | freehire | himalayas | remoteok | <local source>')
+    find.add_argument('--salary-only', action='store_true', help='keep only postings that state a salary (server filter)')
+    find.add_argument('--min-salary', default=None, metavar='AMOUNT', help='minimum monthly salary (KZT for kz, RUB for ru; supports ₽, руб, $, €)')
+    find.add_argument('-x', '--exclude', default=None, metavar='TERMS', help='comma-separated keywords/companies to exclude (e.g. "senior, lead, 1c")')
+    fit.add_argument('--skills', default=None, help='comma-separated skills for fit calculation (overrides account/config)')
+    fit.add_argument('--fit', action='store_true', help='sort vacancies by skill match (shorthand for --sort fit)')
+    show.add_argument('--sort', choices=('date', 'salary', 'fit'), default=None, help='sort order: date | salary | fit')
+    find.add_argument('--since', default=None, metavar='PERIOD', help='keep postings published within period (e.g. 24h, 3d, 7d, 2w)')
+    fit.add_argument('--missing-max', type=int, default=None, metavar='N', help='keep vacancies missing at most N skills (e.g. 1)')
+    show.add_argument('--hide-applied', action='store_true', help='hide vacancies already in your applications tracker')
+    show.add_argument('--dedupe', action='store_true', help='collapse cross-posted duplicates with the same company and title')
+    show.add_argument('--limit', type=int, default=15, help=f'number of vacancies to fetch (1-{MAX_VACANCIES_LIMIT})')
 
 
 def _accept_lang_after_command(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -305,6 +310,34 @@ class _Parser(argparse.ArgumentParser):
     instead of the list of all of them."""
 
     lang: ClassVar[str] = 'en'
+    entered: ClassVar[list[argparse.ArgumentParser]] = []  # careerflow, its command, the action of the command
+
+    def parse_known_args(self, args=None, namespace=None):  # type: ignore[override]
+        if self.prog == 'careerflow':
+            _Parser.entered.clear()
+        _Parser.entered.append(self)
+        return super().parse_known_args(args, namespace)
+
+    def _advice(self, key: str, raw: str) -> str:
+        """What to type instead: the closest option, the place of a global one, the values of a missing argument."""
+        cli = tr_cli(self.lang)
+        last = _Parser.entered[-1] if _Parser.entered else self
+        said = ''
+        if key == 'arg_unknown' and raw.startswith('--'):
+            typed = re.split(r'[\s=]', raw)[0]
+            options = [option for option, action in last._option_string_actions.items()
+                       if option.startswith('--') and action.help is not argparse.SUPPRESS]
+            if last is not _Parser.entered[0] and typed in _Parser.entered[0]._option_string_actions:
+                takes_value = _Parser.entered[0]._option_string_actions[typed].nargs != 0 and '=' not in raw.split()[0]
+                option = ' '.join(raw.split()[:2 if takes_value else 1])
+                said = cli['arg_before_command'].format(option=option, command=last.prog.removeprefix('careerflow '))
+            elif close := difflib.get_close_matches(typed.lower(), options, n=2, cutoff=0.7):
+                said = cli['cmd_close'].format(names=', '.join(close))
+        elif key == 'arg_required':
+            choices = [cli['arg_one_of'].format(values=', '.join(map(str, action.choices))) for action in last._actions
+                       if action.choices and not action.option_strings and (action.metavar or action.dest) in raw.split(', ')]
+            said = ' '.join(choices)
+        return ' '.join(part for part in (said, cli['arg_help'].format(command=last.prog)) if part)
 
     def error(self, message: str) -> NoReturn:
         cli = tr_cli(self.lang)
@@ -326,8 +359,15 @@ class _Parser(argparse.ArgumentParser):
                     if 'allowed' in values:
                         values['allowed'] = values['allowed'].replace("'", '')
                     message = cli[key].format(**values)
+                    if key in {'arg_unknown', 'arg_required'}:
+                        message += '. ' + self._advice(key, values.get('raw') or values.get('option') or '')
                     break
         super().error(message)
+
+
+class _MainParser(_Parser):
+    def format_help(self) -> str:
+        return short_help(self, self.lang)
 
 
 def _typed_language(argv: list[str] | None, configured: str) -> str:
@@ -343,10 +383,9 @@ def _typed_language(argv: list[str] | None, configured: str) -> str:
 
 def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
     _Parser.lang = lang  # argparse makes the parsers of the commands itself
-    parser = cast(argparse.ArgumentParser, _Parser(
+    parser = cast(argparse.ArgumentParser, _MainParser(
         prog='careerflow',
         usage='careerflow [options] <command> [...]',  # an error would print all fifty commands
-        description='Terminal dashboard and CLI for IT vacancies in Kazakhstan and Russia (careerflow.live).',
     ))
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}')
     parser.add_argument('--api-url', default=None, help=f'API base URL (default: {DEFAULT_API_URL})')
@@ -357,7 +396,7 @@ def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
                         help='give up after this long without an answer (default: 3 attempts of 35 seconds)')
     parser.add_argument('--no-splash', action='store_true', help='skip the full-screen pixel CF logo splash')
     parser.add_argument('--no-color', action='store_true', help='disable ANSI colors (also honours NO_COLOR)')
-    sub = parser.add_subparsers(dest='command', prog='careerflow', metavar='<command>')
+    sub = parser.add_subparsers(dest='command', parser_class=cast(type[argparse.ArgumentParser], _Parser), prog='careerflow', metavar='<command>')
 
     p_market = sub.add_parser('market', help='print market snapshot, trend chart and top skills')
     p_market.add_argument('profession', nargs='?', default=None, help='profession name or alias (e.g. "Data Analyst", "da")')
@@ -565,17 +604,20 @@ def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
     p_whatif.add_argument('--json', action='store_true', dest='as_json')
 
     p_vac = sub.add_parser('vacancies', help='list open IT vacancies with original links')
+    p_vac.usage = 'careerflow vacancies [options]'  # an error would print all thirty options
     _add_vacancy_filter_args(p_vac)
+    vac_seen = p_vac.add_argument_group(tr_cli(lang)['help_seen'])
+    vac_output = p_vac.add_argument_group(tr_cli(lang)['help_output'])
     p_vac.add_argument('--no-local', action='store_true', help='ignore local_vacancies.json / local_sources/*.json feeds')
-    p_vac.add_argument('--exclude-seen', action='store_true', help='skip vacancies already marked seen in --seen-bucket')
-    p_vac.add_argument('--mark-seen', action='store_true', help='mark returned vacancies as seen in --seen-bucket')
-    p_vac.add_argument('--seen-bucket', default=DEFAULT_SEEN_BUCKET, metavar='NAME', help=f'seen bucket name (default "{DEFAULT_SEEN_BUCKET}")')
-    p_vac.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
-    p_vac.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
-    p_vac.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
-    p_vac.add_argument('--json', action='store_true', dest='as_json')
-    p_vac.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
-    p_vac.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
+    vac_seen.add_argument('--exclude-seen', action='store_true', help='skip vacancies already marked seen in --seen-bucket')
+    vac_seen.add_argument('--mark-seen', action='store_true', help='mark returned vacancies as seen in --seen-bucket')
+    vac_seen.add_argument('--seen-bucket', default=DEFAULT_SEEN_BUCKET, metavar='NAME', help=f'seen bucket name (default "{DEFAULT_SEEN_BUCKET}")')
+    vac_output.add_argument('--urls', action='store_true', help='show full URL column instead of clickable titles')
+    vac_output.add_argument('--csv', action='store_true', dest='as_csv', help='output RFC 4180 CSV to stdout')
+    vac_output.add_argument('--md', action='store_true', dest='as_md', help='output Markdown table to stdout')
+    vac_output.add_argument('--json', action='store_true', dest='as_json')
+    vac_output.add_argument('-o', '--output', default=None, metavar='PATH', help='export vacancies to file (.csv, .json, .jsonl, .md)')
+    vac_output.add_argument('--append', action='store_true', help='append to existing -o file, skipping duplicates')
 
     p_seen = sub.add_parser('seen', help='inspect, mark, or clear locally seen vacancies (shared with MCP)')
     p_seen.add_argument('--bucket', default=None, metavar='NAME', help='bucket name (omit for all buckets)')
@@ -617,6 +659,7 @@ def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
     search_sub = p_search.add_subparsers(dest='search_action')
     p_search_save = search_sub.add_parser('save', help='save a named vacancy search')
     p_search_save.add_argument('name', help='search name (e.g. da-kz, go-hh)')
+    p_search_save.usage = 'careerflow search save <name> [options]'
     _add_vacancy_filter_args(p_search_save)
     p_search_list = search_sub.add_parser('list', help='list saved vacancy searches')
     p_search_list.add_argument('--json', action='store_true', dest='as_json')
@@ -1476,6 +1519,17 @@ def _run_show_command(args: argparse.Namespace, console: Console, cfg: UserConfi
 
     console.print(Panel('\n'.join(lines), title=cli['show_title'].format(index=idx, total=len(cached)), border_style='#27272A'))
     return 0
+
+
+def _vacancies_for_match(profession: str, skills: list[str], country: str | None) -> str:
+    """The command that lists the vacancies of a matched profession; skills that are not saved are named in it."""
+    parts = ['careerflow vacancies --profession', profession_slug(profession)]
+    if country:
+        parts += ['--country', country]
+    # A resume may hold any text, and the line is made to be pasted into a shell.
+    if safe := [skill for skill in skills if re.fullmatch(r'[\w .+#/-]+', skill)]:
+        parts += ['--skills', f'"{", ".join(safe)}"']
+    return ' '.join([*parts, '--fit'])
 
 
 async def _run_subcommand(
@@ -2416,6 +2470,10 @@ async def _run_subcommand(
         missing = [skill_label(s) for grp in gap.values() for s in (grp or [])]
         if missing:
             console.print(f"[{AMBER}]{cli['match_top_gap'].format(role=local_profession(str(top_prof), lang))}:[/] {markup_escape(', '.join(missing[:10]))}")
+        if top_prof:
+            known = skills == cfg.skills or (args.skills is None and args.resume is None)
+            command = _vacancies_for_match(str(top_prof), [] if known else skills, country if country != cfg.country else None)
+            console.print(Text(cli['match_next'].format(command=command), style=TEXT_MUTED), soft_wrap=True)  # one line to copy
         return 0
 
     return 0
@@ -2698,7 +2756,14 @@ def _run(argv: list[str] | None, *, client: CareerFlowClient | None) -> int:
         print_error(console, cli, error)
         return 2
     except ApiError as error:
-        print_error(console, cli, format_api_error(error, lang, default_url=api_url or DEFAULT_API_URL))
+        signed_in = client.is_authenticated if client is not None else token is not None
+        if error.kind == 'auth' and not signed_in:  # nothing has expired: there was no sign-in
+            message = cli['err_sign_in']
+            if args.command in {'roadmap', 'history'}:
+                message += '\n' + cli['err_sign_in_match']
+        else:
+            message = format_api_error(error, lang, default_url=api_url or DEFAULT_API_URL)
+        print_error(console, cli, message)
         return 1
     except Exception as error:
         import httpx

@@ -59,6 +59,25 @@ def test_cli_commands_overview_detail_json_and_unknown(
     assert 'vacancies' in err_out
 
 
+@pytest.mark.parametrize('lang', ['en', 'ru', 'kk'])
+def test_the_main_help_is_one_screen_and_names_every_command(lang: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('COLUMNS', '80')
+    with pytest.raises(SystemExit) as stopped:
+        main(['--lang', lang, '--help'])
+    shown = capsys.readouterr().out
+    assert stopped.value.code == 0 and len(shown.splitlines()) <= 60 and max(map(len, shown.splitlines())) <= 80
+    words = set(shown.replace(',', ' ').split())
+    catalog = collect_command_catalog(build_parser(lang))
+    assert not {cmd['name'] for cmd in catalog['commands']} - words
+    assert not {flag for opt in catalog['global_flags'] for flag in opt['flags']} - words
+
+
+def test_the_help_of_one_command_still_lists_its_flags(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(['vacancies', '--help'])
+    assert '--missing-max' in capsys.readouterr().out
+
+
 def test_docs_commands_md_documents_every_primary_cli_command() -> None:
     from pathlib import Path
 
@@ -75,6 +94,26 @@ def test_docs_commands_md_documents_every_primary_cli_command() -> None:
     assert 'careerflow mcp install' in doc
 
 
+@pytest.mark.parametrize(('lang', 'groups'), [
+    ('en', ['what to find', 'fit to your skills', 'what to show', 'already seen', 'output']),
+    ('ru', ['что искать', 'насколько подходит', 'что показать', 'уже просмотренные', 'вывод']),
+])
+def test_the_flags_of_vacancies_are_in_groups_and_all_there(lang: str, groups: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(['--lang', lang, 'vacancies', '--help'])
+    shown = capsys.readouterr().out
+    places = [shown.index(f'\n{name}:') for name in groups]
+    assert places == sorted(places) and shown.index('--city') < places[1] < shown.index('--missing-max') < places[2]
+    vacancies = next(cmd for cmd in collect_command_catalog(build_parser())['commands'] if cmd['name'] == 'vacancies')
+    assert len(vacancies['flags']) == 30 and all(flag in shown for opt in vacancies['flags'] for flag in opt['flags'])
+
+
+def test_a_mistake_in_a_long_command_does_not_print_its_thirty_options(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(['vacancies', '--city'])
+    assert len(capsys.readouterr().err.splitlines()) == 2
+
+
 @pytest.mark.parametrize(('typed', 'answer'), [
     ('vacancy', 'Did you mean: vacancies'), ('salarys', 'Did you mean: salaries'), ('qa', 'careerflow profession qa-engineer'),
     ('frontend', 'careerflow profession frontend-developer'), ('ds', 'careerflow profession data-scientist'), ('data analyst', 'careerflow profession data-analyst.'),
@@ -85,3 +124,13 @@ def test_a_mistyped_command_gets_a_suggestion_not_the_whole_list(typed: str, ans
         build_parser().parse_args([typed])
     shown = capsys.readouterr().err
     assert stopped.value.code == 2 and answer in shown and 'velocity' not in shown and len(shown.splitlines()) == 2
+
+
+@pytest.mark.parametrize(('columns', 'options', 'flags'), [('80', [], False), ('80', ['--all'], True), ('120', [], True)])
+def test_the_list_of_commands_leaves_the_flags_out_of_a_narrow_window(
+    columns: str, options: list[str], flags: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv('COLUMNS', columns)
+    assert main(['commands', *options]) == 0
+    shown = capsys.readouterr().out
+    assert ('--stale-days' in shown) is flags and 'vacancies' in shown and 'velocity' in shown

@@ -4,6 +4,14 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- `careerflow --help` fits about one screen: the main commands with a description, the others by name, in the language of the settings.
+- `vacancies --help` and `search save --help` list the options in groups, and a mistake no longer prints all of them.
+- `vacancies --fit` names the missing skills in an 80-column window, and a long company name takes two lines at most.
+- `match` ends with the command that lists the vacancies of the best profession.
+- A misspelt option or skill gets a suggestion, a global option after the command is shown in its place, and a missing argument names its values.
+- Without a sign-in, `roadmap`, `applications`, `apply`, `history` and `telegram` say so instead of speaking of an expired token.
+- `commands` leaves the flags out of a window under 100 columns (`--all` shows them), and `compare` leaves out rows without any number.
+
 ## [0.5.5] - 2026-12-25
 
 - `match --resume cv.pdf` takes the skills from a resume (PDF, DOCX or TXT), and `--save` keeps them for the other commands.

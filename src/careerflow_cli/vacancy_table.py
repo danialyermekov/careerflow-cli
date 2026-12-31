@@ -1,4 +1,5 @@
 """The list of vacancies in the terminal: a table with as many columns as fit, or two lines per posting in a narrow window."""
+import textwrap
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -130,7 +131,7 @@ def print_vacancy_rows(
         shown[name] = max(least, min(_WIDEST.get(name, 24), max((len(str(cell)) for cell in cells), default=0)))
         used += least + 3
     excess = sum(shown.values()) + 3 * len(shown) + 1 - width
-    for name in ('missing', 'place', 'title', 'source', 'eligibility', 'company', 'url'):
+    for name in ('missing', 'company', 'place', 'title', 'source', 'eligibility', 'url'):
         if name in shown and excess > 0:
             cut = min(excess, shown[name] - leasts[name])
             shown[name] -= cut
@@ -147,6 +148,17 @@ def print_vacancy_rows(
             width=shown[name],
             overflow='fold' if name == 'url' else 'ellipsis',
         )
+
+    def cell(name: str, index: int) -> Text:
+        value = columns[name][2][index]
+        if name == 'company':  # a long legal name does not make the row taller than the title does
+            return Text('\n'.join(textwrap.wrap(str(value), shown[name], max_lines=2, placeholder='…', break_long_words=False)))
+        if name == 'title' and fits is not None and 'missing' not in shown and fits[index].missing:
+            lines = [f"{cli['vac_col_missing']}: {_missing(fits[index], limit)}" for limit in (3, 2, 1)]
+            line = next((line for line in lines if len(line) <= shown['title']), lines[-1])
+            return value.copy().append(f'\n{line}', style=TEXT_MUTED)
+        return value if isinstance(value, Text) else Text(value)
+
     for index in range(len(items)):
-        table.add_row(*(columns[name][2][index] if isinstance(columns[name][2][index], Text) else Text(columns[name][2][index]) for name in names))
+        table.add_row(*(cell(name, index) for name in names))
     console.print(table)
