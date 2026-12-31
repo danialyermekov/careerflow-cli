@@ -166,6 +166,10 @@ def run_init_wizard(
             }
             replaced = saved_search_name in load_searches()
             saved_search_payload = {'name': saved_search_name, 'spec': save_search(saved_search_name, spec)}
+    except KeyboardInterrupt:
+        console.print()
+        console.print(f"[{TEXT_MUTED}]{cli['err_cancelled']}[/]")
+        return 130
     except EOFError:  # Ctrl+D, or no terminal to ask in
         console.print()
         print_error(console, cli, cli['init_stopped'])

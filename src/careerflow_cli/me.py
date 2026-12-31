@@ -99,7 +99,7 @@ def is_hourly_salary(item: dict[str, Any]) -> bool:
 def _monthly_salary_midpoint(
     item: dict[str, Any],
     *,
-    include_hourly: bool = True,
+    include_hourly: bool = False,
     require_currency: bool = False,
     require_period: bool = False,
 ) -> tuple[str, float] | None:
@@ -129,7 +129,7 @@ def compute_salary_medians(
     items: list[dict[str, Any]],
     *,
     min_sample: int = 1,
-    include_hourly: bool = True,
+    include_hourly: bool = False,
     require_currency: bool = False,
     require_period: bool = False,
 ) -> list[dict[str, Any]]:

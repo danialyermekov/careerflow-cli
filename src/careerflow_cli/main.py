@@ -696,7 +696,7 @@ def build_parser(lang: str = 'en') -> argparse.ArgumentParser:
 
     p_apply = sub.add_parser('apply', help='add vacancy URL(s) or listing numbers (#N / 1-3) to your applications tracker')
     p_apply.add_argument('targets', nargs='+', metavar='URL_OR_N', help='vacancy https:// URL(s) or 1-based numbers/ranges from the last listing (e.g. 2, 1 3, 1-3)')
-    p_apply.add_argument('--status', choices=APPLICATION_STATUSES, default='applied')
+    p_apply.add_argument('--status', choices=APPLICATION_STATUSES, default=None)
     p_apply.add_argument('--note', default=None)
     p_apply.add_argument('--json', action='store_true', dest='as_json')
 
@@ -841,12 +841,17 @@ def _resolve_explicit_export_fmt(args: argparse.Namespace) -> str | None:
     return None
 
 
-async def _load_applied_map(client: CareerFlowClient) -> dict[str, str]:
+async def _load_applied_map(client: CareerFlowClient, *, warn_on_error: bool = False) -> dict[str, str]:
     if not client.is_authenticated:
         return {}
-    with contextlib.suppress(ApiError):
+    try:
         data = await client.list_applications(fresh=False)
         return build_applied_map(list(data.get('items') or []))
+    except ApiError as error:
+        if warn_on_error:
+            Console(stderr=True).print(
+                Text(f'Warning: could not load applications for --hide-applied ({error}); showing all results.', style=AMBER)
+            )
     return {}
 
 
@@ -999,7 +1004,9 @@ async def run_new_searches(
             return 0
         targets = list(all_searches.items())
 
-    applied_map = await _load_applied_map(client)
+    applied_map = await _load_applied_map(
+        client, warn_on_error=any(bool(spec.get('hide_applied')) for _, spec in targets)
+    )
 
     async def check_once() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[VacancyFit] | None]:
         """Run all target searches once; returns (per_search_reports, all_new_items, all_new_fits)."""
@@ -1142,10 +1149,16 @@ async def run_new_searches(
         console.print(f"[{TEXT_MUTED}]{cli['new_watching'].format(sec=watch_sec)}[/]")
         cycles = 0
         try:
+            import httpx
+
             while max_watch_cycles is None or cycles < max_watch_cycles:
                 await poll_sleep(watch_sec)
                 cycles += 1
-                next_reports, _, _ = await check_once()
+                try:
+                    next_reports, _, _ = await check_once()
+                except (ApiError, httpx.HTTPError) as error:
+                    Console(stderr=True).print(Text(f'Watch cycle {cycles} failed: {error}', style=AMBER))
+                    continue
                 render_reports(next_reports, quiet_empty=True)
                 remember(next_reports)
                 notify_reports(next_reports)
@@ -1304,7 +1317,7 @@ def _run_seen_command(args: argparse.Namespace, console: Console, lang: str) -> 
                 console.print(f"[bold #FAFAFA]{markup_escape(cli['seen_bucket'].format(bucket=bname))}[/] ({count})")
                 for entry in summary['items']:
                     day = entry.get('seen_at') or ''
-                    console.print(f'  {entry["key"]}  [{TEXT_MUTED}]{day}[/]')
+                    console.print(f'  {markup_escape(str(entry["key"]))}  [{TEXT_MUTED}]{day}[/]')
                 return 0
             buckets = summary.get('buckets') or {}
             if not buckets:
@@ -1510,7 +1523,10 @@ async def _run_subcommand(
                 return 2
             synced = await extract_profile_skills(client)
             if not synced:
-                console.print(f"[{AMBER}]{cli['cfg_sync_empty']}[/]")
+                if getattr(args, 'as_json', False):
+                    print(json.dumps({'error': cli['cfg_sync_empty'], 'skills': []}, ensure_ascii=False, indent=2))
+                else:
+                    console.print(f"[{AMBER}]{cli['cfg_sync_empty']}[/]")
                 return 1
             cfg.skills = synced
             changed = True
@@ -1940,7 +1956,7 @@ async def _run_subcommand(
                 if output_path is not None
                 else None
             )
-            applied_map = await _load_applied_map(client)
+            applied_map = await _load_applied_map(client, warn_on_error=bool(spec.get('hide_applied')))
             items, total, fits = await _fetch_for_search_spec(
                 client,
                 cfg,
@@ -2091,7 +2107,7 @@ async def _run_subcommand(
             print_error(console, cli, cli['vac_no_skills_for_fit'])
             return 2
 
-        applied_map = await _load_applied_map(client)
+        applied_map = await _load_applied_map(client, warn_on_error=bool(args.hide_applied))
         seen_bucket = normalize_bucket(getattr(args, 'seen_bucket', None))
         exclude_seen = bool(getattr(args, 'exclude_seen', False))
         seen_skipped = 0

@@ -92,6 +92,37 @@ def _write_fallback_map(path: Path, data: dict[str, str]) -> None:
     _restrict_owner_only(path)
 
 
+def _backup_corrupt_fallback(path: Path) -> Path | None:
+    if not path.is_file():
+        return None
+    try:
+        raw_text = path.read_text(encoding='utf8')
+    except OSError:
+        return None
+    try:
+        parsed = json.loads(raw_text)
+        if isinstance(parsed, dict):
+            return None
+    except json.JSONDecodeError:
+        pass
+    backup = path.with_name(f'{path.name}.corrupt')
+    if backup.exists():
+        i = 1
+        while (candidate := path.with_name(f'{path.name}.corrupt.{i}')).exists():
+            i += 1
+        backup = candidate
+    if sys.platform != 'win32':
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, raw_text.encode('utf8'))
+        finally:
+            os.close(fd)
+    else:
+        backup.write_text(raw_text, encoding='utf8')
+    _restrict_owner_only(backup)
+    return backup
+
+
 def save_token(token: str, api_url: str | None = None, *, fallback_path: Path | None = None) -> str:
     """Persist `token` for `api_url`; returns `'keyring'` or `'file'`."""
     key = _account_key(api_url)
@@ -107,6 +138,7 @@ def save_token(token: str, api_url: str | None = None, *, fallback_path: Path | 
             _write_fallback_map(target, existing)
         return 'keyring'
     except _keyring_errors():
+        _backup_corrupt_fallback(target)
         existing = _read_fallback_map(target)
         existing[key] = token
         _write_fallback_map(target, existing)

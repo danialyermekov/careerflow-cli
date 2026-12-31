@@ -865,7 +865,7 @@ async def _fetch_single_report(
     juniors_raw: dict[str, Any] | None,
 ) -> dict[str, Any]:
     tasks: list[Any] = [
-        client.market_history(profession=canonical, place=place, level=level, days=days, country=eff_country),
+        client.market_history(profession=canonical, place=place, level=level, days=min(days, 30), country=eff_country),
         client.market_vacancies(profession=canonical, place=place, level=level, country=eff_country, limit=1),
     ]
     if canonical is not None:

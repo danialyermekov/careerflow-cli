@@ -12,13 +12,18 @@ _SKILL_ALIASES: dict[str, str] = {
     'python3': 'python',
     'reactjs': 'react',
     'vuejs': 'vue',
+    'angularjs': 'angular',
     'nodejs': 'node',
     'nextjs': 'nextjs',
     'pg': 'postgresql',
+    'postgre': 'postgresql',
     'postgres': 'postgresql',
     'psql': 'postgresql',
     'mongo': 'mongodb',
-    'mssql': 'sqlserver',
+    'mssql': 'mssqlserver',
+    'sqlserver': 'mssqlserver',
+    'microsoftsqlserver': 'mssqlserver',
+    'tsql': 'mssqlserver',
     'k8s': 'kubernetes',
     'kube': 'kubernetes',
     'golang': 'go',
@@ -30,12 +35,17 @@ _SKILL_ALIASES: dict[str, str] = {
     'tf': 'terraform',
     'pbi': 'powerbi',
     'googlecloud': 'gcp',
+    'amazonwebservices': 'aws',
     'apacheairflow': 'airflow',
     'apachekafka': 'kafka',
     'apachespark': 'spark',
+    'pyspark': 'spark',
     'csharp': 'c#',
     'cpp': 'c++',
-    'dotnet': 'net',
+    'dotnet': 'c#',
+    'net': 'c#',
+    'efcore': 'entityframework',
+    'cicd': 'ci/cd',
     'ghactions': 'githubactions',
 }
 
@@ -43,11 +53,12 @@ _CANONICAL_DISPLAY: dict[str, str] = {
     'python': 'Python',
     'react': 'React',
     'vue': 'Vue',
+    'angular': 'Angular',
     'node': 'Node.js',
     'nextjs': 'Next.js',
     'postgresql': 'PostgreSQL',
     'mongodb': 'MongoDB',
-    'sqlserver': 'SQL Server',
+    'mssqlserver': 'MS SQL Server',
     'kubernetes': 'Kubernetes',
     'go': 'Go',
     'javascript': 'JavaScript',
@@ -57,12 +68,14 @@ _CANONICAL_DISPLAY: dict[str, str] = {
     'terraform': 'Terraform',
     'powerbi': 'Power BI',
     'gcp': 'GCP',
+    'aws': 'AWS',
     'airflow': 'Airflow',
     'kafka': 'Kafka',
     'spark': 'Spark',
     'c#': 'C#',
     'c++': 'C++',
-    'net': '.NET',
+    'entityframework': 'Entity Framework',
+    'ci/cd': 'CI/CD',
     'githubactions': 'GitHub Actions',
 }
 
@@ -208,7 +221,7 @@ def apply_fit_and_filter(
     sort_by_fit: bool = False,
     missing_max: int | None = None,
 ) -> list[tuple[dict[str, Any], VacancyFit]]:
-    paired = [(item, compute_fit(item.get('skills'), user_skills)) for item in items]
+    paired = [(item, fit_from_match_item(item, user_skills)) for item in items]
     if missing_max is not None:
         paired = [
             (item, fit)

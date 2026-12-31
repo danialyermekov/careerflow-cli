@@ -478,6 +478,9 @@ async def run_apply(
     outcomes: list[dict[str, Any]] = []
     stopped_early = False
 
+    requested_status = getattr(args, 'status', None)
+    eff_status = requested_status or 'applied'
+
     for target in targets:
         try:
             if isinstance(target, int):
@@ -487,7 +490,7 @@ async def run_apply(
                     payload: dict[str, Any] = {
                         'source': chosen['source'],
                         'source_id': chosen['source_id'],
-                        'status': args.status,
+                        'status': eff_status,
                         **({'note': args.note} if args.note else {}),
                     }
                     try:
@@ -499,7 +502,7 @@ async def run_apply(
                             'title': chosen.get('title') or '',
                             'company': chosen.get('company') or None,
                             'url': chosen.get('url') or '',
-                            'status': args.status,
+                            'status': eff_status,
                             **({'note': args.note} if args.note else {}),
                             **({'published_at': chosen['published_at']} if chosen.get('published_at') else {}),
                             **({'skills': chosen['skills']} if chosen.get('skills') else {}),
@@ -508,7 +511,7 @@ async def run_apply(
                 elif chosen.get('url'):
                     url = str(chosen['url']).strip()
                     imported = await client.import_application(url)
-                    item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
+                    item, created = await _submit_imported_application(client, imported, url, eff_status, args.note)
                 else:
                     msg = cli['open_no_url'].format(index=target)
                     if not is_batch:
@@ -519,8 +522,24 @@ async def run_apply(
             else:
                 url = target
                 imported = await client.import_application(url)
-                item, created = await _submit_imported_application(client, imported, url, args.status, args.note)
-            outcomes.append({'target': target, 'ok': True, 'created': created, 'application': item})
+                item, created = await _submit_imported_application(client, imported, url, eff_status, args.note)
+            updated = False
+            if not created and item.get('id'):
+                changes: dict[str, Any] = {}
+                if requested_status is not None and requested_status != item.get('status'):
+                    changes['status'] = requested_status
+                if args.note is not None and args.note != item.get('note'):
+                    changes['note'] = args.note
+                if changes:
+                    item = await client.update_application(str(item['id']), changes)
+                    updated = True
+            outcomes.append({
+                'target': target,
+                'ok': True,
+                'created': created,
+                **({'updated': True} if updated else {}),
+                'application': item,
+            })
         except ApiError as error:
             if not is_batch:
                 raise
@@ -541,7 +560,10 @@ async def run_apply(
     if args.as_json:
         if not is_batch and outcomes and outcomes[0]['ok']:
             first = outcomes[0]
-            print(json.dumps({'created': first['created'], 'application': first['application']}, ensure_ascii=False, indent=2))
+            out_obj: dict[str, Any] = {'created': first['created'], 'application': first['application']}
+            if first.get('updated'):
+                out_obj['updated'] = True
+            print(json.dumps(out_obj, ensure_ascii=False, indent=2))
         else:
             print(
                 json.dumps(
@@ -559,7 +581,12 @@ async def run_apply(
     for entry in outcomes:
         if entry['ok']:
             item = entry['application']
-            verb = cli['apply_tracked'] if entry['created'] else cli['apply_already_tracked']
+            if entry['created']:
+                verb = cli['apply_tracked']
+            elif entry.get('updated'):
+                verb = cli.get('apps_updated') or 'Updated'
+            else:
+                verb = cli['apply_already_tracked']
             raw_status = str(item.get('status') or '')
             console.print(
                 f"[bold {GREEN}]{verb}[/] [{TEXT_MUTED}]{markup_escape(str(item.get('id', ''))[:8])}[/] "
@@ -668,7 +695,10 @@ async def run_roadmap(
     history = await client.recommendation_history(limit=20, fresh=True)
     items = history.get('items') or []
     if not items:
-        console.print(f"[{TEXT_MUTED}]{cli['roadmap_empty']}[/]")
+        if getattr(args, 'as_json', False):
+            print(json.dumps({'error': cli['roadmap_empty'], 'items': []}, ensure_ascii=False, indent=2))
+        else:
+            console.print(f"[{TEXT_MUTED}]{cli['roadmap_empty']}[/]")
         return 1
 
     if args.session_id:
