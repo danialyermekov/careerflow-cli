@@ -271,7 +271,7 @@ def test_cli_subcommands_validation_aliases_csv_and_json(capsys):
 
     # Professions, profession, juniors, learn, vacancies --csv.
     assert main(['professions', '--json'], client=mock_client()) == 0
-    assert len(json.loads(capsys.readouterr().out)) == 20
+    assert len(json.loads(capsys.readouterr().out)) == 21
 
     assert main(['profession', 'аналитик данных', '--json'], client=mock_client()) == 0
     prof_out = json.loads(capsys.readouterr().out)
