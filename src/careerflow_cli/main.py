@@ -1761,9 +1761,10 @@ async def _run_subcommand(
             delta, color = fmt_signed(r['change']) if r['change'] is not None else ('—', TEXT_MUTED)
             tbl.add_row(r['local_name'], fmt_count(r['open']), Text(delta, style=color), r['aliases'])
         console.print(tbl)
+        from careerflow_cli.related import LANGUAGE_PROFESSIONS
         console.print(cli['professions_languages'].format(
             names=', '.join(f'{local_profession(name, lang)} ({_aliases_for(name)})' for name in LANGUAGES),
-            professions=' + '.join(local_profession(name, lang) for name in ('Backend Developer', 'Software Engineer'))),
+            professions=' + '.join(local_profession(name, lang) for name in LANGUAGE_PROFESSIONS)),
             style=TEXT_MUTED, markup=False, highlight=False)
         return 0
 

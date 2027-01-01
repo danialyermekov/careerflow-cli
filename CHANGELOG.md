@@ -4,6 +4,8 @@ All notable changes to `careerflow-cli` are documented in this file.
 
 ## [Unreleased]
 
+- System Analyst (`sa`) and Embedded Engineer (`embedded`) are professions of their own; they were a part of Business Analyst and Software Engineer.
+- AI Engineer is a profession of its own (`ai`): work with ready models, LLM features, RAG and agents. Machine Learning Engineer keeps training models.
 - `careerflow --help` fits about one screen: the main commands with a description, the others by name, in the language of the settings.
 - `vacancies --help` and `search save --help` list the options in groups, and a mistake no longer prints all of them.
 - `vacancies --fit` names the missing skills in an 80-column window, and a long company name takes two lines at most.

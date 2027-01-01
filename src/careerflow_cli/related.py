@@ -4,7 +4,7 @@ from typing import Any
 from careerflow_cli.api import ApiError, CareerFlowClient
 from careerflow_cli.professions import LANGUAGES
 
-LANGUAGE_PROFESSIONS = ('Backend Developer', 'Software Engineer')  # a language is a part of these two: that they are alike says nothing
+LANGUAGE_PROFESSIONS = ('Backend Developer', 'Software Engineer', 'Embedded Engineer')  # a language is a part of these: that they are alike says nothing
 AT_LEAST = 3
 LISTED = 3
 
