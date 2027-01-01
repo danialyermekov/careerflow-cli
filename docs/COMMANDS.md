@@ -722,7 +722,7 @@ Files stored in the config directory:
 
 ## Professions & aliases
 
-All 20 tracked professions resolve case-insensitively by English name, slug, Russian/Kazakh name, or short alias:
+All 21 tracked professions resolve case-insensitively by English name, slug, Russian/Kazakh name, or short alias:
 
 | Canonical name | Russian | Kazakh | Short aliases |
 |---|---|---|---|
