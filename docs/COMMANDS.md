@@ -722,12 +722,14 @@ Files stored in the config directory:
 
 ## Professions & aliases
 
-All 21 tracked professions resolve case-insensitively by English name, slug, Russian/Kazakh name, or short alias:
+All 23 tracked professions resolve case-insensitively by English name, slug, Russian/Kazakh name, or short alias:
 
 | Canonical name | Russian | Kazakh | Short aliases |
 |---|---|---|---|
 | Machine Learning Engineer | ML-инженер | ML инженері | `ml`, `mle` |
 | AI Engineer | AI-инженер | AI инженері | `ai`, `llm engineer` |
+| System Analyst | Системный аналитик | Жүйелік аналитик | `sa` |
+| Embedded Engineer | Embedded-разработчик | Embedded әзірлеуші | `embedded`, `firmware`, `fpga` |
 | Data Scientist | Специалист по Data Science | Data Science маманы | `ds`, `data science` |
 | Data Engineer | Инженер данных | Деректер инженері | `de` |
 | Data Analyst | Аналитик данных | Деректер аналитигі | `da`, `bi` |

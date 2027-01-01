@@ -10,6 +10,7 @@ PROFESSIONS: tuple[str, ...] = (
     'AI Engineer',
     'Data Scientist',
     'Data Engineer',
+    'System Analyst',
     'Business Analyst',
     'Data Analyst',
     'Product Manager',
@@ -26,6 +27,7 @@ PROFESSIONS: tuple[str, ...] = (
     'System Administrator',
     'IT Support Specialist',
     'Solutions Architect',
+    'Embedded Engineer',
     'Software Engineer',
 )
 
@@ -57,6 +59,8 @@ LANGUAGE_ALIASES: dict[str, str] = {
 
 LOCAL_NAMES: dict[str, dict[str, str]] = {
     'ru': {
+        'System Analyst': 'Системный аналитик',
+        'Embedded Engineer': 'Embedded-разработчик',
         'Machine Learning Engineer': 'ML-инженер',
         'AI Engineer': 'AI-инженер',
         'Data Scientist': 'Специалист по Data Science',
@@ -86,6 +90,8 @@ LOCAL_NAMES: dict[str, dict[str, str]] = {
         'C++ Developer': 'C++-разработчик',
     },
     'kk': {
+        'System Analyst': 'Жүйелік аналитик',
+        'Embedded Engineer': 'Embedded әзірлеуші',
         'Machine Learning Engineer': 'ML инженері',
         'AI Engineer': 'AI инженері',
         'Data Scientist': 'Data Science маманы',
@@ -117,6 +123,12 @@ LOCAL_NAMES: dict[str, dict[str, str]] = {
 }
 
 ALIASES: dict[str, str] = {
+    'sa': 'System Analyst',
+    'systems analyst': 'System Analyst',
+    'системный аналитик': 'System Analyst',
+    'embedded': 'Embedded Engineer',
+    'firmware': 'Embedded Engineer',
+    'fpga': 'Embedded Engineer',
     'ml': 'Machine Learning Engineer',
     'mle': 'Machine Learning Engineer',
     'ml engineer': 'Machine Learning Engineer',
