@@ -726,7 +726,8 @@ All 20 tracked professions resolve case-insensitively by English name, slug, Rus
 
 | Canonical name | Russian | Kazakh | Short aliases |
 |---|---|---|---|
-| Machine Learning Engineer | ML-инженер | ML инженері | `ml`, `mle`, `ai engineer` |
+| Machine Learning Engineer | ML-инженер | ML инженері | `ml`, `mle` |
+| AI Engineer | AI-инженер | AI инженері | `ai`, `llm engineer` |
 | Data Scientist | Специалист по Data Science | Data Science маманы | `ds`, `data science` |
 | Data Engineer | Инженер данных | Деректер инженері | `de` |
 | Data Analyst | Аналитик данных | Деректер аналитигі | `da`, `bi` |

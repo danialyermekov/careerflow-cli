@@ -7,6 +7,7 @@ from careerflow_cli.errors import LocalError
 
 PROFESSIONS: tuple[str, ...] = (
     'Machine Learning Engineer',
+    'AI Engineer',
     'Data Scientist',
     'Data Engineer',
     'Business Analyst',
@@ -57,6 +58,7 @@ LANGUAGE_ALIASES: dict[str, str] = {
 LOCAL_NAMES: dict[str, dict[str, str]] = {
     'ru': {
         'Machine Learning Engineer': 'ML-инженер',
+        'AI Engineer': 'AI-инженер',
         'Data Scientist': 'Специалист по Data Science',
         'Data Engineer': 'Инженер данных',
         'Business Analyst': 'Бизнес-аналитик',
@@ -85,6 +87,7 @@ LOCAL_NAMES: dict[str, dict[str, str]] = {
     },
     'kk': {
         'Machine Learning Engineer': 'ML инженері',
+        'AI Engineer': 'AI инженері',
         'Data Scientist': 'Data Science маманы',
         'Data Engineer': 'Деректер инженері',
         'Business Analyst': 'Бизнес-аналитик',
@@ -117,7 +120,10 @@ ALIASES: dict[str, str] = {
     'ml': 'Machine Learning Engineer',
     'mle': 'Machine Learning Engineer',
     'ml engineer': 'Machine Learning Engineer',
-    'ai engineer': 'Machine Learning Engineer',
+    'ai': 'AI Engineer',
+    'llm engineer': 'AI Engineer',
+    'prompt engineer': 'AI Engineer',
+    'ai инженер': 'AI Engineer',
     'ds': 'Data Scientist',
     'data science': 'Data Scientist',
     'de': 'Data Engineer',
